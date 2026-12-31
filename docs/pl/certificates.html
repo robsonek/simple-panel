@@ -40,7 +40,7 @@
 <main id="main">
 <p class="about"><a href="../../docs/certificates.html">Przeczytaj tę stronę po angielsku</a></p>
 <h1 id="certificates">Certyfikaty</h1>
-<p>Dzięki certyfikatowi przeglądarki otwierają witrynę przez <code>https</code> bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia.</p>
+<p>Dzięki certyfikatowi przeglądarki otwierają witrynę przez <code>https</code> bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia. Jeśli mimo to któryś ma się wkrótce skończyć, panel ostrzega Cię na stronie <strong>Pulpit</strong> i <a href="notifications.html">mailem</a>, bo Let's Encrypt do nikogo nie pisze.</p>
 <h2 id="getting-a-certificate">Skąd wziąć certyfikat <a class="anchor" href="#getting-a-certificate" aria-label="Link do: Skąd wziąć certyfikat">#</a></h2>
 <p>Skieruj DNS wszystkich nazw witryny na serwer i poczekaj. Panel co 15 minut sprawdza, czy prowadzą na ten serwer, i wtedy zamawia certyfikat. <strong>Sprawdź i zamów teraz</strong> na zakładce <strong>Certyfikat</strong> robi to od razu.</p>
 <p>Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym przeglądarki ostrzegają. Tymczasem działa przez <code>http</code>. Gdy zaufany certyfikat obejmie wszystkie nazwy witryny, odwiedzający, którzy wchodzą przez <code>http</code>, są kierowani na <code>https</code>.</p>
@@ -51,12 +51,11 @@
 <li><strong>Samopodpisany:</strong> serwer wystawił go sam, więc przeglądarki ostrzegają. Certyfikatu z Let's Encrypt jeszcze nie ma albo tak zostało wybrane.</li>
 <li><strong>Niekompletny:</strong> niektórych nazw witryny nie ma w certyfikacie, więc przeglądarki tam ostrzegają. Zakładka mówi, których.</li>
 <li><strong>Przeglądarki ostrzegają:</strong> dotyczy certyfikatu wgranego przez Ciebie, a powód jest obok, na przykład brakuje certyfikatu jego wystawcy.</li>
-<li><strong>Zamówienie się nie udało</strong> i <strong>Nie dla wszystkich nazw:</strong> co przeszkadza, jest napisane w części <strong>Let's Encrypt</strong>.</li>
+<li><strong>Zamówienie się nie udało</strong> i <strong>Niemożliwe dla niektórych nazw:</strong> co przeszkadza, jest napisane w części <strong>Let's Encrypt</strong>.</li>
 <li><strong>Wkrótce się kończy,</strong> gdy zostało mniej niż 14 dni, i <strong>Wygasł:</strong> swój własny certyfikat wgraj ponownie. Certyfikat z Let's Encrypt powinien był się odnowić dużo wcześniej.</li>
 <li><strong>Jeszcze nieodnowiony:</strong> certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka o tym mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: <code>sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log</code>.</li>
 <li><strong>Brak:</strong> certyfikatu nie ma albo nie da się go odczytać. Naprawia to <strong>Zastosuj ponownie ustawienia</strong> na zakładce Przegląd, jeśli jest tam ten przycisk.</li>
 <li><strong>Jeszcze nieważny:</strong> certyfikat zacznie obowiązywać dopiero później albo zegar serwera chodzi źle.</li>
-<li><strong>Inny certyfikat:</strong> ktoś ręcznie zmienił plik nginx tej witryny. Panel nie zajmuje się tym certyfikatem.</li>
 <li><strong>Nie wiadomo:</strong> serwer nie odpowiada albo nie ma tej witryny.</li>
 </ul>
 <h2 id="if-no-certificate-comes">Gdy certyfikat się nie pojawia <a class="anchor" href="#if-no-certificate-comes" aria-label="Link do: Gdy certyfikat się nie pojawia">#</a></h2>
@@ -80,7 +79,7 @@
 <h2 id="the-kind-of-key">Rodzaj klucza <a class="anchor" href="#the-kind-of-key" aria-label="Link do: Rodzaj klucza">#</a></h2>
 <p>Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.</p>
 <h2 id="the-certificate-of-the-panel">Certyfikat panelu <a class="anchor" href="#the-certificate-of-the-panel" aria-label="Link do: Certyfikat panelu">#</a></h2>
-<p>Panel dostaje go tak samo, jeśli ma domenę. Zobacz <a href="access.html#another-domain-or-e-mail-address">Inna domena lub adres e-mail</a>.</p>
+<p>Panel dostaje go tak samo, jeśli ma domenę. Zobacz <a href="access.html#another-domain">Inna domena</a>.</p>
 </main>
 <nav id="pages" aria-label="Dokumentacja">
   <h2>Pierwsze kroki</h2>
@@ -133,7 +132,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

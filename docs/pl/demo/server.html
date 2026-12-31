@@ -49,17 +49,17 @@
   <div class="card-body">
     <h2 id="advice-title">Zalecenia</h2>
     <ul class="rows">
-      <li id="advice-of-buffer-pool">
+      <li id="advice-of-ssh-passwords">
         <details class="fold fold-title">
-          <summary>MariaDB ma za mało pamięci na swoje dane</summary>
-          <p class="mb-2">Może trzymać w pamięci 128,0 MB danych, a ma ich 885,0 MB, co spowalnia witryny. Polecenie daje jej 1,1 GB i uruchamia ją ponownie: przez kilka sekund witryny nie mają bazy danych.</p>
-          <code class="cron-command" id="command-buffer-pool">sudo simple-panel server mariadb-memory 1152M</code>
+          <summary>SSH przyjmuje hasła</summary>
+          <p class="mb-2">Kto ma dostęp do SSH, może próbować zgadnąć któreś z nich. Zaloguj się swoim kluczem i wykonaj tam polecenie: od tej chwili SSH przyjmuje tylko klucze.</p>
+          <code class="cron-command" id="command-ssh-passwords">sudo simple-panel ssh confirm</code>
           <div class="entry-actions mt-0">
-            <button type="button" class="btn btn-sm" data-copy="command-buffer-pool" data-js="" hidden="">Kopiuj polecenie</button>
+            <button type="button" class="btn btn-sm" data-copy="command-ssh-passwords" data-js="" hidden="">Kopiuj polecenie</button>
             <form method="get" action="nothing.html" data-demo="" novalidate="">
               
               
-              <button class="btn btn-sm">Ukryj<span class="visually-hidden">: MariaDB ma za mało pamięci na swoje dane</span></button>
+              <button class="btn btn-sm">Ukryj<span class="visually-hidden">: SSH przyjmuje hasła</span></button>
             </form>
           </div>
         </details>
@@ -395,28 +395,13 @@
   <div class="card-body">
     <h2 id="more-title">Więcej</h2>
     <ul class="rows">
-      <li id="email-title">
-        
-        <details class="fold-row">
-          <summary><span class="row-line"><span>E-mail dla Let&#39;s Encrypt</span> <span class="fact">hostmaster@example.com</span> <span class="btn btn-sm">Zmień</span></span></summary>
-          <form method="get" action="nothing.html" data-demo="" novalidate="">
-            <div class="mb-3">
-  <label class="form-label" for="email">Adres e-mail</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="hostmaster@example.com" id="email" autocomplete="email" maxlength="254" required="" aria-describedby="email-hint"/>
-  
-  <p class="form-hint" id="email-hint">Let&#39;s Encrypt może tam pisać o certyfikatach wszystkich witryn i tego panelu.</p>
-</div>
-            <button class="btn">Zmień adres</button>
-          </form>
-        </details>
-      </li>
       <li id="gate-title">
         <details class="fold-row">
           <summary><span class="row-line"><span>Hasło przed panelem</span> <span class="fact">Wyłączone</span> <span class="btn btn-sm">Zmień</span></span></summary>
           
           <form method="get" action="nothing.html" autocomplete="off" data-demo="" novalidate="">
             
-            <p>Logowanie pojawi się wtedy dopiero po podaniu tej nazwy użytkownika i tego hasła, z wyjątkiem adresów poniżej. Potrzebuje ich każdy inny, kto ma konto.</p>
+            <p>Logowanie będzie się pojawiać dopiero po podaniu tej nazwy użytkownika i tego hasła, z wyjątkiem adresów poniżej. Każdy inny, kto ma konto, będzie potrzebować i nazwy, i hasła.</p>
             
             
             <div class="mb-3">

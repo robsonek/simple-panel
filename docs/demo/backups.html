@@ -50,28 +50,24 @@
       <li id="place-local">
         
         <details class="fold-row">
-          <summary><span class="row-line"><span>On this server</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span> <span class="quiet">last complete backup <time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></span></span> <span class="btn btn-sm">Show</span></span></summary>
+          <summary><span class="row-line"><span>On this server</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span> <span class="quiet">last backup <time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></span></span> <span class="btn btn-sm">Show</span></span></summary>
           <dl class="facts mb-0">
             <div><dt>Address</dt><dd><code>/var/backups/simple-panel</code></dd></div>
             <div><dt>Last backup of everything</dt><dd><time datetime="2026-12-21T06:00:52Z">21 Dec 2026, 06:00 UTC</time></dd></div>
             <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
           </dl>
         </details>
-        
-        
       </li>
       <li id="place-remote">
         
         <details class="fold-row">
-          <summary><span class="row-line"><span>Remote</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span> <span class="quiet">last complete backup <time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></span></span> <span class="btn btn-sm">Show</span></span></summary>
+          <summary><span class="row-line"><span>Remote</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>In order</span> <span class="quiet">last backup <time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></span></span> <span class="btn btn-sm">Show</span></span></summary>
           <dl class="facts mb-0">
             <div><dt>Address</dt><dd><code>s3:https://s3.example.com/backups/panel.example.com</code></dd></div>
             <div><dt>Last backup of everything</dt><dd><time datetime="2026-12-21T06:03:00Z">21 Dec 2026, 06:03 UTC</time></dd></div>
             <div><dt>Last check</dt><dd><time datetime="2026-12-20T00:09:00Z">20 Dec 2026, 00:09 UTC</time></dd></div>
           </dl>
         </details>
-        
-        
       </li>
       
       <li id="next-backup">
@@ -127,21 +123,18 @@
           <p class="mb-2">The setup has shown it once. If nobody has written it down, look it up as long as this server works:</p>
           <code class="cron-command" id="command-local-key">sudo cat /etc/simple-panel/backup/local.key</code>
           <button type="button" class="btn btn-sm" data-copy="command-local-key" data-js="" hidden="" aria-describedby="command-local-key">Copy the command</button>
-          <p class="mb-2 mt-3">The remote place has the same one, unless it was that of an earlier server:</p>
+          <p class="mb-2 mt-3">The remote place has the same one, unless an earlier server used that place:</p>
           <code class="cron-command" id="command-remote-key">sudo cat /etc/simple-panel/backup/remote.key</code>
           <button type="button" class="btn btn-sm" data-copy="command-remote-key" data-js="" hidden="" aria-describedby="command-remote-key">Copy the command</button>
         </details>
       </li>
       <li id="how-long">
         <details class="fold-row">
-          <summary><span class="row-line"><span>How long they are kept</span> <span class="fact">30 days</span> <span class="btn btn-sm">Change</span></span></summary>
-          <p class="mb-2">First see how much space more days, weeks and months would need:</p>
-          <code class="cron-command" id="command-retention">sudo simple-panel backup retention</code>
+          <summary><span class="row-line"><span>How long they are kept</span> <span class="fact">30 days, then one of each week or month: 8 weeks and 12 months</span> <span class="btn btn-sm">Change</span></span></summary>
+          <p class="mb-2">Say for how many days all backups are kept, at least 3, and for how many weeks and months the newest one of each. The command says how many backups go before it deletes any:</p>
+          <code class="cron-command" id="command-retention">sudo simple-panel backup retention --days 30 --weeks 8 --months 12</code>
           <button type="button" class="btn btn-sm" data-copy="command-retention" data-js="" hidden="" aria-describedby="command-retention">Copy the command</button>
-          <p class="mb-2 mt-3">Then say for how many days all are kept, at least 3. For the newest one of each of the last 8 weeks and 12 months that have one, add <code>--weeks 8 --months 12</code>. For one place alone, add <code>--only local</code> or <code>--only remote</code>:</p>
-          <code class="cron-command" id="command-retention-days">sudo simple-panel backup retention --days 30</code>
-          <button type="button" class="btn btn-sm" data-copy="command-retention-days" data-js="" hidden="" aria-describedby="command-retention-days">Copy the command</button>
-          <p class="mb-0 mt-3">What is older goes for good: from this server at once, from the remote place with the next backup. What you leave out stays as it is, but the first command for a place needs the days. <a href="../backups.html#keeping-backups-for-longer" rel="noopener" target="_blank">Read more<span class="visually-hidden">: How long they are kept, in a new tab</span></a></p>
+          <p class="mb-0 mt-3">What is older goes for good: from this server at once, from the remote place with the next backup. <a href="../backups.html#keeping-backups-for-longer" rel="noopener" target="_blank">Read more<span class="visually-hidden">: How long they are kept, in a new tab</span></a></p>
         </details>
       </li>
       <li id="other-remote">

@@ -104,7 +104,7 @@
 <ul>
 <li><strong>&quot;The site is still disabled on the server&quot;:</strong> it was enabled in the panel, but that has failed or still waits. Until it is done, no job of the site starts. The top of the page has the job about that, with <strong>Try again</strong> if it has failed. The other way round, a site that is disabled in the panel only may still run its jobs, and the tab says that too.</li>
 <li><strong>&quot;The cron daemon is not running&quot;:</strong> no job of any site starts by itself. Start it on the page <strong>Server</strong>, under <strong>Services</strong>.</li>
-<li><strong>&quot;This is not as the panel has left it&quot;:</strong> somebody has changed or deleted files of the jobs on the server, for example the table in <code>/etc/cron.d</code>. Then jobs can start at other times, or not at all. <strong>Apply the cron jobs again</strong> writes these files again, and so does each change of a job on the tab. What was changed there by hand is lost then: put it into the jobs on the tab instead.</li>
+<li><strong>&quot;This is not as the panel has left it&quot;:</strong> somebody has changed or deleted files of the jobs on the server, for example the table in <code>/etc/cron.d</code>. Then jobs can start at other times, or not at all. The panel writes these files again within six hours, and <strong>Apply the cron jobs again</strong> does it at once. What was changed there by hand is lost then: put it into the jobs on the tab instead.</li>
 <li><strong>&quot;Some cron jobs are not on the server as the panel lists them&quot;:</strong> a change has not got there. The row of the job says what the server has. <strong>Apply the cron jobs again</strong> brings the list to the server.</li>
 </ul>
 <p>If the tab names none of these, and a job was due and has not run, look into the log of cron on the server: <code>sudo journalctl -u cron --since today</code>. <code>sudo systemctl restart cron</code> has it read all tables again. A program of the site can also have deleted the record of a run, see above.</p>
@@ -175,7 +175,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

@@ -89,12 +89,35 @@
 </code></pre>
 <p>Oba polecenia pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go usuń. Nigdy nie umieszczaj go w katalogu publicznym.</p>
 <h2 id="using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze <a class="anchor" href="#using-a-database-program-on-your-computer" aria-label="Link do: Program do baz danych na Twoim komputerze">#</a></h2>
-<p>MariaDB przyjmuje połączenia tylko z samego serwera. Program na Twoim komputerze łączy się z nią przez SSH:</p>
+<p>Program na Twoim komputerze łączy się z MariaDB przez SSH, z dowolnego adresu i z Twoim kluczem. To najbezpieczniejszy sposób, więc <a href="databases.html#direct-access">bezpośredni dostęp</a> wybierz tylko dla programu, który tego nie potrafi.</p>
 <ol>
 <li>Dodaj swój klucz na zakładce <strong>SSH</strong> tej witryny, jeśli jeszcze go tam nie ma.</li>
-<li>Na zakładce <strong>Bazy danych</strong> rozwiń <strong>Program do baz danych</strong> w części <strong>Z Twojego komputera</strong> i skopiuj polecenie. Wykonaj je na swoim komputerze i nie przerywaj go.</li>
-<li>Połącz program z <code>127.0.0.1</code>, port <code>3307</code>, używając użytkownika i hasła bazy danych.</li>
+<li>Na zakładce <strong>Bazy danych</strong> rozwiń <strong>Program do baz danych</strong> w części <strong>Przez SSH</strong>. Są tam wartości, o które pytają programy takie jak TablePlus, DBeaver, HeidiSQL i MySQL Workbench, a przy każdej przycisk, który ją kopiuje.</li>
+<li>Wartości pod „SSH” wpisz tam, gdzie program pyta o połączenie SSH, i wskaż tam swój klucz prywatny, czyli plik bez <code>.pub</code>. W TablePlus wybierz „Over SSH” i zaznacz „Use SSH key”. W DBeaver wybierz znak plusa, a potem „SSH”. W HeidiSQL otwórz zakładkę „SSH tunnel” i zaznacz „Use SSH tunnel”. W MySQL Workbench wybierz metodę połączenia „Standard TCP/IP over SSH”. Nie ma tam pola na port SSH: jeśli nie jest to 22, dopisz go po serwerze, na przykład <code>panel.example.com:2222</code>.</li>
+<li>Wartości pod „Baza danych” wpisz w zwykłych polach połączenia, razem z hasłem użytkownika bazy danych. Serwerem jest tam <code>127.0.0.1</code>: <code>localhost</code> zostanie odrzucony.</li>
 </ol>
+<p>Jeśli Twój program nie ma pól dla SSH, rozwiń <strong>Inny program</strong>, skopiuj polecenie, wykonaj je na swoim komputerze i nie przerywaj go. Potem połącz program z <code>127.0.0.1</code>, port <code>3307</code>, używając użytkownika i hasła bazy danych.</p>
+<h2 id="direct-access">Bezpośredni dostęp <a class="anchor" href="#direct-access" aria-label="Link do: Bezpośredni dostęp">#</a></h2>
+<p>Inny serwer albo program, który nie potrafi łączyć się przez SSH, może połączyć się z bazą danych bez niego, z podanych adresów:</p>
+<ol>
+<li>Na zakładce <strong>Bazy danych</strong> wybierz <strong>Włącz</strong> obok bazy danych w części <strong>Bezpośredni dostęp</strong>.</li>
+<li>Wpisz adresy. Ten, z którego teraz korzystasz, już tam jest. Adres domowego łącza często się zmienia: wtedy łącz się przez SSH.</li>
+<li>Wybierz, co wolno. <strong>Tylko czytać</strong> wystarczy do raportów i do przeglądania.</li>
+<li>Wybierz <strong>Dalej</strong>. Następna strona mówi, co się stanie, i prosi o kod. Jeśli żadna baza danych nie miała dotąd bezpośredniego dostępu, MariaDB zostanie uruchomiona ponownie i przez kilka sekund żadna witryna na serwerze nie połączy się ze swoją bazą.</li>
+<li>Od razu skopiuj hasło. Jest pokazywane tylko raz, przy pierwszym włączeniu, i nie zmienia się, gdy wyłączysz dostęp i włączysz go ponownie. Jeśli hasło może znać ktoś inny, wybierz <strong>Nowe hasło</strong>, zanim włączysz dostęp ponownie: działa to także wtedy, gdy jest wyłączony. Użytkownik to nazwa bazy danych z dopiskiem <code>-remote</code>. Użytkownik i hasło aplikacji się nie zmieniają.</li>
+<li>Wpisz wartości w programie: są pod przyciskiem <strong>Zmień</strong> w wierszu bazy danych, a przy każdej jest przycisk, który ją kopiuje. Włącz w programie SSL, bo bez tego MariaDB odrzuca każdego. W DBeaver i HeidiSQL jest na początku wyłączone: oba mają w ustawieniach połączenia zakładkę „SSL”.</li>
+</ol>
+<p>Co warto wiedzieć:</p>
+<ul>
+<li><strong>Potrzebna jest zapora.</strong> Tylko ona chroni przed połączeniami z innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty. Tak samo jest, gdy panel nie może sprawdzić zapory: w wierszu jest wtedy <strong>Zamknięty</strong> wraz z powodem. Jeśli jest tam <strong>Nie wiadomo</strong>, reguła, którą ktoś dodał przez <code>ufw</code>, może wpuszczać na port 3306 także innych: jest na stronie <strong>Zapora</strong> w części <strong>Inne reguły</strong>.</li>
+<li><strong>Certyfikat się zmienia.</strong> MariaDB tworzy nowy przy każdym uruchomieniu. Program, który go zapamiętał albo chce go sprawdzić, zgłasza wtedy błąd: wyłącz w nim sprawdzanie certyfikatu, a SSL zostaw włączone. Nikt, kto podsłuchuje po drodze, niczego wtedy nie odczyta, ale program nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Klient <code>mariadb</code> od wersji 11.4 to zauważa: sprawdza serwer za pomocą hasła, bez żadnych ustawień.</li>
+<li><strong>Adresy są wspólne dla wszystkich baz danych.</strong> Każda może mieć najwyżej 32 adresy i sieci, a wszystkie razem 100. Zapora wie tylko, kto może połączyć się z MariaDB, a nie z którą bazą. Kto może korzystać z jednej bazy, wejdzie więc też do każdej innej z bezpośrednim dostępem, do której zna hasło. Z MariaDB łączy się też każda witryna na tym serwerze. Usunięcie adresu z listy nie wystarczy więc, jeśli ktoś ma stracić dostęp na dobre: wybierz potem <strong>Nowe hasło</strong>.</li>
+<li><strong>Działa także wtedy, gdy witryna jest wyłączona.</strong> Aby zamknąć też ten dostęp, wybierz <strong>Wyłącz</strong> obok bazy danych.</li>
+<li><strong>Dowiesz się, gdy nie działa.</strong> Jeśli przez dłużej niż minutę lub dwie nikt nie może się połączyć, choć dostęp jest włączony, albo ktoś może nadal go mieć, choć jest wyłączony, zobaczysz to na stronie <strong>Pulpit</strong> i dostaniesz <a href="notifications.html">maila</a>.</li>
+<li><strong>Witryna może zobaczyć, kto się łączy.</strong> Wyzwalacz w bazie danych może zapisać, z jakiego adresu ktoś coś zmienił. Może to zrobić także ten, kto włamie się do witryny.</li>
+<li><strong>To, co powstało przez ten dostęp, potrzebuje jego praw.</strong> Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić dostępu na <strong>Tylko czytać</strong>: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.</li>
+</ul>
+<p>Aby zmienić adresy, wybierz <strong>Zmień</strong> obok bazy danych. Są tam też <strong>Nowe hasło</strong> i <strong>Wyłącz</strong>. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie. Połączony może zostać tylko adres, który jest jeszcze na liście innej bazy danych: takie połączenie też przerywa <strong>Nowe hasło</strong>.</p>
 <h2 id="other-databases">Inne bazy danych <a class="anchor" href="#other-databases" aria-label="Link do: Inne bazy danych">#</a></h2>
 <p>Panel zarządza tylko MariaDB. Aplikacja może jednak używać innej bazy danych, na przykład PostgreSQL, który instalujesz na tym serwerze, albo bazy na osobnym serwerze. Nowa witryna na początku nie może się z nią połączyć i dostaje „Connection refused”, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. Przy PostgreSQL pojawia się wtedy pytanie „Is the server running on that host and accepting TCP/IP connections?”, chociaż serwer bazy działa. Zezwól na to połączenie na zakładce <strong>Sieć</strong> tej witryny:</p>
 <ul>
@@ -103,13 +126,15 @@
 <li><strong>Na innym serwerze w sieci prywatnej:</strong> jego adres i port. Adresy Tailscale, z <code>100.64.0.0/10</code>, też liczą się jako sieć prywatna.</li>
 </ul>
 <p>Baza danych w internecie niczego nie wymaga.</p>
-<p>Jeśli włączysz silnik MariaDB, który łączy się z innymi serwerami, taki jak FEDERATED, CONNECT albo SPIDER, każda witryna z bazą danych może przez niego połączyć się ze wszystkim, z czym łączy się MariaDB, także gdy jej sieć jest zamknięta. Te silniki są wyłączone, dopóki ich nie włączysz.</p>
+<p>Jeśli włączysz silnik MariaDB, który łączy się z innymi serwerami, taki jak FEDERATED, CONNECT albo SPIDER, każda witryna z bazą danych może przez niego połączyć się ze wszystkim, z czym łączy się MariaDB. Te silniki są wyłączone, dopóki ich nie włączysz.</p>
 <h2 id="deleting-a-database">Usuwanie bazy danych <a class="anchor" href="#deleting-a-database" aria-label="Link do: Usuwanie bazy danych">#</a></h2>
 <p>Rozwiń <strong>Usuń bazę danych</strong> pod listą, wybierz bazę, wpisz jej nazwę i wybierz <strong>Dalej</strong>. Następna strona mówi, co przepadnie, i prosi o kod. To usuwa bazę danych ze wszystkimi danymi i jej użytkownika. Wszystko, co nadal jej używa, pokazuje od tej pory błędy, więc najpierw usuń ją z konfiguracji aplikacji. To, co było w niej przy ostatniej kopii zapasowej witryny, można <a href="backups.html#restoring-a-site">przywrócić</a>, dopóki ta kopia jest przechowywana.</p>
 <h2 id="if-a-database-does-not-work">Gdy baza danych nie działa <a class="anchor" href="#if-a-database-does-not-work" aria-label="Link do: Gdy baza danych nie działa">#</a></h2>
 <ul>
 <li><strong>„Access denied”:</strong> użytkownik, hasło albo nazwa w konfiguracji aplikacji są błędne.</li>
-<li><strong>„Too many connections”:</strong> zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.</li>
+<li><strong>„Can't connect” z innego adresu:</strong> adresu nie ma na liście w części <strong>Bezpośredni dostęp</strong> albo się zmienił. Jeśli coś jest nie tak na serwerze, mówi o tym wiersz tej bazy danych, także gdy zapora nie ma reguł dla IPv6: wpisz wtedy adres IPv4.</li>
+<li><strong>„Access denied” z innego adresu:</strong> w programie wyłączone jest SSL albo użytkownik lub hasło są błędne. Nazwa użytkownika kończy się na <code>-remote</code>. Jeśli komunikat mówi, że konto jest zablokowane, wyłączony jest bezpośredni dostęp albo zapora.</li>
+<li><strong>„Too many connections”:</strong> zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej, a bezpośredni dostęp liczy się jako jeszcze jedna. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.</li>
 <li><strong>MariaDB nie odpowiada:</strong> strona <strong>Serwer</strong> mówi, czy MariaDB działa, i pozwala ją uruchomić. Jeśli działa, może być tylko zajęta: załaduj zakładkę ponownie po minucie.</li>
 <li><strong>Baza danych jest oznaczona „Niekompletna”:</strong> jej tworzenie zostało przerwane albo panel nie mógł zapisać, że się skończyło. <strong>Nowe hasło</strong> je dokończy.</li>
 <li><strong>Baza danych jest oznaczona „Nieusunięta”:</strong> jej ostatnie usuwanie się nie udało albo zostało przerwane. Jej użytkownika może już nie być, a wtedy programy dostają „Access denied”. Usuń ją ponownie albo ją zachowaj: <strong>Nowe hasło</strong> przywraca użytkownika.</li>
@@ -133,6 +158,7 @@
         <li><a href="#a-lost-password">Utracone hasło</a></li>
         <li><a href="#copying-data">Kopiowanie danych</a></li>
         <li><a href="#using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze</a></li>
+        <li><a href="#direct-access">Bezpośredni dostęp</a></li>
         <li><a href="#other-databases">Inne bazy danych</a></li>
         <li><a href="#deleting-a-database">Usuwanie bazy danych</a></li>
         <li><a href="#if-a-database-does-not-work">Gdy baza danych nie działa</a></li>
@@ -168,7 +194,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

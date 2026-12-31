@@ -100,14 +100,35 @@
     
   </div>
 </section>
-<section class="card form-card" aria-labelledby="help-title">
+
+<section class="card form-card" aria-labelledby="ssh-title">
   <div class="card-body">
-    <h2 id="help-title">From your computer</h2>
-    <p>MariaDB only accepts connections from this server, so from elsewhere you go through SSH. <strong>This site has no SSH key yet.</strong> Add yours on the tab <a href="sites-7-ssh.html">SSH</a> first.</p>
+    <h2 id="ssh-title">Through SSH</h2>
+    <p><strong>This site has no SSH key yet.</strong> Add yours on the tab <a href="sites-7-ssh.html">SSH</a> first.</p>
+    
     <ul class="rows">
       <li>
+        <details class="fold-row" id="program">
+          <summary><span class="row-line"><span>A database program</span> <span class="fact">TablePlus, DBeaver, HeidiSQL, MySQL Workbench</span> <span class="btn btn-sm">Show</span></span></summary>
+          <h3 class="rows-title">SSH</h3>
+          <dl class="values">
+            <div><dt>Server</dt><dd><code class="copyable" id="ssh-server">panel.example.com</code> <button type="button" class="btn btn-sm btn-link" data-copy="ssh-server" data-js="" hidden="" aria-describedby="ssh-server">Copy</button></dd></div>
+            <div><dt>Port</dt><dd><code class="copyable" id="ssh-port">22</code> <button type="button" class="btn btn-sm btn-link" data-copy="ssh-port" data-js="" hidden="" aria-describedby="ssh-port">Copy</button></dd></div>
+            <div><dt>User</dt><dd><code class="copyable" id="ssh-user">sp_app_example_com_280598</code> <button type="button" class="btn btn-sm btn-link" data-copy="ssh-user" data-js="" hidden="" aria-describedby="ssh-user">Copy</button></dd></div>
+            <div><dt>Key</dt><dd><span>Your private key: the file without <code>.pub</code></span></dd></div>
+          </dl>
+          <h3 class="rows-title">Database</h3>
+          <dl class="values">
+            <div><dt>Server</dt><dd><code class="copyable" id="database-server">127.0.0.1</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-server" data-js="" hidden="" aria-describedby="database-server">Copy</button></dd></div>
+            <div><dt>Port</dt><dd><code class="copyable" id="database-port">3306</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-port" data-js="" hidden="" aria-describedby="database-port">Copy</button></dd></div>
+            </dl>
+          <p>This site has no database.</p>
+          <p class="quiet mb-0">Where to enter the values for SSH: in TablePlus <strong>Over SSH</strong>, in DBeaver the plus sign and <strong>SSH</strong>, in HeidiSQL <strong>SSH tunnel</strong>, in MySQL Workbench <strong>Standard TCP/IP over SSH</strong>.</p>
+        </details>
+      </li>
+      <li>
         <details class="fold-row">
-          <summary><span class="row-line"><span>A database program</span> <span class="fact">Through a tunnel</span> <span class="btn btn-sm">Show</span></span></summary>
+          <summary><span class="row-line"><span>Another program</span> <span class="fact">Through a command that keeps running</span> <span class="btn btn-sm">Show</span></span></summary>
           <p>Leave this running on your computer. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the user of the database and its password.</p>
           <code class="cron-command" id="tunnel">ssh -N -L 3307:127.0.0.1:3306 sp_app_example_com_280598@panel.example.com</code>
           <button type="button" class="btn btn-sm" data-copy="tunnel" data-js="" hidden="" aria-describedby="tunnel">Copy the command</button>

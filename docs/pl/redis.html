@@ -126,7 +126,7 @@ redis-cli -s SOCKET FLUSHALL
 <li><strong>„OOM command not allowed when used memory &gt; 'maxmemory'”:</strong> Redis, który odrzuca nowe dane, jest pełny. Daj mu więcej pamięci.</li>
 <li><strong>„called without any password configured”:</strong> w ustawieniach witryny jest hasło do wcześniejszego Redisa. Usuń je: ten nie ma hasła.</li>
 <li><strong>Zakładka mówi, że Redis na serwerze jest inny niż w panelu:</strong> zmiana się nie udała albo ktoś przywrócił na serwerze starszą kopię zapasową. Samo nic się nie zmieni. <strong>Zastosuj ponownie</strong> daje mu ustawienia z panelu, a pytanie przed tym mówi, co się zmieni. Możesz też zapisać inne.</li>
-<li><strong>Zakładka mówi, że ostatni zapis kopii danych na dysk się nie udał:</strong> jeśli dysk jest pełny, zwolnij na nim miejsce. W przeciwnym razie sprawdź, czy na stronie <strong>Serwer</strong> jest zalecenie „Redis może nie zdołać zapisać danych na dysk”, i <a href="server.html#memory-for-redis">zastosuj się do niego</a>.</li>
+<li><strong>Zakładka mówi, że ostatni zapis kopii danych na dysk się nie udał:</strong> jeśli dysk jest pełny, zwolnij na nim miejsce. W przeciwnym razie wykonaj <code>sudo simple-panel setup</code>: to polecenie <a href="server.html#what-the-setup-sets">ustawia też to, czego Redis do tego potrzebuje</a>.</li>
 </ul>
 </main>
 <nav id="pages" aria-label="Dokumentacja">
@@ -184,7 +184,7 @@ redis-cli -s SOCKET FLUSHALL
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

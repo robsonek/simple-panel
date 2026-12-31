@@ -45,7 +45,7 @@
 <p>Wykonaj na serwerze:</p>
 <pre><code class="language-sh">sudo simple-panel status
 </code></pre>
-<p>Na początku jest wszystko, przed czym ostrzega <strong>Pulpit</strong>, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że z kopiami zapasowymi coś jest inaczej niż zwykle, choć żadna nie skończyła się błędem (na przykład spóźnia się ich sprawdzenie), że nie udała się zmiana zapory i że reguła zapory zamyka port potrzebny samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.</p>
+<p>Na początku jest wszystko, przed czym ostrzega <strong>Pulpit</strong>, i to, czego nie udało się ustalić. To, dla czego nie warto nikogo budzić, jest tylko na pulpicie: że nie udała się zmiana zapory i że w zaporze brakuje reguły dla portu potrzebnego samemu serwerowi. Niżej są dane serwera i po jednym wierszu na każdą witrynę.</p>
 <p>Aby dowiedzieć się więcej o jednej witrynie, dopisz jej domenę. Raport wymienia wtedy także zadania crona i kopie zapasowe tej witryny, które się nie udały, oraz to, co na serwerze jest inne, niż zostawił panel:</p>
 <pre><code class="language-sh">sudo simple-panel status example.com
 </code></pre>
@@ -57,9 +57,9 @@
 <p>Pokazuje ono tylko tę witrynę: PHP i jego limity, pamięć i procesy, zajęte miejsce na dysku, programy, Redisa, zadania crona, z czym może łączyć się w sieci, certyfikat, kopie zapasowe i różnice. O innych witrynach nie mówi nic. Jeśli przyczynę problemu Twojej witryny może znać tylko administrator, polecenie mówi, że problem jest, a resztę administrator widzi w panelu. Nie mówi o tym, co nie działa na całym serwerze.</p>
 <p>W ciągu dziesięciu sekund polecenie daje tylko kilka odpowiedzi, jedną po drugiej. Skrypt, który pyta bez przerwy, czeka więc coraz dłużej.</p>
 <h2 id="what-a-site-reaches">Z czym łączy się witryna <a class="anchor" href="#what-a-site-reaches" aria-label="Link do: Z czym łączy się witryna">#</a></h2>
-<p>Wiersz „Network” witryny zawiera „open” (sieć otwarta) albo „closed” (sieć zamknięta), a przy zamkniętej także wyjątki, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. Otwarta witryna to nie problem, więc nie zmienia kodu wyjścia. W raporcie o całym serwerze wszystkie otwarte witryny razem są jednym zaleceniem.</p>
-<p>„closed by its settings” („zamknięta według ustawień”) znaczy, że serwer ma zamykać sieć, ale nie ma pewności, czy reguły, które to robią, są na miejscu. Jeśli coś jest z nimi nie tak, jest to wśród problemów. Podobnie „open by its settings” („otwarta według ustawień”) to witryna, której połączenia mogą być jeszcze odrzucane, bo przy otwieraniu nie udało się zmienić reguł. Użytkownik witryny zawsze widzi „by its settings”: jak chroniony jest serwer, dowiaduje się tylko jego administrator.</p>
-<p>Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten wiersz mówi, czy sieć jest zamknięta i na co jeszcze zezwolono. Zmienia się to w panelu, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>.</p>
+<p>Wiersz „Network” witryny zawiera „closed” (sieć zamknięta) i jej wyjątki, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>.</p>
+<p>„closed by its settings” („zamknięta według ustawień”) znaczy, że nie ma pewności, czy reguły, które zamykają sieć, są na miejscu. Jeśli coś jest z nimi nie tak, jest to wśród problemów. Użytkownik witryny zawsze widzi „by its settings”: jak chroniony jest serwer, dowiaduje się tylko jego administrator.</p>
+<p>Jeśli coś w Twojej witrynie nie może połączyć się z jakąś usługą, ten wiersz mówi, na co zezwolono. Zmienia się to w panelu, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>.</p>
 <h2 id="the-exit-code">Kod wyjścia <a class="anchor" href="#the-exit-code" aria-label="Link do: Kod wyjścia">#</a></h2>
 <div class="table-box">
 <table class="table">
@@ -72,7 +72,7 @@
 <tbody>
 <tr>
 <td>0</td>
-<td>Wszystko w porządku</td>
+<td>Wszystko w porządku albo to, co nie działa, jest ukryte na pulpicie</td>
 </tr>
 <tr>
 <td>1</td>
@@ -86,7 +86,7 @@
 </table>
 </div>
 <p>W pierwszych minutach po starcie serwera kod może wynosić 2, bo nie wiadomo jeszcze, czy zegar jest ustawiony albo jakie aktualizacje czekają, lub dlatego, że panel wciąż sprawdza swoje pliki. Tak samo jest przy aktualizacji panelu i wtedy, gdy agent kończy pracę przed ponownym uruchomieniem. Niech więc system monitoringu zgłasza kod 2 dopiero wtedy, gdy utrzymuje się on na przykład przez dziesięć minut.</p>
-<p>Nieudane zadanie crona witryny nie jest problemem serwera, tak samo jak na pulpicie. Polecenie z domeną tej witryny kończy się wtedy kodem 1. Nieudana kopia zapasowa pojedynczej witryny jest problemem w obu przypadkach. W raporcie o serwerze <code>names</code> w <code>backup-failed</code> i <code>backup-old</code> zawiera miejsce, czyli <code>local</code> albo <code>remote</code>, lub witryny. Jeśli jest wśród nich miejsce, problem dotyczy tego miejsca: witryn wymienionych obok nie udało się tam zapisać, a w drugim miejscu mogą mieć dobrą kopię. Poziom <code>danger</code> dotyczy miejsca oraz witryn, które nie mają aktualnej kopii w żadnym miejscu. <code>last_success</code> i <code>failed</code> miejsca nie uwzględniają pojedynczych witryn. Każda witryna ma własne, a jej <code>last_success</code> liczy też kopię, w której brakuje tylko bazy danych utraconej przez MariaDB.</p>
+<p>Nieudane zadanie crona witryny nie jest problemem serwera, tak samo jak na pulpicie. Polecenie z domeną tej witryny kończy się wtedy kodem 1. Nieudana kopia zapasowa pojedynczej witryny jest problemem w obu przypadkach. W raporcie o serwerze <code>names</code> w <code>backup-failed</code> zawiera miejsce, czyli <code>local</code> albo <code>remote</code>, lub witryny. Jeśli jest wśród nich miejsce, problem dotyczy tego miejsca: witryn wymienionych obok nie udało się tam zapisać, a w drugim miejscu mogą mieć dobrą kopię. Poziom <code>danger</code> dotyczy miejsca oraz witryn, które nie mają aktualnej kopii w żadnym miejscu. <code>last_success</code> i <code>failed</code> miejsca nie uwzględniają pojedynczych witryn. Każda witryna ma własne, a jej <code>last_success</code> liczy też kopię, która ma wszystko, co dało się zapisać, na przykład bez bazy danych utraconej przez MariaDB.</p>
 <p>To, co tylko trwa, też nie jest powodem do alarmu, na przykład kopia, która powstaje długo, aktualizacja, która zatrzymuje usługę na kilka minut, albo witryna, która jest właśnie zmieniana: kod pozostaje 0, jeśli nie ma innych problemów. To, o czym w tym czasie nic nie da się powiedzieć, jest tylko w <a href="status.html#for-other-programs">JSON-ie</a>, w polu <code>skipped</code>.</p>
 <h2 id="for-other-programs">Dla innych programów <a class="anchor" href="#for-other-programs" aria-label="Link do: Dla innych programów">#</a></h2>
 <p>Z <code>--json</code> to samo jest podane jako JSON:</p>
@@ -119,7 +119,7 @@
 </tr>
 <tr>
 <td><code>problems</code></td>
-<td>To, co wymaga uwagi: stały <code>key</code> z <a href="status.html#keys-of-problems">listy poniżej</a>, poziom <code>level</code>, czyli <code>danger</code> (niebezpieczeństwo) albo <code>warning</code> (ostrzeżenie), witryna <code>site</code> albo pusty tekst, <code>names</code>, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł <code>title</code>, tekst <code>text</code> i polecenie <code>command</code> do wykonania na serwerze, jeśli jakieś pomaga</td>
+<td>To, co wymaga uwagi: stały <code>key</code> z <a href="status.html#keys-of-problems">listy poniżej</a>, poziom <code>level</code>, czyli <code>danger</code> (niebezpieczeństwo) albo <code>warning</code> (ostrzeżenie), witryna <code>site</code> albo pusty tekst, <code>names</code>, czyli czego to dotyczy, na przykład programu, dysku albo wierszy pliku, tytuł <code>title</code>, tekst <code>text</code>, polecenie <code>command</code> do wykonania na serwerze, jeśli jakieś pomaga, i <code>hidden</code>, czyli <code>true</code>, jeśli ktoś ukrył problem na <a href="server.html#the-dashboard">pulpicie</a>. Ukryty nie wpływa na <code>status</code> ani na kod wyjścia. Nie da się ukryć <code>agent-stopped</code>, <code>notify-failed</code>, <code>notify-stopped</code>, <code>backup-damaged</code>, <code>kernel-guard</code> ani <code>network-rules</code></td>
 </tr>
 <tr>
 <td><code>unknown</code></td>
@@ -127,7 +127,7 @@
 </tr>
 <tr>
 <td><code>skipped</code></td>
-<td>To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na <code>status</code> ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te <code>keys</code>, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją <code>site</code>, a w <code>problems</code> jest ona jedną z <code>names</code> problemu <code>backup-failed</code> albo <code>backup-lacks</code></td>
+<td>To samo dla rzeczy, których nie sprawdzono, bo odpowiedź nic by teraz nie mówiła, na przykład czy działają programy witryny, gdy jej ustawienia są właśnie zmieniane albo witryna jest wyłączona. To żaden kłopot, więc nie wpływa na <code>status</code> ani na kod wyjścia. Program, który pamięta problemy z poprzedniej odpowiedzi, musi sprawdzić także te <code>keys</code>, zanim uzna któryś za rozwiązany. Uważaj na kopie zapasowe pojedynczej witryny: tutaj podaje ją <code>site</code>, a w <code>problems</code> jest ona jedną z <code>names</code> problemu <code>backup-failed</code></td>
 </tr>
 <tr>
 <td><code>server</code></td>
@@ -142,10 +142,10 @@
 </div>
 <p>Każdy tekst jest w jednym wierszu. Czas jest w UTC, na przykład <code>2026-12-26T22:10:00Z</code>, a rozmiary w bajtach. To, czego nie wiadomo, ma wartość <code>null</code> i nigdy nie jest pominięte. Tak samo to, czego nie ma, na przykład <code>php</code> witryny statycznej. Stan witryny, <code>state</code>, to <code>active</code> (aktywna), <code>disabled</code> (wyłączona), <code>working</code>, gdy jest właśnie zmieniana i więcej pól niż zwykle może mieć <code>null</code>, albo <code>attention</code> (wymaga uwagi). <code>missing</code> znaczy, że panel ma na liście witrynę, której nie ma już na serwerze: są wtedy tylko jej ustawienia i kopie zapasowe, a reszta to <code>null</code>. <code>damaged</code> znaczy, że nie ma już jej plików albo użytkownika systemowego. <code>differences</code> ma na liście wszystkich witryn wartość <code>null</code>, bo różnice są sprawdzane tylko dla pojedynczej witryny. W pierwszych minutach po instalacji liczba czekających aktualizacji to <code>null</code>, bo serwer jeszcze ich nie szukał.</p>
 <p>Program, którego <code>state</code> to <code>unknown</code>, istnieje, ale nie da się powiedzieć, czy działa, czy jest wstrzymany.</p>
-<p><code>network</code> witryny zawiera <code>closed</code>, które przy otwartej ma wartość <code>false</code>, wyjątki <code>exceptions</code> jako teksty oraz <code>certain</code>. Są to ustawienia, które ma serwer. <code>certain</code> ma wartość <code>true</code>, jeśli sprawdzono, że tak jest naprawdę. Ma wartość <code>false</code>, jeśli potrzebnych do tego reguł nie ma na miejscu, jeśli nie wiadomo, czy są, albo jeśli pyta użytkownik witryny. Jeśli nie są znane nawet te ustawienia, na przykład gdy witryna jest właśnie zmieniana, całe <code>network</code> ma wartość <code>null</code>.</p>
+<p><code>network</code> witryny zawiera wyjątki <code>exceptions</code> jako teksty, takie, jakie ma serwer, oraz <code>certain</code>. Ma ono wartość <code>true</code>, jeśli reguły, które odgradzają witrynę od całej reszty, są na miejscu. Ma wartość <code>false</code>, jeśli ich nie ma, jeśli nie wiadomo, czy są, albo jeśli pyta użytkownik witryny. Jeśli nie są znane nawet te ustawienia, na przykład gdy witryna jest właśnie zmieniana, całe <code>network</code> ma wartość <code>null</code>.</p>
 <p>Poleceń programów i zadań crona tu nie ma, bo mogą zawierać hasła. Zadanie crona ma numer, który jest w adresie jego strony w panelu. Jego <code>result</code> to wynik ostatniego zapisanego uruchomienia: <code>succeeded</code> (wykonano), <code>failed</code> (nie udało się), <code>no result</code> (brak wyniku), <code>running</code> (w toku) albo <code>never</code> (nigdy). <code>certain</code> ma wartość <code>true</code>, jeśli od tego czasu żadne uruchomienie nie zostało pominięte. Ma wartość <code>false</code>, jeśli któregoś brakuje, a także wtedy, gdy nie da się tego powiedzieć, na przykład dlatego, że cron uruchomił się albo zadania zostały zapisane dopiero po porze, o której zadanie miało ruszyć. Zakładka <strong>Cron</strong> nie pokazuje wtedy zielonego słowa, a tekst polecenia mówi „a start since then may be missing”, czyli że od tego czasu mogło zabraknąć uruchomienia.</p>
 <h3 id="how-large-a-site-is">Ile zajmuje witryna <a class="anchor" href="#how-large-a-site-is" aria-label="Link do: Ile zajmuje witryna">#</a></h3>
-<p><code>disk</code> mówi, ile witryna zajmuje na dysku: całość w <code>bytes</code>, czyli suma plików, baz danych, logów, Redisa i plików tymczasowych, oraz liczba plików w <code>files</code>. Serwer liczy to co sześć godzin, a rzadziej, jeśli dużych witryn jest wiele. <code>counted</code> mówi, kiedy to było, a <code>old</code>, że było to ponad tydzień temu. <code>at_least</code> znaczy, że czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo ostatnia próba liczenia się nie udała. Dla witryny, której jeszcze nie policzono, całe to pole ma wartość <code>null</code>.</p>
+<p><code>disk</code> mówi, ile witryna zajmuje na dysku: całość w <code>bytes</code>, czyli suma plików, baz danych, logów i Redisa. Serwer liczy to co noc i za każdym razem, gdy ktoś otworzy stronę panelu, która to pokazuje. <code>counted</code> mówi, kiedy to było. <code>at_least</code> znaczy, że czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo ostatnia próba liczenia się nie udała. Dla witryny, której jeszcze nie policzono, całe to pole ma wartość <code>null</code>.</p>
 <p><code>backup_bytes</code> to rozmiar witryny z jej bazami danych w ostatniej kopii zapasowej. Może być mniejszy, bo kopia nie zawiera logów, Redisa ani plików tymczasowych.</p>
 <p>Dyski serwera też mają liczbę plików w <code>files</code> oraz informację, ile może ich być: dysk, na którym nie zmieści się już żaden plik, jest tak samo pełny jak dysk bez wolnego miejsca. Obie wartości to <code>null</code>, jeśli system plików nie ma stałego limitu.</p>
 <h2 id="an-account-that-may-only-look">Konto, które może tylko sprawdzać <a class="anchor" href="#an-account-that-may-only-look" aria-label="Link do: Konto, które może tylko sprawdzać">#</a></h2>
@@ -159,7 +159,7 @@ sudo chmod 440 /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo visudo -c
 <p>Przy każdym logowaniu ten klucz dostaje JSON i nic więcej, niezależnie od tego, o co prosi druga strona. Kod wyjścia też przychodzi przez SSH:</p>
 <pre><code class="language-sh">ssh watch@ADDRESS
 </code></pre>
-<p>Jeśli Twoja zapora wpuszcza do SSH tylko niektóre adresy, dopuść też adres systemu monitoringu, na przykład przez <code>sudo ufw allow from 192.0.2.9 to any port 22 proto tcp</code>. Strona <strong>Zapora</strong> zostawia port SSH instalatorowi.</p>
+<p>Jeśli z SSH mogą się łączyć <a href="firewall.html#who-reaches-ssh">tylko niektóre adresy</a>, dodaj też adres systemu monitoringu.</p>
 <p>Aby to cofnąć, wykonaj <code>sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch &amp;&amp; sudo userdel watch</code>. Jeśli <code>userdel</code> mówi, że jakiś proces nadal używa konta, ostatnie logowanie skończyło się dopiero przed kilkoma sekundami: za chwilę wykonaj <code>sudo userdel watch</code>. To konto i tak nie może już nic zrobić.</p>
 <h3 id="nagios-and-what-works-like-it">Nagios i podobne systemy <a class="anchor" href="#nagios-and-what-works-like-it" aria-label="Link do: Nagios i podobne systemy">#</a></h3>
 <p>W tych systemach 1 to ostrzeżenie, 2 stan krytyczny, a 3 stan nieznany. Ten skrypt podaje im właśnie to: stan krytyczny, jeśli któryś z problemów ma poziom <code>danger</code>, na przykład nie działa usługa albo agent panelu, ostrzeżenie przy innych problemach i stan nieznany, jeśli czegoś nie udało się ustalić. Zapisz go w systemie monitoringu, na przykład w pliku <code>/usr/local/lib/check-panel</code>:</p>
@@ -176,9 +176,9 @@ esac
 echo &quot;Something needs attention, see the dashboard&quot;
 exit 1
 </code></pre>
-<p>Jeśli <code>ssh</code> nie może połączyć się z serwerem, to też jest stan nieznany.</p>
+<p>Jeśli <code>ssh</code> nie może połączyć się z serwerem, to też jest stan nieznany. Problem ukryty na pulpicie sam nie wywołuje alarmu, ale jeśli jest jeszcze inny, ukryty <code>danger</code> daje tu stan krytyczny.</p>
 <h2 id="keys-of-problems">Klucze problemów <a class="anchor" href="#keys-of-problems" aria-label="Link do: Klucze problemów">#</a></h2>
-<p>Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. <code>text</code> zależy od stanu: przy <code>disk-full</code> mówi, co przestanie działać, gdy dysk będzie pełny, zależnie od tego, co na nim jest, a przy <code>nginx-config</code>, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.</p>
+<p>Tytuł problemu może się zmienić w nowej wersji panelu, jego klucz nie. <code>text</code> zależy od stanu: przy <code>disk-full</code> może wymieniać witrynę, która najbardziej urosła (a od 99% w <code>names</code> obok ścieżki jest też „/ is full”), a przy <code>nginx-config</code>, czy witryny działają do następnego uruchomienia nginx, czy też nginx już się zatrzymał i nikt nie może ich otworzyć.</p>
 <div class="table-box">
 <table class="table">
 <thead>
@@ -206,7 +206,11 @@ exit 1
 </tr>
 <tr>
 <td><code>service-off</code></td>
-<td>Ktoś wyłączył usługę, już teraz albo od następnego uruchomienia serwera</td>
+<td>Usługa nie działa, bo ktoś ją wyłączył</td>
+</tr>
+<tr>
+<td><code>service-disabled</code></td>
+<td>Usługa działa, ale nie uruchomi się ponownie razem z serwerem</td>
 </tr>
 <tr>
 <td><code>service-missing</code></td>
@@ -222,15 +226,19 @@ exit 1
 </tr>
 <tr>
 <td><code>network-rules</code></td>
-<td>Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, albo są nieaktualne, witryna z zamkniętą siecią mogłaby uruchomić się bez nich albo takie witryny nie uruchomiły się przez to razem z serwerem</td>
+<td>Brakuje reguł, które określają, z czym witryny mogą łączyć się w sieci, są nieaktualne albo nie wiadomo, czy wszystkie witryny na nie czekają</td>
+</tr>
+<tr>
+<td><code>network-idle</code></td>
+<td>Niektóre witryny nadal się nie uruchamiają, choć ich reguły sieciowe są już na miejscu</td>
+</tr>
+<tr>
+<td><code>network-waited</code></td>
+<td>Witryny nie uruchomiły się razem z serwerem z powodu reguł sieciowych</td>
 </tr>
 <tr>
 <td><code>disk-full</code></td>
 <td>Dysk jest prawie pełny</td>
-</tr>
-<tr>
-<td><code>disk-growing</code></td>
-<td>Dysk wkrótce się zapełni, jeśli tak dalej pójdzie</td>
 </tr>
 <tr>
 <td><code>reboot-needed</code></td>
@@ -238,7 +246,7 @@ exit 1
 </tr>
 <tr>
 <td><code>clock</code></td>
-<td>Nic nie ustawia zegara serwera</td>
+<td>Zegar serwera nie jest synchronizowany</td>
 </tr>
 <tr>
 <td><code>kernel-guard</code></td>
@@ -251,6 +259,10 @@ exit 1
 <tr>
 <td><code>ssh-old-config</code></td>
 <td>Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał</td>
+</tr>
+<tr>
+<td><code>ssh-other-port</code></td>
+<td>To samo, ale w tych plikach jest inny port niż ten, na którym serwer nasłuchuje, albo nie da się tego ustalić</td>
 </tr>
 <tr>
 <td><code>ssh-config</code></td>
@@ -273,6 +285,10 @@ exit 1
 <td>Zapora wpuszcza wszystko, czego nie dotyczy żadna reguła</td>
 </tr>
 <tr>
+<td><code>database-access</code></td>
+<td>Nikt nie może połączyć się z bazą danych, która ma bezpośredni dostęp, albo ktoś może nadal mieć dostęp, choć jest on wyłączony</td>
+</tr>
+<tr>
 <td><code>backup-none</code></td>
 <td>Serwer nie tworzy kopii zapasowych</td>
 </tr>
@@ -287,10 +303,6 @@ exit 1
 <tr>
 <td><code>backup-failed</code></td>
 <td>Ostatnia kopia zapasowa w którymś miejscu albo kopia pojedynczych witryn się nie udała</td>
-</tr>
-<tr>
-<td><code>backup-lacks</code></td>
-<td>W kopiach zapasowych witryny brakuje bazy danych, którą utraciła MariaDB, a wszystko inne w nich jest</td>
 </tr>
 <tr>
 <td><code>backup-damaged</code></td>
@@ -394,19 +406,11 @@ exit 1
 </tr>
 <tr>
 <td><code>files-outdated</code></td>
-<td>Pliki panelu nadal pochodzą z wcześniejszej wersji</td>
-</tr>
-<tr>
-<td><code>files-changed</code></td>
-<td>Ktoś zmienił ręcznie pliki panelu</td>
+<td>Nie udało się zapisać plików panelu</td>
 </tr>
 <tr>
 <td><code>files-attention</code></td>
 <td>Coś innego jest nie tak z plikami panelu</td>
-</tr>
-<tr>
-<td><code>email-pending</code></td>
-<td>Let's Encrypt może nadal mieć poprzedni adres e-mail</td>
 </tr>
 <tr>
 <td><code>notify-failed</code></td>
@@ -446,7 +450,15 @@ exit 1
 </tr>
 <tr>
 <td><code>repository</code></td>
-<td>Repozytorium zostało zmienione, nie można go odczytać albo kończy się jego klucz</td>
+<td>Nie można odczytać listy repozytorium albo odnowić jego klucza</td>
+</tr>
+<tr>
+<td><code>repository-changed</code></td>
+<td>Repozytorium zostało zmienione na serwerze</td>
+</tr>
+<tr>
+<td><code>repository-key</code></td>
+<td>Kończy się klucz repozytorium</td>
 </tr>
 <tr>
 <td><code>updates-not-seen</code></td>
@@ -509,7 +521,7 @@ exit 1
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

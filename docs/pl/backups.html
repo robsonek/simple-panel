@@ -38,7 +38,8 @@
 <div class="columns">
 <p class="jump"><a href="#pages">Wszystkie strony dokumentacji</a></p>
 <main id="main">
-<p class="about"><a href="../../docs/backups.html">Przeczytaj tę stronę po angielsku</a></p>
+
+<p class="about warning" role="note">Strona angielska zmieniła się, odkąd powstało to tłumaczenie, więc niektórych kroków może tu brakować albo mogą być błędne. <a href="../../docs/backups.html">Przeczytaj stronę po angielsku</a></p>
 <h1 id="backups">Kopie zapasowe</h1>
 <p>SimplePanel od początku raz dziennie robi kopię zapasową każdej witryny. Na tej stronie przeczytasz, co jest w kopii, jak trzymać kopie poza serwerem i jak odzyskać witryny. <strong>Jeśli właśnie coś przepadło, przejdź do strony <a href="recovery.html">Odzyskiwanie</a>.</strong></p>
 <p>Zaraz po instalacji warto zrobić dwie rzeczy:</p>
@@ -96,72 +97,69 @@
 </tr>
 <tr>
 <td>Jak długo</td>
-<td>14 dni, dłużej na Twoje życzenie</td>
-<td>tyle samo albo inaczej, według Twojego wyboru, chyba że używasz <code>--append-only</code></td>
+<td>14 dni, a potem po jednej z każdego z ostatnich 8 tygodni i 12 miesięcy, chyba że podasz co innego</td>
+<td>tyle samo, chyba że używasz <code>--append-only</code></td>
 </tr>
 </tbody>
 </table>
 </div>
 <p>Jeśli jedno miejsce zawiedzie, drugie działa dalej. Strony <strong>Pulpit</strong> i <strong>Kopie zapasowe</strong> pokazują, które miejsce zawiodło, ostrzegają, gdy nie ma zdalnego miejsca, i informują o uszkodzeniach, które wykryło cotygodniowe sprawdzenie.</p>
 <h3 id="what-the-page-backups-says">Co mówi strona Kopie zapasowe <a class="anchor" href="#what-the-page-backups-says" aria-label="Link do: Co mówi strona Kopie zapasowe">#</a></h3>
-<p>W części <strong>Stan</strong> przy każdym miejscu jest słowo, które mówi, jak się ono ma. Jeśli pasuje kilka, widać wszystkie, najgorsze na początku. <strong>W porządku</strong> oznacza, że ostatnia kopia całości się udała i jest aktualna, że każda witryna jest zapisana ze wszystkim, co do niej należy, że ostatnie sprawdzenie niczego nie wykryło i że stare kopie są usuwane. W innym razie zobaczysz coś z tej listy:</p>
+<p>W części <strong>Stan</strong> jedno słowo mówi, w jakim stanie jest każde miejsce:</p>
 <ul>
-<li><strong>Nie udało się</strong>: ostatnia kopia całości się nie udała albo nie objęła wszystkiego. Powód jest na górze strony.</li>
-<li><strong>Za stara</strong> lub <strong>Spóźniona</strong>: ostatnia udana jest zbyt dawna albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama, a strona o tym informuje.</li>
-<li><strong>Przerwano</strong>: kopia całości nie dobiegła końca, na przykład przez ponowne uruchomienie serwera. To, do czego nie doszła, ma tylko wcześniejsze kopie, a lista <strong>Witryny z problemem</strong> wymienia te witryny. Aby to nadrobić, wybierz <strong>Zrób teraz kopię całości</strong>.</li>
-<li><strong>Może uszkodzone</strong>: cotygodniowe sprawdzenie wykryło problem. <strong>Co zrobić</strong> prowadzi do <a href="backups.html#when-something-goes-wrong">odpowiednich kroków</a>.</li>
-<li><strong>Niekompletna</strong>: nie udało się zapisać jakiejś witryny, czegoś w jej kopii brakuje albo coś innego właśnie na niej pracowało, więc ostatnia kopia całości ją pominęła. Lista <strong>Witryny z problemem</strong> mówi, o którą chodzi i dlaczego. <strong>Otwórz</strong> prowadzi do jej zakładki <strong>Kopie zapasowe</strong>, gdzie możesz zrobić jej kopię albo przywrócić wcześniejszą.</li>
-<li><strong>Jeszcze nie wszystkie witryny</strong>: od ostatniej kopii całości jakaś witryna została utworzona albo odzyskana.</li>
-<li><strong>Stare zostają</strong>: żadna stara kopia nie jest usuwana, więc kopie zajmują coraz więcej miejsca. Powód jest nad nazwą miejsca.</li>
-<li><strong>Niesprawdzone</strong>: ostatnie sprawdzenie było ponad trzy tygodnie temu albo jeszcze żadnego nie było.</li>
-<li><strong>Czas niepewny</strong>: coś ma tam czas z przyszłości, więc zegar serwera chodzi źle teraz albo chodził źle wtedy. Dopóki się to nie wyjaśni, nie da się powiedzieć, z kiedy są kopie.</li>
-<li><strong>Adres nieznany</strong>: nie da się odczytać ustawień zdalnego miejsca. <code>sudo simple-panel backup setup</code> tworzy nowe.</li>
-<li><strong>Jeszcze nieużywane</strong> lub <strong>Nowej jeszcze nie ma</strong>: pierwsza kopia całości dopiero powstanie.</li>
-<li><strong>Nie wiadomo</strong>: serwer nie podaje, czy ostatnia kopia całości została przerwana albo od kiedy działa, więc nie da się powiedzieć, czy któraś jest spóźniona.</li>
+<li><strong>W porządku</strong>: ostatnia kopia całości się udała i jest aktualna, a ostatnie sprawdzenie niczego nie wykryło.</li>
+<li><strong>Nie udało się</strong>: ostatnia kopia całości się nie udała albo została przerwana, cotygodniowe sprawdzenie wykryło problem albo nie udało się zapisać jakiejś witryny. Powód jest na górze strony, a jeśli chodzi o pojedyncze witryny, na liście <strong>Witryny z problemem</strong>. <strong>Otwórz</strong> prowadzi do zakładki <strong>Kopie zapasowe</strong> witryny, gdzie możesz zrobić jej kopię albo przywrócić wcześniejszą.</li>
+<li><strong>Za stara</strong>: ostatnia udana kopia powstała zbyt dawno temu albo żadna się jeszcze nie zakończyła, choć serwer używa tego miejsca już wystarczająco długo. Jeśli serwer był przez jakiś czas wyłączony, nowa kopia zaczyna się sama.</li>
+<li><strong>Jeszcze bez kopii</strong>: pierwsza kopia całości dopiero powstanie.</li>
+<li><strong>Nie wiadomo</strong>: serwer nie potrafi podać wszystkiego, co jest do tego potrzebne, na przykład dlatego, że jego zegar chodzi albo chodził źle, że od trzech tygodni nie było sprawdzenia albo że nie da się odczytać ustawień zdalnego miejsca. Tę informację widać też na górze strony. <code>sudo simple-panel setup</code> ustawia zegar, a <code>sudo simple-panel backup setup</code> tworzy nowe ustawienia zdalnego miejsca.</li>
 </ul>
+<p>Jeśli w którymś miejscu żadna stara kopia nie jest usuwana, ostrzeżenie nad jego nazwą podaje powód.</p>
 <p>Niżej, pod nazwą <strong>Klucz odzyskiwania</strong>, jest polecenie, które pokazuje ten klucz, dopóki serwer działa, na wypadek gdyby nikt go nie zapisał.</p>
-<p>Zakładka <strong>Kopie zapasowe</strong> witryny mówi to samo o tej jednej witrynie: <strong>Zapisana</strong> oznacza, że jej ostatnia kopia w danym miejscu ma wszystko i jest aktualna oraz że ostatnia kopia całości jej nie pominęła.</p>
+<p>Zakładka <strong>Kopie zapasowe</strong> witryny mówi to samo o tej jednej witrynie: <strong>Zapisana</strong> oznacza, że jej ostatnia kopia w danym miejscu ma wszystko i jest aktualna.</p>
 <h3 id="when-a-backup-fails">Gdy kopia się nie uda <a class="anchor" href="#when-a-backup-fails" aria-label="Link do: Gdy kopia się nie uda">#</a></h3>
 <p><strong>Pulpit</strong> odróżnia awarię całego miejsca od kłopotów z pojedynczymi witrynami, tak samo jak <a href="notifications.html">maile</a>:</p>
 <ul>
 <li><strong>Miejsce:</strong> nie da się z nim połączyć, nie udało się tam zapisać żadnej z kilku witryn, zabrakło miejsca, choćby tylko dla jednej witryny, albo nie zapisało się coś z samego panelu. To jest pilne.</li>
-<li><strong>Pojedyncze witryny:</strong> jedno ostrzeżenie wymienia je wszystkie, z miejscem i powodem, na przykład tabelą, której nie da się odczytać. Ich wcześniejsze kopie zostają, a następna kopia całości próbuje ponownie. Aby spróbować od razu, wybierz <strong>Zrób kopię teraz</strong> na zakładce <strong>Kopie zapasowe</strong> witryny.</li>
-<li><strong>Witryny, które straciły bazę danych:</strong> w MariaDB nie ma już bazy danych, którą panel ma na liście tej witryny. Nowe kopie zawierają wszystko inne, więc to nie jest pilne, ale kolejna próba tego nie naprawi. Przywróć bazy danych z wcześniejszej kopii albo usuń tę bazę w panelu, jeśli nie jest potrzebna.</li>
-<li><strong>Witryny, które nigdzie nie mają aktualnej kopii:</strong> to też jest pilne. To, jaka kopia jest aktualna, zależy od tego, jak często powstają kopie, zobacz niżej. Jeśli serwer był przez jakiś czas wyłączony, sam robi potem kopię, a panel czeka na nią, zanim uzna to za pilne, chyba że witryna już wcześniej nie miała aktualnej kopii.</li>
+<li><strong>Pojedyncze witryny:</strong> jedno ostrzeżenie wymienia je wszystkie, z miejscem i powodem, na przykład tabelą, której nie da się odczytać, albo bazą danych, której nie ma już w MariaDB. Ich wcześniejsze kopie zostają, a następna kopia całości próbuje ponownie. Aby spróbować od razu, wybierz <strong>Zrób kopię teraz</strong> na zakładce <strong>Kopie zapasowe</strong> witryny.</li>
+<li><strong>Witryny, które nigdzie nie mają aktualnej kopii:</strong> to też jest pilne. To, jaka kopia jest aktualna, zależy od tego, jak często powstają kopie, zobacz niżej.</li>
 </ul>
 <p>Nowa witryna, która nie ma jeszcze kopii, to nie problem: obejmie ją następna kopia całości. Ostrzeżenie znika, gdy w tym samym miejscu uda się następna kopia witryny, bez względu na to, kto ją zaczął.</p>
-<p>Panel ostrzega też, gdy w jednym z miejsc brakuje dwóch kopii z rzędu: po 12, 24 lub 48 godzinach, jeśli kopie powstają co 6, 12 lub 24 godziny. Przy kopiach co godzinę ostrzega po 6 godzinach, bo tyle może trwać wysyłanie. Tę samą granicę <strong>Pulpit</strong> stosuje do czasu, przez jaki serwer działa bez pierwszej kopii w danym miejscu.</p>
+<p>Jeśli serwer był przez jakiś czas wyłączony, sam robi potem kopię, a dopóki się ona nie zakończy, panel nie uznaje kopii w danym miejscu za zbyt starą. W innych przypadkach ostrzega, gdy w jednym z miejsc brakuje dwóch kopii z rzędu: po 12, 24 lub 48 godzinach, jeśli kopie powstają co 6, 12 lub 24 godziny. Przy kopiach co godzinę ostrzega po 6 godzinach, bo tyle może trwać wysyłanie. Tę samą granicę <strong>Pulpit</strong> stosuje do czasu, przez jaki serwer działa bez pierwszej kopii w danym miejscu.</p>
 <p>Miejsca są używane jedno po drugim: najpierw każda witryna jest zapisywana na serwerze, a potem każda w zdalnym miejscu. Dzięki temu żadna witryna nie czeka z zapisaniem na serwerze, aż inna zostanie wysłana. Nowa kopia całości zaczyna się jednak dopiero po zakończeniu poprzedniej: dopóki trwa zdalna, nie zaczyna się nowa lokalna. Wolne wysyłanie do zdalnego miejsca opóźnia więc następną kopię każdej witryny, także tę na serwerze: jeśli wysyłanie trwa u Ciebie godzinami, lokalnych kopii jest mniej, niż wynika z ustawień.</p>
 <p>Dla każdej witryny z osobna zostają:</p>
 <ul>
 <li>wszystkie kopie z 14 dni przed jej najnowszą kopią oraz</li>
-<li>najnowsza kopia z każdego z ostatnich 14 dni, w których jakaś jest.</li>
+<li>najnowsza kopia z każdego z ostatnich 14 dni, 8 tygodni i 12 miesięcy, w których jakaś jest.</li>
 </ul>
-<p>Jeśli więc kopie witryny przestaną powstawać albo stracisz cały serwer, stare kopie zostają bez względu na wiek. Gdy po długiej przerwie albo na nowym serwerze kopie znów zaczną powstawać, pierwsza nowa nie wypiera starych: każdy dzień z nową kopią zajmuje miejsce jednego starego dnia. Jeśli z nowymi kopiami jest coś nie tak, trzeba to zauważyć w ciągu około dwóch tygodni. Kopia poprzedniego stanu, która powstała przy przywracaniu, liczy się dla danego dnia tylko wtedy, gdy nie ma z niego innej.</p>
+<p>Jeśli więc kopie witryny przestaną powstawać albo stracisz cały serwer, stare kopie zostają bez względu na wiek. Gdy po długiej przerwie albo na nowym serwerze kopie znów zaczną powstawać, pierwsza nowa nie wypiera starych: każdy dzień z nową kopią zajmuje miejsce jednego starego dnia. Kopia poprzedniego stanu, która powstała przy przywracaniu, liczy się dla danego dnia tylko wtedy, gdy nie ma z niego innej.</p>
 <h3 id="keeping-backups-for-longer">Dłuższe przechowywanie kopii <a class="anchor" href="#keeping-backups-for-longer" aria-label="Link do: Dłuższe przechowywanie kopii">#</a></h3>
-<p>Aby przechowywać kopie przez inny czas, co najmniej 3 dni, wykonaj <code>sudo simple-panel backup retention --days 30</code>. To także usuwa kopie, które są wtedy za stare: z serwera od razu, a ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny zawsze zostaje.</p>
-<p>Uszkodzenie może pozostać niezauważone dłużej niż kilka tygodni. Dlatego możesz dodatkowo zostawiać po jednej kopii z każdego tygodnia i miesiąca, co zajmuje znacznie mniej miejsca niż tyle samo dni. Najpierw sprawdź, ile by to było:</p>
+<p>Podaj, ile chcesz dni, tygodni i miesięcy, na przykład więcej dni:</p>
+<pre><code class="language-sh">sudo simple-panel backup retention --days 30 --weeks 8 --months 12
+</code></pre>
+<p>Dotyczy to tak samo serwera i zdalnego miejsca:</p>
+<ul>
+<li>To, czego nie podasz, zostaje bez zmian, więc samo <code>--days 30</code> nie zmienia niczego w tygodniach i miesiącach. <code>--weeks 0 --months 0</code> je wyłącza. Najmniejsza liczba dni to 3.</li>
+<li>Zanim jakakolwiek kopia zniknie, polecenie podaje, ile ich zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta o zgodę. Te z serwera znikają od razu, a te ze zdalnego miejsca przy następnej kopii całości. Najnowsza kopia każdej witryny, która jest na serwerze, zawsze zostaje.</li>
+<li>Zawsze pyta o miejsce, w którym w chwili podłączenia były już kopie. Dopóki nie podasz, ile kopii przechowywać, nic nie jest tam usuwane.</li>
+<li>Bieżący tydzień i miesiąc liczą się, gdy tylko mają kopię: jeśli kopia jest w każdym miesiącu, 12 miesięcy sięga w grudniu do ostatniej kopii ze stycznia. Tydzień zaczyna się w poniedziałek, a wszystkie czasy są w UTC.</li>
+<li>Dzień, tydzień lub miesiąc bez żadnej kopii się nie liczy. Stare kopie zostają więc także wtedy, gdy serwer był długo wyłączony albo przepadł.</li>
+<li>To, co już usunięto, nie wraca: tygodnie i miesiące zapełniają się od teraz.</li>
+</ul>
+<p><strong>W skrypcie zawsze podawaj <code>--yes</code>.</strong> Bez terminala i bez <code>--yes</code> polecenie zatrzymuje się na pytaniu i niczego nie zmienia.</p>
+<p>Aby tylko zobaczyć, jak długo kopie są przechowywane, ile ich jest w każdym miejscu i z kiedy jest najstarsza, wykonaj to polecenie. Niczego nie zmienia:</p>
 <pre><code class="language-sh">sudo simple-panel backup retention
 </code></pre>
-<p>Dla każdego miejsca to polecenie podaje, jak długo kopie są przechowywane, z kiedy jest najstarsza i ile miejsca zajmie najwyżej każdy kolejny tydzień, miesiąc i dzień, sądząc po ostatnich kopiach. Dla serwera podaje też, ile dysku kopie mogą jeszcze zająć. Niczego nie zmienia. Potem podaj, czego chcesz, na przykład:</p>
-<pre><code class="language-sh">sudo simple-panel backup retention --days 14 --weeks 8 --months 12
-</code></pre>
-<p>Oprócz dni zostaje wtedy dla każdej witryny najnowsza kopia z każdego z ostatnich 8 tygodni i z każdego z ostatnich 12 miesięcy, w których jakaś jest:</p>
-<ul>
-<li>Bieżący tydzień i miesiąc liczą się, gdy tylko mają kopię: jeśli kopia jest w każdym miesiącu, 12 miesięcy sięga w grudniu do ostatniej kopii ze stycznia. Tydzień zaczyna się w poniedziałek, a wszystkie czasy są w UTC.</li>
-<li>Tydzień lub miesiąc bez żadnej kopii się nie liczy. Te kopie zostają więc także wtedy, gdy serwer był długo wyłączony albo przepadł, a każdy nowy tydzień lub miesiąc zajmuje miejsce jednego starego.</li>
-<li>To, co już usunięto, nie wraca: tygodnie i miesiące zapełniają się od teraz.</li>
-<li>To, czego nie podasz, zostaje bez zmian, ale pierwsze polecenie dla danego miejsca musi zawierać <code>--days</code>. Samo <code>--days 30</code> nie zmienia niczego w tygodniach i miesiącach, a <code>--weeks 0 --months 0</code> je wyłącza.</li>
-<li>Polecenie podaje, ile kopii zniknie w każdym miejscu z powodu tej zmiany i z kiedy jest najstarsza. Jeśli zostawiasz mniej tygodni lub miesięcy niż dotąd, także pyta o zgodę, a skrypt musi podać <code>--yes</code>. Jeśli skracasz tylko liczbę dni, zaczyna od razu, żeby można było szybko zwolnić miejsce. Zawsze pyta jednak o miejsce, w którym w chwili podłączenia były już kopie, dopóki nie podasz, jak długo je przechowywać, a także wtedy, gdy dla jakiegoś miejsca nikt nigdy nie podał liczby i akurat nie da się z nim połączyć.</li>
-</ul>
-<p><strong>W skrypcie zawsze podawaj <code>--yes</code>,</strong> także z samym <code>--days</code>. Polecenie może zadać pytanie, a bez terminala i bez <code>--yes</code> zatrzymuje się wtedy i niczego nie zmienia.</p>
-<p>W zdalnym miejscu często jest więcej przestrzeni niż na serwerze. <code>--only local</code> lub <code>--only remote</code> dotyczy tylko jednego z nich, na przykład <code>sudo simple-panel backup retention --days 14 --months 24 --only remote</code>.</p>
 <h3 id="when-all-backups-of-a-site-go">Kiedy znikają wszystkie kopie witryny <a class="anchor" href="#when-all-backups-of-a-site-go" aria-label="Link do: Kiedy znikają wszystkie kopie witryny">#</a></h3>
 <p>Tylko w przypadku witryny usuniętej w panelu albo poleceniem <code>simple-panel site delete</code> znikają z czasem wszystkie kopie, <strong>także te z tygodni i miesięcy</strong>: gdy ostatnia, zrobiona przy usuwaniu, jest starsza niż ustawiona liczba dni, czyli 14, jeśli nikt jej nie zmienił. Do tego czasu także tej witryny dotyczą zasady opisane wyżej. Jeśli ostatnia kopia nie dotarła do zdalnego miejsca, na przykład dlatego, że nie działało, starsze zostają tam, dopóki ich nie usuniesz, zobacz <a href="backups.html#removing-backups-by-hand">niżej</a>. Tak samo jest wszędzie, jeśli usuniesz witrynę z opcją <code>--without-backup</code>, a wtedy <code>backup restore --all</code> na nowym serwerze przywraca także tę witrynę.</p>
-<p>Jeśli użyjesz nazwy usuniętej witryny ponownie, zanim to nastąpi, na przykład dla innego klienta, kopie poprzedniej witryny liczą się jako kopie nowej i zostają razem z nimi. Przy samych dniach znikają po mniej więcej tylu dniach z nową kopią. Przy tygodniach i miesiącach niektóre zostają dłużej: przy 12 miesiącach do chwili, gdy kopię ma 12 późniejszych miesięcy, czyli około roku. Jeśli nie mogą zostać, <a href="backups.html#removing-backups-by-hand">usuń je ręcznie</a>, zanim utworzysz nową witrynę.</p>
+<p>Jeśli użyjesz nazwy usuniętej witryny ponownie, zanim to nastąpi, na przykład dla innego klienta, kopie poprzedniej witryny liczą się jako kopie nowej i zostają razem z nimi. Przy 12 miesiącach niektóre z nich zostają do chwili, gdy kopię ma 12 późniejszych miesięcy, czyli około roku. Jeśli nie mogą zostać, <a href="backups.html#removing-backups-by-hand">usuń je ręcznie</a>, zanim utworzysz nową witrynę.</p>
 <p>Nic nie jest usuwane ze względu na wiek, dopóki zegar serwera nie jest zsynchronizowany albo są kopie z przyszłości: przy złym zegarze dobra kopia wygląda na starą. Strona <strong>Kopie zapasowe</strong> o tym informuje. Tylko Twoje własne polecenie <code>sudo simple-panel backup retention</code> mimo to usuwa kopie z serwera, bo może to być potrzebne przy pełnym dysku. Informuje wtedy o tym.</p>
 <p>Kopie na serwerze zostawiają 5% jego dysku wolne (co najmniej 1 GB i najwyżej 10 GB). Gdy kopia potrzebowałaby więcej, zatrzymuje się z błędem, usuwa to, co zdążyła zapisać, i nie rusza wcześniejszych kopii. Zdalne kopie powstają dalej, dopóki nie zostanie jedna piąta tej rezerwy, bo miejsca na serwerze potrzebują tylko zrzuty baz danych, i to tylko na chwilę.</p>
 <p>Panel może zaczynać kopie, zmieniać ich częstotliwość i przywracać witryny, także usunięte. Każde przywrócenie ktoś musi potwierdzić nowym kodem. Panel nie może usunąć kopii, skrócić czasu ich przechowywania ani ich wyłączyć. Może to zrobić tylko root na serwerze. Ktoś, kto włamie się do panelu, ale nie na serwer, nie może więc od razu zniszczyć Twoich kopii. Może jednak usunąć witrynę albo ją zepsuć, a wtedy jej kopie znikają z czasem w sposób opisany wyżej. Tyle masz czasu, żeby to zauważyć: 14 dni albo tyle, ile ustawiono przez <code>--days</code>, a nigdy mniej niż 3. Tygodnie i miesiące dają Ci więcej czasu przy witrynie, którą zepsuł, ale nie przy tej, którą usunął. Może też przywrócić usuniętą witrynę, która ma jeszcze kopię, a potem odczytać jej pliki i bazy danych. Jeśli ma to już nie być możliwe, <a href="backups.html#removing-backups-by-hand">usuń jej kopie ręcznie</a>, w każdym miejscu.</p>
+<h3 id="if-you-want-no-backups">Gdy nie chcesz kopii <a class="anchor" href="#if-you-want-no-backups" aria-label="Link do: Gdy nie chcesz kopii">#</a></h3>
+<p>Jeśli masz na nie miejsce, zostaw je, nawet gdy dostawca robi kopię całej maszyny: z niej trudno odzyskać jedną witrynę albo usuniętą bazę danych, a tutaj wystarczy kilka kliknięć. Jeśli mimo to nie chcesz żadnych kopii, wyłącz je na serwerze:</p>
+<pre><code class="language-sh">sudo systemctl disable --now simple-panel-backup.timer
+</code></pre>
+<p>Kolejne uruchomienia instalatora tego nie zmieniają (to jedyna rzecz, której nie włączają z powrotem), a <code>sudo systemctl enable --now simple-panel-backup.timer</code> włącza kopie z powrotem. Kopie, które już są, zostają, dopóki ich <a href="backups.html#removing-backups-by-hand">nie usuniesz</a>. Pulpit ostrzega wtedy, że żadna kopia nie jest zaplanowana, a po kilku dniach, że ostatnia jest stara. Wybierz <strong>Ukryj</strong> obok każdego z tych ostrzeżeń, a żaden mail nie będzie o nich przypominać. Tak samo możesz zrobić, jeśli wystarczą Ci kopie na tym serwerze, a pulpit upomina się o te w zdalnym miejscu. Sam panel celowo nie może wyłączyć kopii: ktoś, kto się do niego włamie, nie może mieć takiej możliwości.</p>
 <h2 id="a-remote-place-on-s3">Zdalne miejsce na S3 <a class="anchor" href="#a-remote-place-on-s3" aria-label="Link do: Zdalne miejsce na S3">#</a></h2>
 <p>Nadaje się każdy dostawca z interfejsem S3. Potrzebny jest bucket, który musi już istnieć, i klucz dostępu do S3, który pozwala w nim czytać, zapisywać i usuwać. Dla każdego serwera użyj osobnego bucketu albo przynajmniej osobnego katalogu (prefiksu): dwa serwery nigdy nie mogą korzystać z tego samego.</p>
 <pre><code class="language-sh">sudo simple-panel backup setup
@@ -194,7 +192,7 @@ sudo simple-panel backup list
 <h2 id="if-somebody-takes-the-server-over">Jeśli ktoś przejmie serwer <a class="anchor" href="#if-somebody-takes-the-server-over" aria-label="Link do: Jeśli ktoś przejmie serwer">#</a></h2>
 <p>Kto jest rootem na Twoim serwerze, ma też klucze do zdalnego miejsca. Kopie może wtedy ochronić tylko sam magazyn. Zrób jedną z tych rzeczy, a najlepiej obie:</p>
 <p><strong>Wersjonowanie z blokadą obiektów (zalecane, tylko S3).</strong> Włącz dla bucketu wersjonowanie i blokadę obiektów (object lock) z domyślnym czasem ochrony, na przykład 30 dni. Usunięty lub nadpisany obiekt zostaje wtedy jako starsza wersja, której nikt nie usunie przed czasem, nawet z Twoim kluczem do magazynu. Panel działa jak zwykle. Dodaj regułę cyklu życia (lifecycle), która po tym samym czasie usuwa nieaktualne wersje, bo inaczej bucket będzie rósł bez końca. Aby użyć kopii po ataku, skopiuj bucket w stanie sprzed ataku do nowego, na przykład poleceniem <code>rclone copy --s3-version-at &quot;2026-12-20&quot; ...</code>, i odzyskaj dane z niego.</p>
-<p><strong>Klucz tylko do dopisywania (S3).</strong> Daj serwerowi klucz, który nie może usuwać kopii, i uruchom konfigurację z <code>--append-only</code>. Serwer nigdy wtedy niczego tam nie usuwa i tak zostaje, dopóki nie uruchomisz konfiguracji z <code>--append-only=false</code> albo nie podłączysz tego miejsca do innego serwera, któremu trzeba to podać od nowa. Klucz potrzebuje <code>s3:ListBucket</code> i <code>s3:GetBucketLocation</code> dla bucketu, <code>s3:GetObject</code> i <code>s3:PutObject</code> dla wszystkiego w katalogu, a <code>s3:DeleteObject</code> tylko dla <code>locks/*</code> w tym katalogu. <code>s3:PutObject</code> nadal pozwala nadpisywać obiekty, więc wersjonowanie jest potrzebne także tutaj. Nic nie jest wtedy usuwane samo. Od czasu do czasu usuwaj stare kopie z własnego komputera, kluczem, który na to pozwala. Najpierw poszukaj kopii, w których brakuje plików:</p>
+<p><strong>Klucz tylko do dopisywania (S3).</strong> Daj serwerowi klucz, który nie może usuwać kopii, i uruchom konfigurację z <code>--append-only</code>. Serwer nigdy wtedy niczego tam nie usuwa i tak zostaje, dopóki nie uruchomisz konfiguracji z <code>--append-only=false</code> albo nie podłączysz tego miejsca do innego serwera, któremu trzeba to podać od nowa. Nawet wtedy niczego tam nie usuwa, dopóki nie podasz, ile kopii zostawiać: <code>sudo simple-panel backup retention</code>. Klucz potrzebuje <code>s3:ListBucket</code> i <code>s3:GetBucketLocation</code> dla bucketu, <code>s3:GetObject</code> i <code>s3:PutObject</code> dla wszystkiego w katalogu, a <code>s3:DeleteObject</code> tylko dla <code>locks/*</code> w tym katalogu. <code>s3:PutObject</code> nadal pozwala nadpisywać obiekty, więc wersjonowanie jest potrzebne także tutaj. Nic nie jest wtedy usuwane samo. Od czasu do czasu usuwaj stare kopie z własnego komputera, kluczem, który na to pozwala. Najpierw poszukaj kopii, w których brakuje plików:</p>
 <pre><code class="language-sh">restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY snapshots --host simple-panel-incomplete
 </code></pre>
 <p>Jeśli jakieś są, każdy wpis ma w swoim tagu, po <code>incomplete=</code>, ID takiej kopii. Najpierw usuń te kopie, a potem wpisy, które je wskazują. W przeciwnym razie jedna z nich może zostać uznana za najnowszą kopię witryny i znikną dobre, które są przed nią:</p>
@@ -237,7 +235,7 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd --f
 <ul>
 <li>Jej Redis, jeśli go miała, wraca pusty.</li>
 <li>Jej programy i włączone zadania crona znów działają, na przykład wysyłają pocztę, także program, który był wstrzymany.</li>
-<li>Jeśli jej sieć była zamknięta, znów jest zamknięta, z ówczesnymi wyjątkami. Pytanie przed przywróceniem je wymienia i podaje, co jest dziś na tych portach. W przypadku <a href="sites.html#a-reverse-proxy">odwrotnego proxy</a> podaje też ówczesną aplikację, do której znów trafiają żądania. Panel czyta w tym celu kopię, co może potrwać półtorej minuty, jeśli jest ona w zdalnym miejscu. Jeśli nie da się jej odczytać, pytanie o tym mówi, a witrynę i tak możesz odzyskać. Jeśli to inny serwer niż wtedy, sprawdź potem zakładkę <strong>Sieć</strong>: port 3000 albo <code>10.0.0.5</code> może tu być czymś innym. Jeśli sieć była wtedy otwarta, znów jest otwarta. Serwer, który <a href="server.html#the-rules-for-the-network">nie może załadować reguł</a> potrzebnych do zamknięcia sieci, nie odzyska witryny, której sieć była zamknięta.</li>
+<li>Znów ma ówczesne wyjątki w <a href="sites.html#what-a-site-reaches">sieci</a>. Pytanie przed przywróceniem je wymienia. W przypadku <a href="sites.html#a-reverse-proxy">odwrotnego proxy</a> podaje też ówczesną aplikację, do której znów trafiają żądania. Panel czyta w tym celu kopię, co może potrwać półtorej minuty, jeśli jest ona w zdalnym miejscu. Jeśli nie da się jej odczytać, pytanie o tym mówi, a witrynę i tak możesz odzyskać. Jeśli to inny serwer niż wtedy, sprawdź potem zakładkę <strong>Sieć</strong>: port 3000 albo <code>10.0.0.5</code> może tu być czymś innym. Serwer, który <a href="server.html#the-rules-for-the-network">nie może wczytać reguł</a> dla sieci, nie odzyska witryny.</li>
 <li>Ówczesne klucze SSH znów pozwalają się zalogować, także klucz, który od tamtej pory został usunięty. Sprawdź potem zakładkę <strong>SSH</strong>.</li>
 <li>Bazy danych mają ówczesne hasła, także jeśli od tamtej pory zostały zmienione, bo znał je ktoś inny. W takim razie wybierz potem <strong>Nowe hasło</strong> na zakładce <strong>Bazy danych</strong> i wpisz nowe do konfiguracji aplikacji.</li>
 <li>Jeśli ktoś włamał się do witryny, wybierz kopię sprzed włamania.</li>
@@ -264,46 +262,116 @@ flock /run/simple-panel-backup-remote.lock env RESTIC_PASSWORD_FILE=/etc/simple-
 <h2 id="when-something-goes-wrong">Gdy coś pójdzie nie tak <a class="anchor" href="#when-something-goes-wrong" aria-label="Link do: Gdy coś pójdzie nie tak">#</a></h2>
 <p>Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.</p>
 <ul>
-<li><strong>„The disk with ... has only ... free”</strong>: na dysku zostało mało miejsca. Żadna wcześniejsza kopia nie została usunięta, a zdalne kopie przez jakiś czas powstają dalej. Zobacz <a href="backups.html#the-disk-is-full">Pełny dysk</a>.</li>
-<li><strong>„No answer within 1m”</strong>: ze zdalnym miejscem nie da się połączyć albo odrzuca ono klucze. Reszta komunikatu mówi, co jest przyczyną. Aby zmienić klucze, uruchom ponownie <code>sudo simple-panel backup setup</code>.</li>
-<li><strong>„... is locked by others”</strong>: program, który używa tego miejsca, zostawił tam blokadę, najpewniej dlatego, że został nagle przerwany. Panel sam usuwa własne blokady, ale nie cudze, bo ich właściciele mogą jeszcze pracować. Komunikat podaje nazwę drugiego serwera i to, kiedy ostatnio tam był. Jeśli tego serwera już nie ma, wykonaj <code>sudo simple-panel backup unlock</code>. To samo polecenie usuwa uszkodzoną blokadę. Jeśli tamten serwer nadal działa, nie może używać tego miejsca: najpierw wyłącz na nim kopie. Przy ręcznym użyciu restica to samo robi <code>restic unlock</code>.</li>
-<li><strong>„The backup got no further for 30 minutes” lub „was not done after 6 hours”</strong>: tworzenie kopii tej witryny zostało przerwane, żeby przyszła kolej na inne, a następnym razem będzie ona ostatnia. Być może coś w plikach witryny każe resticowi czekać, na przykład potok nazwany podstawiony w miejsce pliku, albo są tam pliki z dziurami, mające wiele terabajtów; znajdują je <code>sudo find /var/www/DOMAIN -type p</code> i <code>sudo find /var/www/DOMAIN -size +100G</code>. Usuń je przez SFTP lub SSH jako użytkownik witryny i nie wklejaj ich nazw do powłoki roota: wybrała je witryna. Jeśli witryna jest naprawdę tak duża albo Twoje łącze tak wolne, daj więcej czasu poleceniem <code>sudo simple-panel backup limit --hours 24</code>. Ceną jest to, że dopóki trwa ta kopia, nie zaczyna się żadna inna, także na serwerze. Po dużym pierwszym wysyłaniu przywróć więc limit: <code>sudo simple-panel backup limit --hours 6</code>.</li>
-<li><strong>„The clock of this server is not synchronized”</strong> lub <strong>„have a time in the future”</strong>: zegar serwera nie jest synchronizowany (w panelu: „Zegar tego serwera nie jest synchronizowany”) albo jakieś kopie mają czas z przyszłości. Nowe kopie powstają, ale żadna nie jest usuwana ze względu na wiek, więc dysk powoli się zapełnia. <code>sudo simple-panel server clock</code> ustawia zegar. Jeśli zegar chodzi dobrze i tylko niektóre kopie mają zły czas, komunikat zawiera polecenie, które mówi o tym panelowi.</li>
-<li><strong>„A backup, a restore or another setup is running on this server”</strong>: <code>sudo simple-panel backup setup</code> zmienia zdalne miejsce tylko wtedy, gdy nic go nie używa, a teraz trwa tworzenie kopii, przywracanie albo inna konfiguracja. Uruchom to polecenie ponownie, gdy się zakończy; pokazuje to strona <strong>Kopie zapasowe</strong>.</li>
-<li><strong>„There is another one now than the one that was set up”</strong>: ktoś podstawił inne kopie w miejsce tych, które zna panel, na przykład ze starego dysku. Komunikat zawiera polecenie, po którym panel będzie ich używać.</li>
-<li><strong>„A restore of ... needs the database ...”</strong>: przywracanie rezerwuje nazwy swoich baz danych i ich użytkowników, dopóki się nie zakończy. Poczekaj na to albo wybierz inną nazwę.</li>
-<li><strong>Kopia jednej witryny się nie udaje, a pozostałych tak</strong>: <strong>Pulpit</strong> i strona <strong>Kopie zapasowe</strong> podają, której to dotyczy i dlaczego. Jej wcześniejsze kopie zostają, zobacz <a href="backups.html#when-a-backup-fails">Gdy kopia się nie uda</a>.</li>
-<li><strong>„MariaDB does not have the database ... any more”</strong>: tej bazy danych już nie ma, bo usunęła ją sama witryna. Jej użytkownik bazy danych może to zrobić. Nowe kopie zawierają wszystko inne. Ostatnia, w której ta baza jest, zostaje, dopóki nie zdecydujesz: przywróć z niej bazy danych witryny albo usuń tę bazę w panelu, jeśli nie jest potrzebna.</li>
-<li><strong>Wyłączony harmonogram albo brak repozytorium</strong>: <code>sudo simple-panel setup</code> możesz uruchomić w każdej chwili. Włącza kopie z powrotem, chyba że ktoś je wyłączył, tworzy nowe repozytorium, jeśli go nie ma, i o tym informuje.</li>
-<li><strong>Sprawdzenie wykryło błąd</strong>: coś w repozytorium jest uszkodzone. Przenieś katalog <code>/var/backups/simple-panel</code> w inne miejsce i uruchom <code>sudo simple-panel setup</code>, a w przypadku zdalnego miejsca użyj innego katalogu, żeby nowe kopie były dobre. Zachowaj stare repozytorium: większość nadal da się odczytać.</li>
-<li><strong>Przywracanie zostało przerwane</strong>, na przykład przez ponowne uruchomienie serwera: w ciągu minuty od startu panel przywraca witrynę do poprzedniego stanu.</li>
-<li><strong>„... could not all be created again”</strong> po nieudanym przywracaniu: tabele i pliki są takie jak przedtem, ale MariaDB odrzuciła któryś z widoków, wyzwalaczy, procedur lub funkcji, zwykle dlatego, że utworzył go root, a użytkownikowi witryny tego nie wolno. Komunikat podaje nazwę pliku, w którym są wszystkie, i polecenie, które wczytuje go jako użytkownik bazy danych, na przykład <code>sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop</code>. Pyta ono o hasło tego użytkownika, które jest w konfiguracji witryny, i tworzy wszystko, co wolno mu utworzyć. <strong>Nigdy nie wczytuj tego pliku jako root MariaDB</strong>, także przez <code>sudo mariadb</code>: jego zawartość napisała witryna, a ktoś, kto się do niej włamał, może ukryć tam instrukcje, które wykonałyby się wtedy z pełnymi uprawnieniami. Przeczytaj plik i utwórz ręcznie to, co utworzył root. Potem zastosuj ponownie ustawienia witryny w panelu.</li>
-<li><strong>„Something still holds a lock on the database ...”</strong>: transakcja, która została przygotowana (<code>XA PREPARE</code>) i porzucona, trzyma swoje blokady bez żadnego połączenia, a przywracanie lub usuwanie czeka na nią na próżno. Zwykłe aplikacje takich nie używają, więc może to być dzieło kogoś, kto włamał się do witryny. Komunikat podaje, ile ich jest, i zawiera gotowe polecenie, które je kończy; MariaDB nie mówi, do której witryny należą. Użyj tylko tego polecenia. <strong>Nie wklejaj do powłoki ID, które wypisuje <code>XA RECOVER</code></strong>: wybrała je witryna i może ono zawierać polecenie.</li>
-<li><strong>Witryna pozostaje wyłączona po przerwanym przywracaniu</strong>: jej tabele jeszcze nie wróciły, najpewniej dlatego, że MariaDB nie działa. Dopóki nie wrócą, nie działają jej PHP, zadania crona ani programy, bo jej pliki pracowałyby na tabelach z innego czasu. nginx nadal podaje jej pliki statyczne, strony PHP pokazują błąd, a panel mówi dlaczego. Uruchom MariaDB poleceniem <code>sudo systemctl start mariadb</code>; reszta dzieje się sama w ciągu minuty. Jeśli wolisz taką witrynę usunąć, <code>sudo simple-panel site delete DOMAIN --without-backup</code> najpierw mówi, w której bazie danych są jej tabele i jak je skopiować.</li>
-<li><strong>„A place did not answer, so a newer backup may be there”</strong>: jedno z miejsc nie odpowiedziało i może w nim być nowsza kopia, a przywracanie trwa dalej z tą, którą znalazło. Jeśli chcesz nowszej, przerwij, rozwiąż problem i wykonaj polecenie ponownie.</li>
-<li><strong>„This backup has settings that this version of the panel does not have”</strong>: tę kopię zrobiła nowsza wersja panelu. Najpierw zaktualizuj panel. Inaczej witryna mogłaby wrócić bez czegoś, co ogranicza, kto może ją odwiedzać.</li>
-<li>Szczegóły są w dzienniku systemowym: <code>sudo journalctl -u 'simple-panel-backup*' -u 'simple-panel-restore*'</code>.</li>
+<li>
+<p><strong>„accounts.json is missing or damaged”</strong>: ten plik mówi, które konto należy do której witryny. Witryny działają dalej, ale dopóki pliku nie ma, panel nie zmieni ich ustawień, nie utworzy i nie usunie żadnej ani nie zrobi jej kopii:</p>
+<ol>
+<li>
+<p>Weź go z ostatniej kopii panelu. Jeśli żadnej jeszcze nie ma, utwórz katalog poleceniem <code>sudo mkdir -p /root/panel-backup/panel</code>.</p>
+<pre><code class="language-sh">sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
+</code></pre>
+</li>
+<li>
+<p>Sprawdź, który numer jest następny. Od tamtej kopii jakieś witryny mogły powstać i zostać usunięte, a nowa nie może dostać numeru jednej z nich razem z plikami, które po niej zostały. To polecenie przegląda wszystkie pliki, konta i procesy i podaje ten numer, co może potrwać kilka minut. Jeśli serwer ma dyski, które teraz nie są zamontowane, najpierw je zamontuj.</p>
+<pre><code class="language-sh">{ sudo find / \( -path /proc -o -path /sys \) -prune -o -printf '%U\n%G\n'; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; sudo grep -oE '&quot;(Next)?UID&quot;: *[0-9]+' /root/panel-backup/panel/accounts.json; } | grep -oE '[0-9]+' | awk '$1 &gt;= 20000 &amp;&amp; $1 &lt; 29999 &amp;&amp; $1 &gt; n { n = $1 } END { print n ? n + 1 : 20000 }'
+</code></pre>
+</li>
+<li>
+<p>Otwórz plik i w każdym przypadku wpisz ten numer przy <code>NextUID</code>.</p>
+<pre><code class="language-sh">sudo nano /root/panel-backup/panel/accounts.json
+</code></pre>
+<p>Witryny, która powstała po tej kopii, w pliku nie ma. Dopisz ją do <code>Users</code>, bo inaczej panel jej nie zmieni ani nie usunie i nie utworzy żadnej innej. <code>grep '^sp_' /etc/passwd</code> podaje wszystkie witryny, każdą z jej użytkownikiem, numerem i domeną, która stoi po <code>/var/www</code>. Z jedną witryną cały plik wygląda tak:</p>
+<pre><code class="language-json">{&quot;NextUID&quot;: 20001, &quot;Users&quot;: {&quot;sp_example_com_a379a6&quot;: {&quot;Domain&quot;: &quot;example.com&quot;, &quot;UID&quot;: 20000}}}
+</code></pre>
+</li>
+<li>
+<p>Wstaw go na miejsce.</p>
+<pre><code class="language-sh">sudo install -m 600 /root/panel-backup/panel/accounts.json /var/lib/simple-panel/accounts.json
+sudo rm -r /root/panel-backup
+</code></pre>
+<p>Jeśli panel nadal mówi, że plik jest uszkodzony, coś w nim się nie zgadza, na przykład jakiś numer jest dwa razy. Powód podaje na końcu <code>sudo simple-panel setup</code>.</p>
+</li>
+</ol>
+</li>
+<li>
+<p><strong>„The disk with ... has only ... free”</strong>: na dysku zostało mało miejsca. Żadna wcześniejsza kopia nie została usunięta, a zdalne kopie przez jakiś czas powstają dalej. Zobacz <a href="backups.html#the-disk-is-full">Pełny dysk</a>.</p>
+</li>
+<li>
+<p><strong>„No answer within 1m”</strong>: ze zdalnym miejscem nie da się połączyć albo odrzuca ono klucze. Reszta komunikatu mówi, co jest przyczyną. Aby zmienić klucze, uruchom ponownie <code>sudo simple-panel backup setup</code>.</p>
+</li>
+<li>
+<p><strong>„... is locked by others”</strong>: program, który używa tego miejsca, zostawił tam blokadę, najpewniej dlatego, że został nagle przerwany. Panel sam usuwa własne blokady, ale nie cudze, bo ich właściciele mogą jeszcze pracować. Komunikat podaje nazwę drugiego serwera i to, kiedy ostatnio tam był. Jeśli tego serwera już nie ma, wykonaj <code>sudo simple-panel backup unlock</code>. To samo polecenie usuwa uszkodzoną blokadę. Jeśli tamten serwer nadal działa, nie może używać tego miejsca: najpierw wyłącz na nim kopie. Przy ręcznym użyciu restica to samo robi <code>restic unlock</code>.</p>
+</li>
+<li>
+<p><strong>„The backup got no further for 30 minutes” lub „was not done after 6 hours”</strong>: tworzenie kopii tej witryny zostało przerwane, żeby przyszła kolej na inne, a następnym razem będzie ona ostatnia. Być może coś w plikach witryny każe resticowi czekać, na przykład potok nazwany podstawiony w miejsce pliku, albo są tam pliki z dziurami, mające wiele terabajtów; znajdują je <code>sudo find /var/www/DOMAIN -type p</code> i <code>sudo find /var/www/DOMAIN -size +100G</code>. Usuń je przez SFTP lub SSH jako użytkownik witryny i nie wklejaj ich nazw do powłoki roota: wybrała je witryna. Jeśli witryna jest naprawdę tak duża albo Twoje łącze tak wolne, daj więcej czasu poleceniem <code>sudo simple-panel backup limit --hours 24</code>. Ceną jest to, że dopóki trwa ta kopia, nie zaczyna się żadna inna, także na serwerze. Po dużym pierwszym wysyłaniu przywróć więc limit: <code>sudo simple-panel backup limit --hours 6</code>.</p>
+</li>
+<li>
+<p><strong>„The clock of this server is not synchronized”</strong> lub <strong>„have a time in the future”</strong>: zegar serwera nie jest synchronizowany (w panelu: „Zegar tego serwera nie jest synchronizowany”) albo jakieś kopie mają czas z przyszłości. Nowe kopie powstają, ale żadna nie jest usuwana ze względu na wiek, więc dysk powoli się zapełnia. <code>sudo simple-panel setup</code> włącza program, który ustawia zegar. Jeśli zegar chodzi dobrze i tylko niektóre kopie mają zły czas, komunikat zawiera polecenie, które mówi o tym panelowi.</p>
+</li>
+<li>
+<p><strong>„A backup, a restore or another setup is running on this server”</strong>: <code>sudo simple-panel backup setup</code> zmienia zdalne miejsce tylko wtedy, gdy nic go nie używa, a teraz trwa tworzenie kopii, przywracanie albo inna konfiguracja. Uruchom to polecenie ponownie, gdy się zakończy; pokazuje to strona <strong>Kopie zapasowe</strong>.</p>
+</li>
+<li>
+<p><strong>„There is another one now than the one that was set up”</strong>: ktoś podstawił inne kopie w miejsce tych, które zna panel, na przykład ze starego dysku. Komunikat zawiera polecenie, po którym panel będzie ich używać.</p>
+</li>
+<li>
+<p><strong>„A restore of ... needs the database ...”</strong>: przywracanie rezerwuje nazwy swoich baz danych i ich użytkowników, dopóki się nie zakończy. Poczekaj na to albo wybierz inną nazwę.</p>
+</li>
+<li>
+<p><strong>Kopia jednej witryny się nie udaje, a pozostałych tak</strong>: <strong>Pulpit</strong> i strona <strong>Kopie zapasowe</strong> podają, której to dotyczy i dlaczego. Jej wcześniejsze kopie zostają, zobacz <a href="backups.html#when-a-backup-fails">Gdy kopia się nie uda</a>.</p>
+</li>
+<li>
+<p><strong>„MariaDB does not have the database ... any more”</strong>: tej bazy danych już nie ma, bo usunęła ją sama witryna. Jej użytkownik bazy danych może to zrobić. Nowe kopie zawierają wszystko inne. Ostatnia, w której ta baza jest, zostaje, dopóki nie zdecydujesz: przywróć z niej bazy danych witryny albo usuń tę bazę w panelu, jeśli nie jest potrzebna.</p>
+</li>
+<li>
+<p><strong>Wyłączony harmonogram albo brak repozytorium</strong>: <code>sudo simple-panel setup</code> możesz uruchomić w każdej chwili. Włącza kopie z powrotem, chyba że ktoś je wyłączył, tworzy nowe repozytorium, jeśli go nie ma, i o tym informuje.</p>
+</li>
+<li>
+<p><strong>Sprawdzenie wykryło błąd</strong>: coś w repozytorium jest uszkodzone. Przenieś katalog <code>/var/backups/simple-panel</code> w inne miejsce i uruchom <code>sudo simple-panel setup</code>, a w przypadku zdalnego miejsca użyj innego katalogu, żeby nowe kopie były dobre. Zachowaj stare repozytorium: większość nadal da się odczytać.</p>
+</li>
+<li>
+<p><strong>Tworzenie kopii zostało przerwane</strong>, na przykład przez ponowne uruchomienie serwera: to, czego nie udało się już zapisać, ma tylko wcześniejsze kopie. Nadrobi to następna kopia całości. Aby zrobić ją od razu, wybierz <strong>Zrób teraz kopię całości</strong> na stronie <strong>Kopie zapasowe</strong>.</p>
+</li>
+<li>
+<p><strong>Przywracanie zostało przerwane</strong>, na przykład przez ponowne uruchomienie serwera: w ciągu minuty od startu panel przywraca witrynę do poprzedniego stanu.</p>
+</li>
+<li>
+<p><strong>„... could not all be created again”</strong> po nieudanym przywracaniu: tabele i pliki są takie jak przedtem, ale MariaDB odrzuciła któryś z widoków, wyzwalaczy, procedur lub funkcji, zwykle dlatego, że utworzył go root, a użytkownikowi witryny tego nie wolno. Komunikat podaje nazwę pliku, w którym są wszystkie, i polecenie, które wczytuje go jako użytkownik bazy danych, na przykład <code>sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop</code>. Pyta ono o hasło tego użytkownika, które jest w konfiguracji witryny, i tworzy wszystko, co wolno mu utworzyć. <strong>Nigdy nie wczytuj tego pliku jako root MariaDB</strong>, także przez <code>sudo mariadb</code>: jego zawartość napisała witryna, a ktoś, kto się do niej włamał, może ukryć tam instrukcje, które wykonałyby się wtedy z pełnymi uprawnieniami. Przeczytaj plik i utwórz ręcznie to, co utworzył root. Potem zastosuj ponownie ustawienia witryny w panelu.</p>
+</li>
+<li>
+<p><strong>„Something still holds a lock on the database ...”</strong>: transakcja, która została przygotowana (<code>XA PREPARE</code>) i porzucona, trzyma swoje blokady bez żadnego połączenia, a przywracanie lub usuwanie czeka na nią na próżno. Zwykłe aplikacje takich nie używają, więc może to być dzieło kogoś, kto włamał się do witryny. Komunikat podaje, ile ich jest, i zawiera gotowe polecenie, które je kończy; MariaDB nie mówi, do której witryny należą. Użyj tylko tego polecenia. <strong>Nie wklejaj do powłoki ID, które wypisuje <code>XA RECOVER</code></strong>: wybrała je witryna i może ono zawierać polecenie.</p>
+</li>
+<li>
+<p><strong>Witryna pozostaje wyłączona po przerwanym przywracaniu</strong>: jej tabele jeszcze nie wróciły, najpewniej dlatego, że MariaDB nie działa. Dopóki nie wrócą, nie działają jej PHP, zadania crona ani programy, bo jej pliki pracowałyby na tabelach z innego czasu. nginx nadal podaje jej pliki statyczne, strony PHP pokazują błąd, a panel mówi dlaczego. Uruchom MariaDB poleceniem <code>sudo systemctl start mariadb</code>; reszta dzieje się sama w ciągu minuty. Jeśli wolisz taką witrynę usunąć, <code>sudo simple-panel site delete DOMAIN --without-backup</code> najpierw mówi, w której bazie danych są jej tabele i jak je skopiować.</p>
+</li>
+<li>
+<p><strong>„A place did not answer, so a newer backup may be there”</strong>: jedno z miejsc nie odpowiedziało i może w nim być nowsza kopia, a przywracanie trwa dalej z tą, którą znalazło. Jeśli chcesz nowszej, przerwij, rozwiąż problem i wykonaj polecenie ponownie.</p>
+</li>
+<li>
+<p><strong>„This backup has settings that this version of the panel does not have”</strong>: tę kopię zrobiła nowsza wersja panelu. Najpierw zaktualizuj panel. Inaczej witryna mogłaby wrócić bez czegoś, co ogranicza, kto może ją odwiedzać.</p>
+</li>
+<li>
+<p>Szczegóły są w dzienniku systemowym: <code>sudo journalctl -u 'simple-panel-backup*' -u 'simple-panel-restore*'</code>.</p>
+</li>
 </ul>
 <h3 id="the-disk-is-full">Pełny dysk <a class="anchor" href="#the-disk-is-full" aria-label="Link do: Pełny dysk">#</a></h3>
 <p>Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacząć operację. Trzyma na to 8 MB, które zwalnia, gdy nic już nie da się zapisać: spróbuj wtedy jeszcze raz i wyłącz albo usuń witrynę, która zapełnia dysk. Gdy i to miejsce się skończy, zalogowana osoba może czytać strony jeszcze przez najwyżej godzinę, ale nikt nie może się zalogować, a po ponownym uruchomieniu panel pokazuje tylko stronę, która o tym mówi. Wszystko, co jest tu opisane, działa przez SSH, także wtedy. Gdy miejsce się znajdzie, panel uruchamia się sam.</p>
 <ol>
 <li>
-<p>Skróć czas przechowywania kopii. To działa także na pełnym dysku, od razu usuwa starsze kopie i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny zostaje, a dzięki <code>--only local</code> zdalne miejsce zachowuje to, co ma. Jeśli ten serwer przejął na swój dysk kopie utraconego serwera, liczba dotyczy także ich, więc podaj taką, która dla nich wystarczy:</p>
-<pre><code class="language-sh">sudo simple-panel backup retention --days 7 --only local
+<p>Usuń starsze kopie z serwera. To działa także na pełnym dysku. Polecenie podaje, ile kopii zniknie, i pyta o zgodę, a potem je usuwa i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny, która jest na serwerze, zostaje. Dzięki <code>--once</code> w zdalnym miejscu nic nie znika, a następne kopie są przechowywane tak długo jak dotąd:</p>
+<pre><code class="language-sh">sudo simple-panel backup retention --days 7 --once
 </code></pre>
-<p>Jeśli przechowujesz kopie tygodniowe lub miesięczne, zostają. <code>sudo simple-panel backup retention --weeks 0 --months 0 --only local</code> usuwa z serwera także je, na zawsze, i wcześniej o to pyta.</p>
+<p>Kopie z tygodni i miesięcy zostają. <code>sudo simple-panel backup retention --days 7 --weeks 0 --months 0 --once</code> usuwa z serwera także je, na zawsze.</p>
 </li>
 <li>
 <p>Jeśli to nie wystarczy, sprawdź, co zajmuje miejsce. Usuń duże pliki, których nikt nie potrzebuje, albo całe witryny:</p>
 <pre><code class="language-sh">sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20
 sudo simple-panel site delete old.example.com --without-backup
 </code></pre>
-<p>Drugie polecenie pyta o nazwę witryny i nie robi ostatniej kopii, która znów potrzebowałaby miejsca. Wcześniejsze kopie witryny zostają. Aby usunąć pojedyncze pliki witryny, zaloguj się jako jej użytkownik przez SFTP lub SSH. Witryna może nadać plikom dowolne nazwy, także takie, w których jest polecenie, więc nie wklejaj ich do powłoki roota.</p>
+<p>Drugie polecenie pyta o nazwę witryny i nie robi ostatniej kopii, która znów potrzebowałaby miejsca. Wcześniejsze kopie witryny zostają. Aby usunąć pojedyncze pliki witryny, zaloguj się jako jej użytkownik przez SFTP lub SSH. Witryna może nadać plikom dowolne nazwy, także takie, w których jest polecenie, więc nie wklejaj takich nazw do powłoki roota.</p>
 </li>
 <li>
-<p>Gdy miejsce już jest, przywróć liczbę dni i zrób nową kopię. Pierwsze polecenie podało, jaka była wcześniej; jeśli nikt jej nie zmieniał, to 14.</p>
-<pre><code class="language-sh">sudo simple-panel backup retention --days 14 --only local
-sudo simple-panel backup run
+<p>Gdy miejsce już jest, zrób nową kopię:</p>
+<pre><code class="language-sh">sudo simple-panel backup run
 </code></pre>
 </li>
 </ol>
@@ -365,7 +433,7 @@ sudo simple-panel backup run
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

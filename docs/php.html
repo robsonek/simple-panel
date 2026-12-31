@@ -132,7 +132,7 @@
 <p>To have <code>mail()</code> start another program for all sites with this version of PHP, set <code>sendmail_path</code> yourself, for example in these two files for PHP 8.4. The first one is for websites, the second one for cron jobs, programs and SSH:</p>
 <pre><code class="language-sh">echo 'sendmail_path = &quot;/usr/bin/msmtp -t&quot;' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 </code></pre>
-<p>The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that files of it are still those of an earlier version. For a site that needs it now, choose <strong>Apply the settings again</strong> there.</p>
+<p>The panel leaves these files alone and takes them up within six hours. Until then, the page of a site can say that a file of it was changed. For a site that needs it now, choose <strong>Apply the settings again</strong> there.</p>
 <ul>
 <li><strong>On the command line, one version decides for all,</strong> because a site can start other versions of PHP there than its own. As soon as one has another program in <code>/etc/php/VERSION/cli</code>, or in <code>cgi</code> or <code>phpdbg</code> beside it if you have installed that, the panel leaves <code>mail()</code> on the command line alone for all versions. Where nothing is set, it then waits for Postfix without end. So write the second file for each version.</li>
 <li><strong>Other options than <code>-t</code> and <code>-i</code> behind <code>/usr/sbin/sendmail</code> count as another program too,</strong> and with Postfix it waits without end.</li>
@@ -192,7 +192,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

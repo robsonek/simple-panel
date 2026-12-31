@@ -133,7 +133,7 @@ ln -s previous previous &amp;&amp; mv --exchange -T previous current
 <li><strong>Requests that PHP is answering have up to 10 seconds to end.</strong> New ones wait for that long. What takes longer is cut off.</li>
 <li><strong>These requests still use the release from before.</strong> So keep at least two releases. The example keeps five.</li>
 <li><strong>A busy site can answer some requests with an error.</strong> 128 requests can wait. With more than about 13 per second for PHP, that is not enough if one request needs the whole 10 seconds just then.</li>
-<li><strong>If somebody has changed the PHP configuration of the site by hand,</strong> running requests may be cut off at once. The tab <strong>Overview</strong> says whether that is so, and <strong>Apply the settings again</strong> ends it. What was changed there by hand is lost then, and no copy of it is kept.</li>
+<li><strong>If somebody has changed the PHP configuration of the site by hand,</strong> running requests may be cut off at once. The tab <strong>Overview</strong> says whether that is so. The panel ends it within six hours, and <strong>Apply the settings again</strong> at once.</li>
 <li><strong>Programs finish their job first.</strong> The deployment does not wait for that. A worker that is at a job of ten minutes does it with the release from before, and starts again after it with the newest one, also if you have deployed three times meanwhile. If your jobs take that long, keep enough releases, so that the one that it still uses is not deleted.</li>
 <li><strong>Some programs may go on.</strong> One without the tick at <strong>Restart it for new code</strong> <a href="programs.html#a-program-that-deployments-leave-alone">has nothing to do with the project</a>, and <code>simple-panel site reload</code> leaves it alone. One that is <a href="deployment.html#a-deployment-that-has-to-stop-the-queue">paused</a> stays so, and <code>simple-panel site reload</code> names it in a line of its own.</li>
 <li><strong>It is only about PHP and programs.</strong> It does not clear a cache of the project, and does not end cron jobs.</li>
@@ -321,7 +321,7 @@ set('shared_dirs', ['public/uploads']);
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

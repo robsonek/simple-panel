@@ -757,7 +757,8 @@ p.question,
 }
 
 /* How it is can have several lines, often with a label. */
-.row-line > .fact > div + div {
+.row-line > .fact > div + div,
+.row-line > .fact > .d-block + .d-block {
 	margin-top: 0.5rem;
 }
 
@@ -828,6 +829,20 @@ p.question,
 	margin-bottom: 0.75rem;
 }
 
+/* The addresses belong to the second choice above them, whose words are their label as well. */
+.who-reaches:has(input[value="all"]:checked) .who-some {
+	display: none;
+}
+
+.who-some .form-label {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
 /* A second part of a section, below a line. */
 .below {
 	margin-top: 1rem;
@@ -866,6 +881,24 @@ p.question,
 	}
 }
 
+/* What hides a warning is no second button beside the one that solves it. */
+.hide-form {
+	display: inline-flex;
+
+	> .btn {
+		padding-inline: 0;
+		border-color: transparent;
+		background: none;
+		box-shadow: none;
+		color: var(--tblr-secondary);
+		font-weight: inherit;
+
+		&:hover {
+			text-decoration: underline;
+		}
+	}
+}
+
 /* How many of the sites are how. */
 .counts {
 	display: flex;
@@ -882,6 +915,45 @@ p.question,
 	> div {
 		display: grid;
 		grid-template-columns: 7.5rem minmax(0, 1fr);
+	}
+}
+
+/* What somebody copies into the fields of a program, one by one, each with its button at the right. */
+.values {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
+	column-gap: 2rem;
+	margin: 0 0 1rem;
+
+	> div {
+		display: grid;
+		grid-template-columns: 7rem minmax(0, 1fr);
+		align-items: center;
+		min-height: 2.25rem;
+		border-top: 1px solid var(--tblr-border-color);
+	}
+
+	dt {
+		color: var(--tblr-secondary);
+		font-weight: 400;
+	}
+
+	dd {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin: 0;
+	}
+
+	dd > :first-child {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.btn-link {
+		flex: none;
+		padding-inline: 0.25rem;
 	}
 }
 
@@ -1182,7 +1254,12 @@ p.question,
 
 .notice > :is(.btn, form) {
 	max-width: 100%;
-	margin: 0.5rem 0 0;
+	margin: 0.5rem 1rem 0 0;
+	vertical-align: middle;
+}
+
+.notice > form {
+	display: inline-block;
 }
 
 /* The name of a site can be long. */
@@ -1206,7 +1283,7 @@ p.question,
 	.notice > :is(.btn, form) {
 		flex-shrink: 0;
 		max-width: 40%;
-		margin-top: 0;
+		margin: 0;
 	}
 }
 

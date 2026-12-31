@@ -44,64 +44,33 @@
 <p>Look at the top of the <strong>Dashboard</strong> first:</p>
 <ul>
 <li><strong>What is dangerous is red,</strong> the worst first, with the button that solves it or the page on which you do. If the same is wrong with several sites, that is one bar with their names, and each name leads to its place.</li>
-<li><strong>What keeps visitors or you out,</strong> without any danger to the server, is orange below that, such as a rule of the firewall that closes the port of your websites. A port that you have opened for some networks only, or closed for HTTP/3, just has a dot at <strong>Firewall</strong> there.</li>
+<li><strong>What keeps visitors or you out,</strong> without any danger to the server, is orange below that, such as a missing rule of the firewall for the port of your websites. The one for HTTP/3, or a rule that somebody has made with <code>ufw</code>, just has a dot at <strong>Firewall</strong> there.</li>
 <li><strong>What could not be checked,</strong> and why, is one line below that. Nothing is well only because the panel could not look at it.</li>
 <li><strong>Can wait</strong> has one row for each thing that is not dangerous. The line with the arrow says more about it.</li>
-<li><strong>All is well,</strong> says a green line if there is nothing of all that. &quot;Everything that the panel checks is in order&quot; is only said if all of it was looked at. &quot;Nothing needs you right now&quot; means that there is something besides that needs nobody: a <a href="server.html#recommendations">recommendation</a>, a site that is turned off or being changed, or a firewall that lets only you reach SSH. A cron job that has failed is never on the dashboard: the pages of its site say it.</li>
+<li><strong>All is well,</strong> says a green line if there is nothing of all that. &quot;Everything that the panel checks is in order&quot; is only said if all of it was looked at. &quot;Nothing needs you right now&quot; means that there is something besides that needs nobody: a <a href="server.html#recommendations">recommendation</a>, a site that is turned off or being changed, or a rule of the firewall that is not from the panel. A cron job that has failed is never on the dashboard: the pages of its site say it.</li>
 </ul>
-<p>Something goes away once it is solved. Below that are the number of the recommendations, your sites by how they are, the load, the memory and the disks of the server, updates, the firewall, the last backup and the last jobs. An orange or red dot is before what one of the warnings is about. &quot;Without a problem of their own&quot; are sites that would be well, but for something that is wrong with the whole server.</p>
+<p>Something goes away once it is solved. If you know of it and it is to stay as it is, choose <strong>Hide</strong> beside it and confirm that with a code: it is then in no <a href="notifications.html">mail</a> and not in the list any more, but below it, in the line that says how many are hidden. <strong>Show again</strong> there takes that back. Only this one thing is hidden: if the same happens to another site or service, if a warning turns red, or if it was over and comes back, it is there again by itself. That the agent of the panel does not answer, or that no mails go out, cannot be hidden, because nobody would hear of anything else then. Neither can backups that may be damaged, and whatever says that sites may not be kept from each other.</p>
+<p>Below that are the number of the recommendations, your sites by how they are, the load, the memory and the disks of the server, updates, the firewall, the last backup and the last jobs. An orange or red dot is before what one of the warnings is about. &quot;Without a problem of their own&quot; are sites that would be well, but for something that is wrong with the whole server.</p>
 <p>Look at it once a week, for example, and have the server <a href="notifications.html">send you a mail</a> when something is new there. <code>sudo simple-panel status</code> says the same on the server, and a monitoring system can run it for you, see <a href="status.html">Status on the command line</a>.</p>
 <h2 id="the-page-of-the-server">The page of the server <a class="anchor" href="#the-page-of-the-server" aria-label="Link to: The page of the server">#</a></h2>
 <p>The page <strong>Server</strong> is short as long as all is well. What does not work is in red at its top, with the button that solves it, or with what to do. What can wait has an orange dot in the section that it is about. A line with an arrow unfolds, and says itself if something in it is not as usual: &quot;Automatic updates: on, but not for MariaDB&quot;. What the panel could not find out just now is named at the top, so nothing is well only because it is missing. &quot;Up to date&quot; and &quot;on for everything listed here&quot; are only there if all of that is known.</p>
-<h2 id="a-disk-that-fills">A disk that fills <a class="anchor" href="#a-disk-that-fills" aria-label="Link to: A disk that fills">#</a></h2>
-<p>The panel looks at the disks every ten minutes and warns before one is full: &quot;The disk with / will be full in about 5 hours&quot;. It does that if a disk has grown again and again, and at this pace would be full soon:</p>
-<div class="table-box">
-<table class="table">
-<thead>
-<tr>
-<th>It has grown for</th>
-<th>Full within</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>an hour and a half</td>
-<td>2 hours</td>
-</tr>
-<tr>
-<td>8 to 10 hours</td>
-<td>a day</td>
-</tr>
-<tr>
-<td>4 to 5 days</td>
-<td>2 weeks</td>
-</tr>
-</tbody>
-</table>
-</div>
-<p>An upload or a new version of a site is over before that, and is no warning. A nightly backup that is deleted again is none from the second night on; a large one that comes only once a week can bring a warning each time. For the last line, the panel counts with the room that was left at the fullest moment of the last day, because that is when the disk will be full first. The warning then says how much that was.</p>
-<p>It cannot see everything coming. Only the warning about a full disk comes, from 85 % on, if:</p>
-<ul>
-<li>a site fills the disk within an hour or two, or in a few large steps. Steps that are more than three hours apart only count after four days,</li>
-<li>the disk is filled at an hour at which a backup had filled it as much the day before,</li>
-<li>something grows only on one day of a week, such as a weekly backup that stays. What grows only on working days can be told late, and the warning can go away over the weekend.</li>
-</ul>
-<p>What to do:</p>
+<h2 id="a-disk-that-is-almost-full">A disk that is almost full <a class="anchor" href="#a-disk-that-is-almost-full" aria-label="Link to: A disk that is almost full">#</a></h2>
+<p>From 90 % on, the panel warns, and from 95 % on in red. That goes for the number of files as well, if the disk has a limit for it. The warning names the site that has grown the most within the last week, if one has grown much.</p>
 <ol>
-<li>Look at the site that is named: a log that nobody empties, a cache, or files that visitors upload. The warning only names one once it is certain how much it grew, which usually takes some hours. Until then, the page <strong>Disk space</strong> shows what is large.</li>
-<li>Delete what is not needed, or get a larger disk. The page <strong>Disk space</strong> says how to make room. If there is enough again, the warning goes away within ten minutes. Otherwise it goes once the disk has not grown for a while: after 40 minutes, 4 hours or two days, for the three lines above.</li>
+<li>Look at that site first: a log that nobody empties, a cache, or files that visitors upload. The page <strong>Disk space</strong> shows what takes the most, and says how to make room.</li>
+<li>Delete what is not needed, or get a larger disk. The warning goes away as soon as there is enough room.</li>
 <li>If nobody knows why a site grows, <a href="sites.html#turning-a-site-off">disable it</a>: somebody may have broken into it.</li>
 <li>If the disk is full already, go to <a href="backups.html#the-disk-is-full">The disk is full</a>.</li>
 </ol>
-<p>A site can keep files from being counted, for example in a directory that it has closed. The warning names such sites as not counted as a whole.</p>
 <h2 id="what-takes-space-on-the-disk">What takes space on the disk <a class="anchor" href="#what-takes-space-on-the-disk" aria-label="Link to: What takes space on the disk">#</a></h2>
-<p>The page <strong>Disk space</strong> lists the sites with what each takes, the largest first, and below them the backups on this server, MariaDB itself and everything else. From the eleventh site on they are in one line that unfolds. It says how much they take together, and has an orange dot if one of these numbers is old or not complete, or if some of them have none. A disk that is nearer to its largest number of files than to its size shows these numbers first, and those with the most files. If a disk is full or fills, the top of the page says how much of what is used the list does not explain, who has grown as far as that is known, and what makes room at once. If nothing that is counted has grown, look at <strong>Everything else</strong>: the commands below find what is in it. <strong>Dashboard</strong>, <strong>Server</strong> and <strong>Sites</strong> lead there. The tab <strong>Overview</strong> of a site shows it for that site.</p>
+<p>The page <strong>Disk space</strong> says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, the backups on this server and everything else. <strong>Dashboard</strong>, <strong>Server</strong> and <strong>Sites</strong> lead there. The tab <strong>Overview</strong> of a site shows it for that site.</p>
+<p>Each time that you open or reload one of these pages, the sizes are measured anew, but not again within a minute. Until that is done, the last number stays there, and the new one takes its place by itself. The page says when everything was counted, and at a number only if that was earlier. That takes some seconds, and with hundreds of thousands of files some minutes, because the panel works slowly on purpose, so that visitors do not notice it. Once a night everything is measured without you. So a number also says how much it has changed: &quot;+1.2 GB in 7 days&quot;.</p>
 <ul>
-<li><strong>Files:</strong> everything in the directory of the site, with sessions and temporary files of PHP. Temporary files that its services have elsewhere are named apart.</li>
+<li><strong>Files:</strong> everything in the directory of the site, with sessions and temporary files of PHP.</li>
 <li><strong>Databases:</strong> the files of MariaDB. They stay as large as they were when rows are deleted, so the tab <strong>Databases</strong> can show less.</li>
 <li><strong>Logs:</strong> those of the web server and of PHP.</li>
-<li><strong>At least:</strong> something could not be counted, for example because the site has closed a directory, it was too much to look at all of it, or the last count has failed. The page says what is missing. What was not counted yet, or is not known, has a line of its own without a number. If you have mounted a disk of its own at the directory of a site, its files are not counted on this page, and the page says so.</li>
-<li><strong>Everything else:</strong> what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If something above is not certain, it is &quot;at most&quot; so much. The disk is asked right now and the sites were counted some hours ago, so this is no exact number. If it is large, look on the server.</li>
+<li><strong>At least:</strong> something could not be counted, for example because the site has closed a directory, or because it took more than ten minutes.</li>
+<li><strong>Everything else:</strong> what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If it is large, look on the server.</li>
 </ul>
 <p>This shows the largest directories of a site, if you are logged in over SSH as its user. <code>cat -v</code> at the end writes odd characters in names as letters, so that no name can do anything to your terminal:</p>
 <pre><code class="language-sh">du -h --max-depth=3 . | sort -h | tail -n 20 | cat -v
@@ -110,7 +79,6 @@
 <pre><code class="language-sh">sudo du -xh --max-depth=3 / | sort -h | tail -n 20 | cat -v
 </code></pre>
 <p>If even that does not show where the space is, a program writes to a file that was deleted. A restart of this program, or of the server, frees it.</p>
-<p>The sites are counted every six hours, and earlier once a disk has changed a lot, or will be full within a day. The count works slowly on purpose, so that visitors do not notice it: for all sites together at most one twentieth of the time, and at most one tenth in these two cases. Only the first count of a site comes at once. With many sites that have hundreds of thousands of files each, a number can therefore be days or even weeks old. The page shows when each one was counted, and says so if it was more than a week ago. A new site is counted within some minutes, or as soon as the count of another one is through. The backups on this server are counted beside the sites, for half an hour at most. During a backup, a restore or a deletion of a site, the count of this site waits. On a disk with XFS or Btrfs, copies of a file can share their space, and each of them counts as a whole here.</p>
 <h2 id="jobs">Jobs <a class="anchor" href="#jobs" aria-label="Link to: Jobs">#</a></h2>
 <p>Every change of the server runs as a job. After you have saved something, the page of its job shows the progress and the result. You can leave this page: the job goes on. The page <strong>Jobs</strong> lists the last 50.</p>
 <ul>
@@ -127,62 +95,38 @@
 <h2 id="restarting-the-server">Restarting the server <a class="anchor" href="#restarting-the-server" aria-label="Link to: Restarting the server">#</a></h2>
 <p>Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page <strong>Server</strong>, choose <strong>Restart the server</strong> and enter a code. For a minute or two, neither the sites nor the panel can be reached.</p>
 <p>If a site has <a href="programs.html">programs</a> that are at work, it can take up to ten minutes longer: they may finish their job first, and until then their databases and Redis stay. Do not cut the power meanwhile. Many providers do just that if you restart the server on their page.</p>
+<h2 id="the-rules-for-the-network">The rules for the network <a class="anchor" href="#the-rules-for-the-network" aria-label="Link to: The rules for the network">#</a></h2>
+<p>A table of nftables keeps every site from the rest of this server and from private networks, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>. It is loaded when the server starts, before any site, and the panel brings it back within seconds if something removes it.</p>
+<p>If it cannot be loaded, the dashboard says so with a command that shows why. The panel tries it again every few minutes. Until that is repaired, no site can be created, and after a restart of the server no site starts.</p>
 <h2 id="recommendations">Recommendations <a class="anchor" href="#recommendations" aria-label="Link to: Recommendations">#</a></h2>
-<p>Some settings of the server are not those of the panel, but the sites depend on them. If one is wrong, the page <strong>Server</strong> says so under <strong>Recommendations</strong>. Each line unfolds, with what it leads to and one command that corrects it. The panel does not change these settings by itself. Only <a href="server.html#sites-that-reach-everything">the one about open sites</a> is followed in the panel and has no command.</p>
+<p>Some things are up to you, such as whether SSH accepts passwords. The page <strong>Server</strong> names them under <strong>Recommendations</strong>. Each line unfolds, with what it leads to and one command. The panel changes none of this by itself.</p>
 <ol>
 <li>Choose <strong>Copy the command</strong>.</li>
 <li>Log in to the server over SSH as its administrator, paste the command and press Enter. It says what it does, and at its end what has changed.</li>
 <li>Load the page again. The recommendation is gone once the setting is right.</li>
 </ol>
-<p>You can run each command again at any time. If something fails, or if you press Ctrl-C, it takes back what it has done and says why. Only a program for the clock stays on once it is.</p>
-<p>A wrong clock is also a warning on the dashboard, because nobody can sign in once it is too far off. In the first minutes after a start of the server, nobody knows yet whether something sets it.</p>
-<p><strong>Hide</strong> puts a recommendation that you do not want to follow below the others, and <strong>Show again</strong> brings it back. It also comes back by itself once the panel would recommend something else, for example because MariaDB needs twice as much by then, or if the same goes wrong again after it was right.</p>
-<p>What the panel cannot find out, for example because MariaDB does not run, is named at the top of the page. It does not count as in order.</p>
-<h3 id="sites-that-reach-everything">Sites that reach everything <a class="anchor" href="#sites-that-reach-everything" aria-label="Link to: Sites that reach everything">#</a></h3>
-<p>&quot;3 sites reach everything on this server&quot; names the sites whose <a href="sites.html#what-a-site-reaches">network is open</a>. They also reach everything in its private network. Whoever breaks into one of them gets to your other applications and servers from there. This is a recommendation and no warning: nothing is broken, and nobody gets a mail about it.</p>
-<ol>
-<li>Choose the first site, which leads to its tab <strong>Network</strong>, and then <strong>Close the network</strong>. The tab and the question say what stops working.</li>
-<li>Try the site. If something is refused, <a href="sites.html#if-something-is-refused">allow just that</a>.</li>
-<li>Go on with the next one, as soon as you know that the first one works.</li>
-</ol>
-<p>If you hide it, it stays hidden, also for further sites, until no site is open any more. It is not there while the rules below cannot be loaded, because no site can be closed then.</p>
-<h3 id="the-rules-for-the-network">The rules for the network <a class="anchor" href="#the-rules-for-the-network" aria-label="Link to: The rules for the network">#</a></h3>
-<p>The panel notes in a table of nftables what the sites on this server reach. On a server whose system knows no such rules, for example some containers, that is not possible, and there is nothing to correct: hide it. All sites run as usual there, but <a href="sites.html#what-a-site-reaches">no network of a site can be closed</a>: a new site is open there, and takes a code. On any other server, the panel tries to load them again every few minutes.</p>
+<p>You can run each command again at any time.</p>
+<p><strong>Hide</strong> puts a recommendation that you do not want to follow below the others, and <strong>Show again</strong> brings it back. It also comes back by itself if the same goes wrong again after it was right.</p>
+<p>What the panel cannot find out is named at the top of the page. It does not count as in order.</p>
 <h3 id="passwords-over-ssh">Passwords over SSH <a class="anchor" href="#passwords-over-ssh" aria-label="Link to: Passwords over SSH">#</a></h3>
 <pre><code class="language-sh">sudo simple-panel ssh confirm
 </code></pre>
 <p>As long as SSH accepts passwords, whoever can reach it can try to guess one. Log in with your key and run the command in that session: from then on, SSH accepts only keys, and root cannot log in unless root is the administrator. In a session that was opened in another way, it changes nothing and says why, so that you do not lock yourself out. If you need passwords, hide the recommendation. Nothing else warns of them, and nobody gets a mail about it.</p>
-<h3 id="the-clock">The clock <a class="anchor" href="#the-clock" aria-label="Link to: The clock">#</a></h3>
-<pre><code class="language-sh">sudo simple-panel server clock
-</code></pre>
-<p>It turns on the program that sets the clock, or installs <code>systemd-timesyncd</code> if there is none. That takes up to two minutes. If the clock is still not set after that, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.</p>
-<h3 id="swap">Swap <a class="anchor" href="#swap" aria-label="Link to: Swap">#</a></h3>
-<pre><code class="language-sh">sudo simple-panel server swap
-</code></pre>
-<p>It makes the file <code>/swapfile</code> with 2 GB, which is also used after a restart of the server. If there is such a file already, it uses that. If that is not possible, or if others than root could have opened the file, it makes a new one and deletes the previous one. It needs 4 GB of free space, and the page recommends it from 6 GB on; <a href="backups.html#the-disk-is-full">The disk is full</a> says how to make room.</p>
-<p>Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.</p>
-<h3 id="the-memory-of-mariadb">The memory of MariaDB <a class="anchor" href="#the-memory-of-mariadb" aria-label="Link to: The memory of MariaDB">#</a></h3>
-<pre><code class="language-sh">sudo simple-panel server mariadb-memory 1152M
-</code></pre>
-<p>The page has the size that fits your server: the data and a quarter more, but at most a quarter of the memory. It recommends more once the data is half as much again as MariaDB can keep in the memory, and less if MariaDB may take more than 60 % of it and less than 8 GB are left for everything else.</p>
-<p>MariaDB restarts for this, so for some seconds sites have no database: choose a quiet moment. The command tests the configuration of MariaDB before that, waits for a backup or a restore that needs it, and goes back to the previous size if MariaDB does not start with the new one.</p>
-<p>The size is in the file <code>/etc/mysql/mariadb.conf.d/95-buffer-pool.cnf</code>. It is yours: neither the panel nor an update changes it. To go back, delete it and restart MariaDB on the page <strong>Server</strong>. If another file with a later name sets the size as well, the command names it and changes nothing.</p>
-<h3 id="memory-for-redis">Memory for Redis <a class="anchor" href="#memory-for-redis" aria-label="Link to: Memory for Redis">#</a></h3>
-<pre><code class="language-sh">sudo simple-panel server overcommit
-</code></pre>
-<p>The page recommends this only if a site has <a href="redis.html">Redis</a>. When Redis writes its data to the disk, a second process does that, which shares the memory of the first one. Without this setting, Linux can refuse to start it although it needs hardly any memory of its own, and then the data is not written: a crash loses what came since the last time, or the files of Redis grow and grow. Nothing is interrupted.</p>
-<p>The setting is <code>vm.overcommit_memory = 1</code> in the file <code>/etc/sysctl.d/95-overcommit.conf</code>, and counts for all programs of the server. The file is yours: neither the panel nor an update changes it. To go back, delete it and restart the server. If another file has the setting already, that one stays and no new one is made. If a file with a later name has another value, the command names it and changes nothing.</p>
-<h3 id="the-numbers-of-accounts">The numbers of accounts <a class="anchor" href="#the-numbers-of-accounts" aria-label="Link to: The numbers of accounts">#</a></h3>
-<pre><code class="language-sh">sudo simple-panel server user-numbers
-</code></pre>
-<p>Every account of a server has a number, and those from 20000 to 29999 are for sites. <code>useradd</code> gives a new account the highest number and one more, so after the first site a person gets one of these. The command sets <code>UID_MAX</code> and <code>GID_MAX</code> in <code>/etc/login.defs</code> to 19999, so new accounts get a number below again. The setup of a new server does the same. On a server that has the panel already, the setup changes nothing about it and names this command. Accounts that are there already keep their number, and nothing is interrupted. <code>adduser</code> counts from below and needs nothing.</p>
-<p>The file is yours. The command lowers what is higher than 19999, and leaves a lower limit that you have set. If Debian asks what to do with the file when you upgrade it to its next version, keep yours, or run the command again afterwards.</p>
-<p>If an account of a person has such a number already, the page names it. It can still do everything that it could before, and you can hide this. An account that has the very number of a site is named as well: it counts as that site. <a href="own-settings.html#accounts-for-people">Accounts for people</a> says how to give it another number.</p>
 <h3 id="notifications-by-mail">Notifications by mail <a class="anchor" href="#notifications-by-mail" aria-label="Link to: Notifications by mail">#</a></h3>
 <pre><code class="language-sh">sudo simple-panel notify setup
 </code></pre>
 <p>It asks for a mailbox at any mail provider and for your address, and sends a test mail. From then on, you get a mail when something needs you, see <a href="notifications.html">Notifications by mail</a>.</p>
-<p>What Let's Encrypt has to say comes to another address, that of the whole server and not of one site: the page <strong>Server</strong> shows it under <strong>More</strong>, as <strong>Mail for Let's Encrypt</strong>.</p>
+<h2 id="what-the-setup-sets">What the setup sets <a class="anchor" href="#what-the-setup-sets" aria-label="Link to: What the setup sets">#</a></h2>
+<ul>
+<li><strong>The clock:</strong> a program sets it by the time of the internet, because nobody can sign in once it is too far off. If the dashboard says that the clock is not synchronized, run <code>sudo simple-panel setup</code>, which turns that program on again. If it still says so after ten minutes, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.</li>
+<li><strong>Swap:</strong> the file <code>/swapfile</code> with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then <a href="backups.html#the-disk-is-full">make room</a> and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.</li>
+<li><strong>The memory of MariaDB:</strong> a quarter of the memory of the server is for its data. If the server gets more memory, restart MariaDB on the page <strong>Server</strong> afterwards.</li>
+<li><strong>Memory for Redis:</strong> when <a href="redis.html">Redis</a> writes its data to the disk, a second process does that, which shares the memory of the first one. With <code>vm.overcommit_memory = 1</code>, Linux never refuses to start it.</li>
+</ul>
+<p>If MariaDB is to have more or less memory, write that into a file of your own, <code>/etc/mysql/mariadb.conf.d/99-own.cnf</code>, and restart MariaDB on the page <strong>Server</strong>. The panel never changes this file:</p>
+<pre><code class="language-ini">[mariadbd]
+innodb_buffer_pool_size = 2G
+</code></pre>
 <h2 id="the-time-zone">The time zone <a class="anchor" href="#the-time-zone" aria-label="Link to: The time zone">#</a></h2>
 <p>The schedules of <a href="cron.html">cron jobs</a> are in the time zone of the server. The page <strong>Server</strong> shows it under <strong>State</strong>. To change it, run this on the server, with a name such as <code>Europe/Warsaw</code> in place of <code>Area/City</code>:</p>
 <pre><code class="language-sh">sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron
@@ -244,8 +188,8 @@ sudo apt-get update &amp;&amp; sudo apt-get install simple-panel
 </div>
 <p>So a security update does not wait for a new version of the panel.</p>
 <h2 id="files-of-the-panel">Files of the panel <a class="anchor" href="#files-of-the-panel" aria-label="Link to: Files of the panel">#</a></h2>
-<p>After an update, the panel writes its files on the server again, but never one that somebody has changed by hand. Such files are listed under <strong>Files of the panel</strong> on the page <strong>Server</strong>. <strong>Write again</strong> replaces one with that of the panel, and the change is lost. Those of a site are on the tab <strong>Overview</strong> of the site.</p>
-<p>See <a href="own-settings.html">Settings of your own</a> for changes that stay.</p>
+<p>The panel looks at its files on the server when it starts and every six hours, and writes each one again that is not as it should be: after an update, and also if somebody has changed or deleted it. Each is tested first, and if nginx, PHP or fail2ban refuses it, what was there before stays and the sites go on. The page <strong>Server</strong> says so then, under <strong>Files of the panel</strong>.</p>
+<p>Settings of your own have <a href="own-settings.html">files of their own</a>, which the panel never changes.</p>
 <h2 id="the-audit-log">The audit log <a class="anchor" href="#the-audit-log" aria-label="Link to: The audit log">#</a></h2>
 <p>It says who has done what, from which address and with which result, in the panel and with the commands of the panel on the server. Open it with <strong>Show</strong> beside <strong>Audit log</strong>, at the end of the page <strong>Server</strong>. Entries stay for at least a year. What else root does on the server is not in it. What somebody types into the wrong field, such as a password in place of a name, never gets into it.</p>
 <h2 id="if-the-panel-does-not-open">If the panel does not open <a class="anchor" href="#if-the-panel-does-not-open" aria-label="Link to: If the panel does not open">#</a></h2>
@@ -269,6 +213,26 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
 </li>
 </ol>
 <p>If only you cannot open it, see <a href="access.html#lost-access">Lost access</a>.</p>
+<h3 id="the-database-of-the-panel">The database of the panel <a class="anchor" href="#the-database-of-the-panel" aria-label="Link to: The database of the panel">#</a></h3>
+<p>The panel keeps its accounts, its lists of sites, cron jobs, keys and open ports, the history of its jobs and the audit log in a file of its own, <code>/var/lib/simple-panel/panel/panel.db</code>. If its log says that this database cannot be used, the file is damaged, or another version of the panel has made it. The sites do not need it, and nothing of theirs is lost.</p>
+<p>If you have just installed an earlier version, install the later one again, see <a href="server.html#going-back-to-an-earlier-version">above</a>. Otherwise put the file away first:</p>
+<pre><code class="language-sh">sudo systemctl stop simple-panel.socket simple-panel.service
+sudo mkdir -m 700 /root/panel-database
+sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
+</code></pre>
+<p>Then there are two ways:</p>
+<ul>
+<li>
+<p><strong>Take the file from the last backup of the panel.</strong> Everything is as it was then. That works if the panel had the same version at that time:</p>
+<pre><code class="language-sh">sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup
+sudo install -o simple-panel -g simple-panel -m 600 /root/panel-backup/panel/panel.db /var/lib/simple-panel/panel/panel.db
+sudo systemctl start simple-panel.socket simple-panel.service
+</code></pre>
+</li>
+<li>
+<p><strong>Begin with a new one.</strong> <code>sudo simple-panel setup</code> prints a link for the first account. The panel then takes over the sites that the server has, with their cron jobs, keys, Redis and programs. Open ports of your own under <strong>Firewall</strong> again. Other accounts, passkeys, the history and the audit log are gone.</p>
+</li>
+</ul>
 </main>
 <nav id="pages" aria-label="Documentation">
   <h2>First steps</h2>
@@ -306,12 +270,14 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
       <ul>
         <li><a href="#the-dashboard">The dashboard</a></li>
         <li><a href="#the-page-of-the-server">The page of the server</a></li>
-        <li><a href="#a-disk-that-fills">A disk that fills</a></li>
+        <li><a href="#a-disk-that-is-almost-full">A disk that is almost full</a></li>
         <li><a href="#what-takes-space-on-the-disk">What takes space on the disk</a></li>
         <li><a href="#jobs">Jobs</a></li>
         <li><a href="#restarting-services">Restarting services</a></li>
         <li><a href="#restarting-the-server">Restarting the server</a></li>
+        <li><a href="#the-rules-for-the-network">The rules for the network</a></li>
         <li><a href="#recommendations">Recommendations</a></li>
+        <li><a href="#what-the-setup-sets">What the setup sets</a></li>
         <li><a href="#the-time-zone">The time zone</a></li>
         <li><a href="#updates">Updates</a></li>
         <li><a href="#files-of-the-panel">Files of the panel</a></li>
@@ -328,7 +294,7 @@ sudo journalctl --no-pager -u simple-panel -u simple-panel-agent -n 50
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

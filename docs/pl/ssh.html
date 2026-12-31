@@ -73,7 +73,7 @@ sftp sp_example_com_0123ab@example.com
 <li>Sesja widzi pliki swojej witryny i żadnej innej, a procesów spoza sesji nie widzi wcale.</li>
 <li>Programy, które uruchomisz, kończą się razem z połączeniem, także te w tle. To, co ma uruchamiać się samo, dodaj na zakładce <strong>Cron</strong>, a to, co ma działać cały czas, na zakładce <strong>Programy</strong>.</li>
 <li>Sesja ma dostęp do tego samego co witryna, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. <code>git</code>, <code>curl</code> i <code>ssh</code> łączą się z internetem. W nowej witrynie dostają „Connection refused” albo „Could not connect to server”, gdy łączą się z samym tym serwerem albo z siecią prywatną, na przykład z tamtejszym serwerem git, dopóki nie zezwolisz na to na zakładce <strong>Sieć</strong>.</li>
-<li>Sesja nie może wybrać portu, na którym chce nasłuchiwać. Jedyny tunel to ten do MariaDB, zobacz <a href="databases.html#using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze</a>.</li>
+<li>Sesja nie może wybrać portu, na którym chce nasłuchiwać. Jedyny tunel to ten do MariaDB pod <code>127.0.0.1</code>, na porcie 3306, zobacz <a href="databases.html#using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze</a>.</li>
 </ul>
 <h2 id="taking-access-away">Odbieranie dostępu <a class="anchor" href="#taking-access-away" aria-label="Link do: Odbieranie dostępu">#</a></h2>
 <p>Wybierz <strong>Usuń</strong> obok klucza. Kończą się wtedy wszystkie otwarte sesje tej witryny, bez względu na to, kto je otworzył.</p>
@@ -86,6 +86,25 @@ sftp sp_example_com_0123ab@example.com
 <li><strong>Administrator serwera:</strong> użytkownik, który uruchomił instalator. Wszystkie polecenia z <code>sudo simple-panel</code> wymagają tego użytkownika. Panel nie zarządza jego kluczami, zobacz <a href="access.html#the-keys-of-the-administrator">Klucze administratora</a>.</li>
 </ul>
 <p>Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je administrator, należą do niewłaściwego użytkownika i witryna nie może ich zmieniać.</p>
+<h2 id="another-port-for-ssh">Inny port dla SSH <a class="anchor" href="#another-port-for-ssh" aria-label="Link do: Inny port dla SSH">#</a></h2>
+<ol>
+<li>
+<p>Zapisz port we własnym pliku na serwerze:</p>
+<pre><code class="language-sh">echo 'Port 2222' | sudo tee /etc/ssh/sshd_config.d/10-port.conf
+</code></pre>
+</li>
+<li>
+<p>Uruchom <code>sudo simple-panel setup</code>, zanim SSH odczyta ten plik. Polecenie otworzy nowy port w zaporze, dla tych samych osób co dotychczasowy. Na końcu zgłosi błąd, bo SSH jeszcze nie używa tego portu.</p>
+</li>
+<li>
+<p>Uruchom <code>sudo systemctl reload ssh</code>. Nie zamykaj swojej sesji i zaloguj się w drugiej: <code>ssh -p 2222</code> i adres jak dotąd.</p>
+</li>
+<li>
+<p>Uruchom <code>sudo simple-panel setup</code> jeszcze raz. Zamknie to poprzedni port.</p>
+</li>
+</ol>
+<p>Jeśli najpierw przeładujesz SSH, zapora nie wpuści Cię na nowym porcie. Otwarta sesja działa dalej: uruchom w niej instalator.</p>
+<p>Jeśli SSH nadal używa też poprzedniego portu, wiersz <code>Port</code> jest jeszcze w innym pliku. Znajdzie go <code>sudo grep -ri '^port' /etc/ssh</code>.</p>
 <h2 id="if-you-cannot-connect">Gdy nie możesz się połączyć <a class="anchor" href="#if-you-cannot-connect" aria-label="Link do: Gdy nie możesz się połączyć">#</a></h2>
 <ul>
 <li><strong>„Permission denied (publickey)”:</strong> klucza nie ma na zakładce albo Twój program używa innego. Wskaże go <code>ssh -i ~/.ssh/id_ed25519</code>, a po nim adres. Sprawdź też nazwę użytkownika.</li>
@@ -128,6 +147,7 @@ sftp sp_example_com_0123ab@example.com
         <li><a href="#what-a-session-can-do">Co można zrobić w sesji</a></li>
         <li><a href="#taking-access-away">Odbieranie dostępu</a></li>
         <li><a href="#two-kinds-of-logins">Dwa rodzaje logowania</a></li>
+        <li><a href="#another-port-for-ssh">Inny port dla SSH</a></li>
         <li><a href="#if-you-cannot-connect">Gdy nie możesz się połączyć</a></li>
         </ul></li>
     <li><a href="cron.html">Zadania crona</a></li>
@@ -158,7 +178,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

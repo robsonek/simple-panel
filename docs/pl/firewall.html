@@ -41,7 +41,7 @@
 <p class="about"><a href="../../docs/firewall.html">Przeczytaj tę stronę po angielsku</a></p>
 <h1 id="firewall">Zapora</h1>
 <p>Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego zmieniać.</p>
-<p><strong>Stan</strong> na stronie <strong>Zapora</strong> mówi, czy jest włączona. Jeśli jest tam napisane, że wpuszcza tylko to, co jest poniżej, żadna reguła <code>ufw</code> dla tego serwera nie otwiera niczego więcej. W przeciwnym razie wymienia to, co trzeba sprawdzić.</p>
+<p><strong>Stan</strong> na stronie <strong>Zapora</strong> mówi, czy jest włączona. Jeśli jest tam napisane, że wpuszcza tylko to, co jest poniżej, żadna reguła dla tego serwera nie otwiera niczego więcej. W przeciwnym razie wymienia to, co trzeba sprawdzić.</p>
 <h2 id="ports-that-are-open">Porty, które są otwarte <a class="anchor" href="#ports-that-are-open" aria-label="Link do: Porty, które są otwarte">#</a></h2>
 <div class="table-box">
 <table class="table">
@@ -64,51 +64,66 @@
 <td>443/udp</td>
 <td>witryny przez HTTP/3</td>
 </tr>
+<tr>
+<td>3306/tcp, tylko gdy jakaś baza danych ma <a href="databases.html#direct-access">bezpośredni dostęp</a>, i tylko dla jego adresów</td>
+<td>bazy danych</td>
+</tr>
 </tbody>
 </table>
 </div>
-<p>Są w części <strong>Porty serwera</strong> i panel nie może ich zamknąć. Jeśli któryś z nich nie jest <strong>Otwarty</strong>, wiersz pod nim mówi dlaczego i co z tym zrobić.</p>
+<p>Są w części <strong>Porty serwera</strong> i nie można ich tam zamknąć, ale możesz wybrać, <a href="firewall.html#who-reaches-ssh">kto łączy się przez SSH</a>. W wierszu baz danych są witryny, w których ten port otwiera się i zamyka na zakładce <strong>Bazy danych</strong>. Jeśli któryś z portów nie jest <strong>Otwarty</strong>, wiersz pod nim mówi, co zrobić, albo prowadzi tam, gdzie widać przyczynę.</p>
 <h2 id="opening-a-port">Otwieranie portu <a class="anchor" href="#opening-a-port" aria-label="Link do: Otwieranie portu">#</a></h2>
-<p>Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a> nie potrzebuje portu, podobnie jak baza danych, z którą <a href="databases.html#using-a-database-program-on-your-computer">łączysz się przez SSH</a>.</p>
+<p>Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a> nie potrzebuje portu, podobnie jak baza danych, z którą <a href="databases.html#using-a-database-program-on-your-computer">łączysz się przez SSH</a>. Dla <a href="databases.html#direct-access">bezpośredniego dostępu</a> do bazy danych panel sam otwiera port 3306, tylko dla adresów tego dostępu, więc tutaj nie da się go dodać.</p>
 <ol>
 <li>Wybierz <strong>Otwórz port</strong> na stronie <strong>Zapora</strong> i wpisz port oraz protokół. Większość programów używa TCP.</li>
-<li>Jeśli nie każdy ma móc się łączyć, wpisz w polu <strong>Tylko dla (opcjonalnie)</strong> adres albo zakres adresów, na przykład <code>192.0.2.7</code>. Jeśli to pole jest puste, połączyć może się każdy w internecie.</li>
+<li>W części <strong>Kto może się połączyć</strong> wybierz <strong>Tylko te adresy</strong> i wpisz jeden lub więcej, na przykład <code>192.0.2.7</code> albo <code>198.51.100.0/24</code>, lub wybierz <strong>Wszyscy w internecie</strong>. Twój adres jest tam jako propozycja.</li>
 <li>W polu <strong>Notatka (opcjonalnie)</strong> wpisz, do czego jest ten port.</li>
 <li>Wybierz <strong>Dalej</strong> i potwierdź to kodem.</li>
 </ol>
-<p>Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone <strong>Otwarty</strong> oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład inna reguła <code>ufw</code> zamyka port albo wpuszcza też innych. Czerwony oznacza, że dostęp ma więcej osób, niż wynika z Twojej reguły, bo zapora wpuszcza wszystko, czego nie dotyczy żadna reguła.</p>
+<p>Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone <strong>Otwarty</strong> oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład na serwerze brakuje tej reguły albo reguła z części <strong>Inne reguły</strong> wpuszcza innych lub blokuje wszystkie adresy z wpisu. Reguła, która blokuje tylko część z nich, na przykład jednego atakującego, niczego tu nie zmienia. Czerwony oznacza, że dostęp ma każdy, bo zapora jest wyłączona albo wpuszcza wszystko, czego nie dotyczy żadna reguła.</p>
 <p>Obcy znajdują otwarte porty w ciągu kilku minut. Jeśli połączyć może się każdy, program, który tam działa, musi sam dbać o to, aby nie wpuszczać obcych.</p>
-<p><strong>Usuń</strong> obok portu znów go zamyka. Wcześniej panel mówi, co tam nasłuchuje i kto nadal ma dostęp z powodu innej reguły. O kod pyta tylko wtedy, gdy ta sama zmiana otwiera coś innego albo znosi ograniczenie, zobacz <a href="firewall.html#a-code-when-something-opens">niżej</a>. Kto jest już połączony, może działać dalej do końca tego połączenia.</p>
-<p>Jeśli masz dostęp do serwera tylko przez port otwarty przez Ciebie, na przykład port VPN, nie zamykaj go: odetnie Ci to dostęp.</p>
+<p><strong>Zmień</strong> obok portu pozwala wpuścić kogoś innego, więcej albo mniej osób. O kod pyta wtedy, gdy dostęp dostaje ktoś, kto teraz go nie ma, albo gdy na serwerze brakuje czegoś z listy, bo każda zmiana otwiera to ponownie. Kto ma dostęp przed zmianą i po niej, nie traci go ani na chwilę. Jest tam też przycisk <strong>Usuń ten port</strong>, który zamyka port. Kto jest już połączony, może działać dalej do końca tego połączenia.</p>
+<p>Aby otworzyć port tylko dla swojego VPN, wpisz w polu <strong>Tylko te adresy</strong> sieć tego VPN, na przykład <code>10.8.0.0/24</code>. Port samego VPN też jest jednym z Twoich portów. Jeśli to Twoja jedyna droga do serwera, nie zamykaj go: odetnie Ci to dostęp.</p>
+<h2 id="who-reaches-ssh">Kto łączy się przez SSH <a class="anchor" href="#who-reaches-ssh" aria-label="Link do: Kto łączy się przez SSH">#</a></h2>
+<p>Na początku z SSH może się połączyć każdy w internecie, a obcy próbują tam zgadnąć hasło. Jeśli zawsze łączysz się z tych samych adresów, wpuść tylko je:</p>
+<ol>
+<li>Wybierz <strong>Zmień</strong> obok portu SSH w części <strong>Porty serwera</strong>.</li>
+<li>Wybierz <strong>Tylko te adresy</strong>. Twój obecny adres już tam jest. Dodaj pozostałe, z których Ty, inne osoby albo programy korzystacie z SSH lub SFTP.</li>
+<li>Wybierz <strong>Dalej</strong> i przeczytaj pytanie. Mówi, czy na liście brakuje Twojego adresu i które witryny mają klucze SSH: kto używa takiego klucza z innego adresu, już nie wejdzie. Usługi takie jak GitHub Actions łączą się z adresów, które ciągle się zmieniają, więc potrzebują opcji <strong>Wszyscy w internecie</strong>.</li>
+</ol>
+<p>Lista zawierająca tylko adresy IPv4 nikogo nie wpuszcza przez IPv6: kto łączy się przez nazwę, która ma też adres IPv6, czasem musi chwilę poczekać, zanim program spróbuje przez IPv4.</p>
+<p>Lista obowiązuje na każdym porcie SSH, także gdy <a href="ssh.html#another-port-for-ssh">ustawisz inny</a>. Kto jest już zalogowany, może działać dalej do końca tego połączenia.</p>
+<p><strong>Jeśli Twój adres się zmieni,</strong> panel nadal działa: otwórz stronę <strong>Zapora</strong> i zmień listę. Jeśli także do panelu mają dostęp tylko niektóre adresy, użyj konsoli swojego dostawcy i zobacz <a href="access.html#lost-access">Utracony dostęp</a>.</p>
 <h2 id="if-a-port-cannot-be-reached">Gdy z portem nie można się połączyć <a class="anchor" href="#if-a-port-cannot-be-reached" aria-label="Link do: Gdy z portem nie można się połączyć">#</a></h2>
 <ul>
 <li><strong>Nic na nim nie nasłuchuje.</strong> Strona <strong>Zapora</strong> mówi to przy tym porcie. Najpierw uruchom program. Musi nasłuchiwać na adresie serwera, a nie tylko na <code>127.0.0.1</code>.</li>
 <li><strong>Twój dostawca też ma zaporę.</strong> Otwórz port także w niej.</li>
-<li><strong>Zamyka go inna reguła.</strong> Strona ją wymienia.</li>
+<li><strong>Zamyka go czyjaś reguła.</strong> Jest w części <strong>Inne reguły</strong>, a usuwa ją <strong>Usuń te reguły</strong>.</li>
 <li><strong>Twój adres jest zablokowany.</strong> Po błędnych hasłach do SSH z Twojego adresu przez godzinę nie można połączyć się przez SSH. Zobacz <a href="access.html#lost-access">Utracony dostęp</a>.</li>
 </ul>
-<p>Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów albo że ostatnia zmiana się nie udała, wybierz <strong>Zastosuj ponownie reguły</strong>. Najpierw zobaczysz, co to otwiera i zamyka.</p>
-<h2 id="a-code-when-something-opens">Kod, gdy coś się otwiera <a class="anchor" href="#a-code-when-something-opens" aria-label="Link do: Kod, gdy coś się otwiera">#</a></h2>
-<p>Każda zmiana wprowadza na serwer całą listę. Dlatego zamknięcie portu albo <strong>Zastosuj ponownie reguły</strong> może przywrócić inną regułę, którą ktoś usunął, zmienił albo ograniczył tam przez <code>ufw</code>. Pytanie ją wymienia, a panel prosi wtedy o kod, tak jak przy otwieraniu portu, także jeśli te same adresy wpuszcza w tej chwili inna reguła. Prosi o niego również wtedy, gdy nie może tego ustalić, na przykład dlatego, że serwer nie odpowiada.</p>
-<p>Zamknięcie portu wymaga kodu także wtedy, gdy ktoś ograniczył jego regułę przez <code>ufw limit</code>, a po usunięciu tej reguły inni mają dostęp bez tego ograniczenia, na przykład z powodu szerszej reguły. Pytanie o tym mówi. We wszystkich innych przypadkach zamknięcie portu nie wymaga kodu, jeśli serwer ma resztę Twojej listy bez zmian.</p>
-<p>Jeśli nie masz pod ręką kodu, a port trzeba zamknąć od razu, zrób to przez SSH, na przykład poleceniem <code>sudo ufw delete allow 3000/tcp</code>. Strona mówi potem, że serwer nie ma wszystkich Twoich portów.</p>
-<p>Jeśli ktoś zamknie port przez <code>ufw</code>, gdy jakaś zmiana jeszcze czeka, port zostaje zamknięty, a zmiana o tym mówi. Tak samo zostaje reguła, którą ktoś w tym czasie ograniczył, jeśli bez niej port byłby otwarty bez ograniczenia.</p>
-<h2 id="ports-that-are-not-in-your-list">Porty, których nie ma na Twojej liście <a class="anchor" href="#ports-that-are-not-in-your-list" aria-label="Link do: Porty, których nie ma na Twojej liście">#</a></h2>
-<p>Porty w części <strong>Spoza Twojej listy</strong> otworzył panel, ale już ich nie zna, na przykład dlatego, że zainstalowano go od nowa. Pozostają otwarte, dopóki nie zdecydujesz: otwórz ten sam port ponownie, aby mieć go na swojej liście, albo wybierz <strong>Usuń</strong>, jeśli nikt go nie potrzebuje.</p>
-<h2 id="rules-that-the-panel-has-not-made">Reguły spoza panelu <a class="anchor" href="#rules-that-the-panel-has-not-made" aria-label="Link do: Reguły spoza panelu">#</a></h2>
-<p>Jeśli na serwerze było używane <code>ufw</code>, te reguły są w części <strong>Inne reguły</strong>. Panel ich nie rusza. Każda, która kogoś wpuszcza, jest tam razem z tym, kto ma dostęp. Nie używaj obok <code>ufw</code> drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły.</p>
-<p>Panel sprawdza reguły <code>ufw</code> dla połączeń z tym serwerem. Nie widzi:</p>
+<p>Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów, że zmiana jest wykonana tylko w połowie albo że ostatnia się nie udała, wybierz <strong>Zastosuj ponownie reguły</strong>.</p>
+<h2 id="rules-made-with-ufw">Reguły dodane przez <code>ufw</code> <a class="anchor" href="#rules-made-with-ufw" aria-label="Link do: Reguły dodane przez ufw">#</a></h2>
+<p>Panel korzysta z <code>ufw</code>, a jego reguły należą do panelu. Swoje dodawaj na stronie <strong>Zapora</strong>, a nie poleceniem <code>ufw</code>:</p>
 <ul>
-<li>portów kontenerów i maszyn wirtualnych, na przykład z Dockera, Podmana albo libvirt, które zwykle omijają te reguły,</li>
-<li>reguł dla ruchu, który serwer tylko przekazuje dalej (<code>ufw route</code>),</li>
-<li>tego, co ktoś wpisał ręcznie do plików <code>ufw</code>, takich jak <code>/etc/ufw/before.rules</code>, albo do nftables,</li>
-<li>tego, czy inny program opróżnił reguły w jądrze, odkąd <code>ufw</code> je wczytało.</li>
+<li><strong>Dodajesz regułę przez <code>ufw</code>.</strong> Działa od razu, ale jest w części <strong>Inne reguły</strong>. Znika przy następnej zmianie na tej stronie, a pytanie przed zmianą ją wymienia. Jeśli potrzebujesz tego, co otwiera, najpierw otwórz ten port w panelu.</li>
+<li><strong>Usuwasz regułę panelu przez <code>ufw</code>.</strong> Wraca w ciągu sześciu godzin. Użyj <strong>Usuń ten port</strong> na tej stronie.</li>
+<li><strong>Uruchamiasz ponownie <code>sudo simple-panel setup</code>.</strong> Polecenie usuwa wszystko, co nie pochodzi z panelu, i wymienia każdą regułę.</li>
+</ul>
+<p><strong>Usuń te reguły</strong> od razu usuwa wszystko z części <strong>Inne reguły</strong>. Jeśli któraś z nich kogoś nie wpuszcza, panel prosi o kod, bo potem ta osoba ma dostęp.</p>
+<p>Panel tylko otwiera porty. Nie ma reguł, które blokują pojedyncze adresy. Po błędnych hasłach do SSH serwer robi to sam.</p>
+<p>Tych rzeczy panel nie rusza i nie pokazuje:</p>
+<ul>
+<li>reguł dla ruchu, który serwer tylko przekazuje dalej (<code>ufw route</code>), i dla połączeń, które sam nawiązuje (<code>ufw allow out</code>),</li>
+<li>tego, co ktoś wpisał ręcznie do innych plików <code>ufw</code>, takich jak <code>/etc/ufw/before.rules</code>, albo do nftables,</li>
+<li>portów kontenerów i maszyn wirtualnych, na przykład z Dockera, Podmana albo libvirt, które zwykle omijają te reguły.</li>
 </ul>
 <p>Jeśli otwarty jest port Dockera, który panel zauważy, <strong>Stan</strong> go wymienia. Aby nie wpuszczać innych, opublikuj port tylko dla tego serwera, na przykład <code>127.0.0.1:8080:80</code> zamiast <code>8080:80</code>, i użyj <a href="sites.html#a-reverse-proxy">odwrotnego proxy</a>.</p>
-<p>Panel ma w nftables własną tabelę, <code>simple_panel</code>. Dotyczy ona tego, z czym mogą łączyć się witryny na tym serwerze, a nie tego, kto ma dostęp do serwera. Odmawia czegoś tylko witrynom, których <a href="sites.html#what-a-site-reaches">sieć jest zamknięta</a>, i notuje, z czym łączą się pozostałe. Dla innych programów niczego nie zmienia i nie zależy od niej żadna inna reguła. Jeśli coś ją usunie, panel ją przywróci.</p>
-<p>Jeśli strona mówi, że zapora jest wyłączona, włączy ją to polecenie:</p>
+<p>Nie używaj obok <code>ufw</code> drugiej zapory, takiej jak firewalld albo plik nftables: takie zapory usuwają sobie nawzajem reguły. Panel ma w nftables własną tabelę, <code>simple_panel</code>. Dotyczy ona tego, z czym mogą łączyć się witryny na tym serwerze, a nie tego, kto ma dostęp do serwera. Odmawia czegoś tylko <a href="sites.html#what-a-site-reaches">witrynom</a>. Dla innych programów niczego nie zmienia i nie zależy od niej żadna inna reguła. Jeśli coś ją usunie, panel ją przywróci.</p>
+<h2 id="if-the-firewall-is-off">Gdy zapora jest wyłączona <a class="anchor" href="#if-the-firewall-is-off" aria-label="Link do: Gdy zapora jest wyłączona">#</a></h2>
+<p>To polecenie włącza ją z regułami panelu:</p>
 <pre><code class="language-sh">sudo simple-panel setup
 </code></pre>
+<p>Aby ją wyłączyć, uruchom <code>sudo ufw disable</code>. Wtedy z każdym portem serwera można się połączyć. Zapora zatrzymana tylko przez <code>systemctl</code> wraca w ciągu sześciu godzin.</p>
 </main>
 <nav id="pages" aria-label="Dokumentacja">
   <h2>Pierwsze kroki</h2>
@@ -149,10 +164,10 @@
       <ul>
         <li><a href="#ports-that-are-open">Porty, które są otwarte</a></li>
         <li><a href="#opening-a-port">Otwieranie portu</a></li>
+        <li><a href="#who-reaches-ssh">Kto łączy się przez SSH</a></li>
         <li><a href="#if-a-port-cannot-be-reached">Gdy z portem nie można się połączyć</a></li>
-        <li><a href="#a-code-when-something-opens">Kod, gdy coś się otwiera</a></li>
-        <li><a href="#ports-that-are-not-in-your-list">Porty, których nie ma na Twojej liście</a></li>
-        <li><a href="#rules-that-the-panel-has-not-made">Reguły spoza panelu</a></li>
+        <li><a href="#rules-made-with-ufw">Reguły dodane przez ufw</a></li>
+        <li><a href="#if-the-firewall-is-off">Gdy zapora jest wyłączona</a></li>
         </ul></li>
     <li><a href="own-settings.html">Własne ustawienia</a></li>
     <li><a href="security.html">Bezpieczeństwo</a></li>
@@ -161,7 +176,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

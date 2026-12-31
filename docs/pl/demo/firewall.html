@@ -63,28 +63,88 @@
     <h2 id="own-title">Twoje porty</h2>
     <ul class="rows">
   <li>
-    <div class="row-line">
-      <span>9100/tcp</span>
-      <div class="fact">
-        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Tylko 198.51.100.24</span><span class="visually-hidden">, </span><span class="dot"></span> <span>nasłuchuje <code>node_exporter</code></span> <div class="quiet">Monitoring</div>
-      </div>
+    <details class="fold-row">
+      <summary><span class="row-line"><span>8025/tcp</span>
+<span class="fact">
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Tylko 198.51.100.0/24</span><span class="visually-hidden">, </span><span class="dot"></span> <span>nasłuchuje <code>mailpit</code></span> <span class="d-block quiet">Test mail of the app, only for the office</span>
+</span> <span class="btn btn-sm">Zmień<span class="visually-hidden">: 8025/tcp</span></span></span></summary>
       <form method="get" action="nothing.html" data-demo="" novalidate="">
         
-        <button class="btn btn-sm">Usuń<span class="visually-hidden">: 9100/tcp dla 198.51.100.24</span></button>
+        
+        
+        <div class="who-reaches">
+  <fieldset class="mb-3 choices">
+    <legend class="form-label">Kto może się połączyć</legend>
+    <label class="form-check" for="who-all-8025-tcp">
+      <input class="form-check-input" type="radio" id="who-all-8025-tcp" name="who" value="all"/>
+      <span class="form-check-label">Wszyscy w internecie</span>
+    </label>
+    <label class="form-check" for="who-some-8025-tcp">
+      <input class="form-check-input" type="radio" id="who-some-8025-tcp" name="who" value="some" checked=""/>
+      <span class="form-check-label">Tylko te adresy</span>
+    </label>
+  </fieldset>
+  <div class="who-some"><div class="mb-3">
+  <label class="form-label" for="source-8025-tcp">Tylko te adresy</label>
+  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="source-8025-tcp" aria-describedby="source-8025-tcp-hint">198.51.100.0/24</textarea>
+  
+  <p class="form-hint" id="source-8025-tcp-hint">Adresy i zakresy, na przykład <code>192.0.2.7</code>, <code>198.51.100.0/24</code> lub <code>2001:db8::/32</code>, oddzielone spacjami albo w osobnych wierszach. Twój obecny adres to 192.0.2.17.</p>
+</div></div>
+  <div class="mb-3">
+  <label class="form-label" for="note-8025-tcp">Notatka (opcjonalnie)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="Test mail of the app, only for the office" id="note-8025-tcp" autocomplete="off" maxlength="100"/>
+  
+  
+</div>
+</div>
+        <div class="btn-list">
+          <button class="btn btn-primary">Dalej</button>
+          <button class="btn" formnovalidate="">Usuń ten port</button>
+        </div>
       </form>
-    </div>
+    </details>
   </li>
   <li>
-    <div class="row-line">
-      <span>8025/tcp</span>
-      <div class="fact">
-        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Tylko 198.51.100.0/24</span><span class="visually-hidden">, </span><span class="dot"></span> <span>nasłuchuje <code>mailpit</code></span> <div class="quiet">Test mail of the app, only for the office</div>
-      </div>
+    <details class="fold-row">
+      <summary><span class="row-line"><span>9100/tcp</span>
+<span class="fact">
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Tylko 198.51.100.24</span><span class="visually-hidden">, </span><span class="dot"></span> <span>nasłuchuje <code>node_exporter</code></span> <span class="d-block quiet">Monitoring</span>
+</span> <span class="btn btn-sm">Zmień<span class="visually-hidden">: 9100/tcp</span></span></span></summary>
       <form method="get" action="nothing.html" data-demo="" novalidate="">
         
-        <button class="btn btn-sm">Usuń<span class="visually-hidden">: 8025/tcp dla 198.51.100.0/24</span></button>
+        
+        
+        <div class="who-reaches">
+  <fieldset class="mb-3 choices">
+    <legend class="form-label">Kto może się połączyć</legend>
+    <label class="form-check" for="who-all-9100-tcp">
+      <input class="form-check-input" type="radio" id="who-all-9100-tcp" name="who" value="all"/>
+      <span class="form-check-label">Wszyscy w internecie</span>
+    </label>
+    <label class="form-check" for="who-some-9100-tcp">
+      <input class="form-check-input" type="radio" id="who-some-9100-tcp" name="who" value="some" checked=""/>
+      <span class="form-check-label">Tylko te adresy</span>
+    </label>
+  </fieldset>
+  <div class="who-some"><div class="mb-3">
+  <label class="form-label" for="source-9100-tcp">Tylko te adresy</label>
+  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="source-9100-tcp" aria-describedby="source-9100-tcp-hint">198.51.100.24</textarea>
+  
+  <p class="form-hint" id="source-9100-tcp-hint">Adresy i zakresy, na przykład <code>192.0.2.7</code>, <code>198.51.100.0/24</code> lub <code>2001:db8::/32</code>, oddzielone spacjami albo w osobnych wierszach. Twój obecny adres to 192.0.2.17.</p>
+</div></div>
+  <div class="mb-3">
+  <label class="form-label" for="note-9100-tcp">Notatka (opcjonalnie)</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="Monitoring" id="note-9100-tcp" autocomplete="off" maxlength="100"/>
+  
+  
+</div>
+</div>
+        <div class="btn-list">
+          <button class="btn btn-primary">Dalej</button>
+          <button class="btn" formnovalidate="">Usuń ten port</button>
+        </div>
       </form>
-    </div>
+    </details>
   </li>
   </ul>
     
@@ -93,7 +153,7 @@
         <summary>Otwórz port</summary>
         <form method="get" action="nothing.html" data-demo="" novalidate="">
           
-          <p>Dla Twojego programu, z którym inni łączą się bezpośrednio. Witryny niczego tu nie potrzebują, podobnie jak bazy danych, z którymi łączysz się przez SSH.</p>
+          <p>Dla Twojego programu, z którym inni łączą się bezpośrednio. Witryny niczego tu nie potrzebują. Z bazami danych łączysz się przez SSH albo włączasz bezpośredni dostęp na zakładce <strong>Bazy danych</strong> witryny.</p>
           <div class="two mb-3">
             <div class="mb-3">
   <label class="form-label" for="port">Port</label>
@@ -110,66 +170,102 @@
   
   
 </div>
-            <div class="mb-3">
-  <label class="form-label" for="source">Tylko dla (opcjonalnie)</label>
-  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" placeholder="192.0.2.7" id="source" autocomplete="off" aria-describedby="source-hint"/>
+          </div>
+          <div class="who-reaches">
+  <fieldset class="mb-3 choices">
+    <legend class="form-label">Kto może się połączyć</legend>
+    <label class="form-check" for="who-all">
+      <input class="form-check-input" type="radio" id="who-all" name="who" value="all"/>
+      <span class="form-check-label">Wszyscy w internecie</span>
+    </label>
+    <label class="form-check" for="who-some">
+      <input class="form-check-input" type="radio" id="who-some" name="who" value="some" checked=""/>
+      <span class="form-check-label">Tylko te adresy</span>
+    </label>
+  </fieldset>
+  <div class="who-some"><div class="mb-3">
+  <label class="form-label" for="source">Tylko te adresy</label>
+  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="source" aria-describedby="source-hint">192.0.2.17</textarea>
   
-  <p class="form-hint" id="source-hint">Adres albo zakres adresów. Jeśli to pole jest puste, połączyć może się każdy w internecie.</p>
-</div>
-            <div class="mb-3">
+  <p class="form-hint" id="source-hint">Adresy i zakresy, na przykład <code>192.0.2.7</code>, <code>198.51.100.0/24</code> lub <code>2001:db8::/32</code>, oddzielone spacjami albo w osobnych wierszach. Twój obecny adres to 192.0.2.17.</p>
+</div></div>
+  <div class="mb-3">
   <label class="form-label" for="note">Notatka (opcjonalnie)</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="note" autocomplete="off" maxlength="100"/>
   
   
 </div>
-          </div>
+</div>
           <button class="btn btn-primary">Dalej</button>
         </form>
       </details>
     </div>
   </div>
 </section>
-
 <section class="card form-card mb-3" aria-labelledby="fixed-title">
   <div class="card-body">
     <h2 id="fixed-title">Porty serwera</h2>
-    <p>Tych portów panel nie może zamknąć.</p>
+    <p>Tych portów nie można tu zamknąć, ale możesz wybrać, kto łączy się przez SSH.</p>
     <ul class="rows">
   <li>
-    <div class="row-line">
-      <span>22/tcp</span>
-      <div class="fact">
-        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>SSH</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
-      </div>
-      
-    </div>
+    <details class="fold-row">
+      <summary><span class="row-line"><span>22/tcp</span>
+<span class="fact">
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>SSH</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
+</span> <span class="btn btn-sm">Zmień<span class="visually-hidden">: 22/tcp</span></span></span></summary>
+      <form method="get" action="nothing.html" data-demo="" novalidate="">
+        
+        
+        <div class="who-reaches">
+  <fieldset class="mb-3 choices">
+    <legend class="form-label">Kto może się połączyć</legend>
+    <label class="form-check" for="who-all-ssh">
+      <input class="form-check-input" type="radio" id="who-all-ssh" name="who" value="all" checked=""/>
+      <span class="form-check-label">Wszyscy w internecie</span>
+    </label>
+    <label class="form-check" for="who-some-ssh">
+      <input class="form-check-input" type="radio" id="who-some-ssh" name="who" value="some"/>
+      <span class="form-check-label">Tylko te adresy</span>
+    </label>
+  </fieldset>
+  <div class="who-some"><div class="mb-3">
+  <label class="form-label" for="source-ssh">Tylko te adresy</label>
+  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="source-ssh" aria-describedby="source-ssh-hint">192.0.2.17</textarea>
+  
+  <p class="form-hint" id="source-ssh-hint">Adresy i zakresy, na przykład <code>192.0.2.7</code>, <code>198.51.100.0/24</code> lub <code>2001:db8::/32</code>, oddzielone spacjami albo w osobnych wierszach. Twój obecny adres to 192.0.2.17.</p>
+</div></div>
+  
+</div>
+        <div class="btn-list">
+          <button class="btn btn-primary">Dalej</button>
+          
+        </div>
+      </form>
+    </details>
   </li>
   <li>
-    <div class="row-line">
-      <span>80/tcp</span>
-      <div class="fact">
-        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Witryny</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
-      </div>
-      
-    </div>
+    <div class="row-line"><span>80/tcp</span>
+<span class="fact">
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Witryny</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
+</span></div>
   </li>
   <li>
-    <div class="row-line">
-      <span>443/tcp</span>
-      <div class="fact">
-        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Witryny i panel</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
-      </div>
-      
-    </div>
+    <div class="row-line"><span>443/tcp</span>
+<span class="fact">
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Witryny i panel</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
+</span></div>
   </li>
   <li>
-    <div class="row-line">
-      <span>443/udp</span>
-      <div class="fact">
-        <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Witryny przez HTTP/3</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
-      </div>
-      
-    </div>
+    <div class="row-line"><span>443/udp</span>
+<span class="fact">
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Witryny przez HTTP/3</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Wszyscy w internecie</span>
+</span></div>
+  </li>
+  <li>
+    <div class="row-line"><span>3306/tcp</span>
+<span class="fact">
+  <span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Otwarty</span> <span>Bazy danych</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Tylko 203.0.113.9 i 2001:db8:1:2::/64</span> <span class="d-block quiet">Zmienisz to na zakładce <strong>Bazy danych</strong> witryny: <a href="sites-3-databases.html">blog.example.com</a></span>
+</span></div>
   </li>
   </ul>
     <p class="quiet mt-3">Jeśli SSH Cię nie wpuszcza, Twój adres może być zablokowany po błędnych hasłach. <a href="../access.html#lost-access">Co zrobić</a></p>

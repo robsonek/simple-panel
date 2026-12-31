@@ -39,14 +39,85 @@
 <p class="jump"><a href="#pages">All pages of the documentation</a></p>
 <main id="main">
 <h1 id="settings-of-your-own">Settings of your own</h1>
-<p>Some settings are not in the panel. You can make them on the server, in files that the panel leaves alone.</p>
+<p>Some settings are not in the panel. You can make them on the server, in files of your own that the panel never changes.</p>
+<p>The files of the panel itself are no place for them: it writes these again within six hours, and whenever you change something that they are about. Then a change of yours is gone, and no copy of it is kept. Most of them begin with <code># Managed by simple-panel</code>. Four come back later: those for logins over SSH, for <code>sudo</code> and for the sources of packages when you run <code>sudo simple-panel setup</code> again, and the schedule of the backups when you choose one on the page <strong>Backups</strong>.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th>What it is about</th>
+<th>Where your settings go</th>
+<th>So that they count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>nginx, for one site</td>
+<td><code>/etc/nginx/simple-panel.d/DOMAIN/own.conf</code></td>
+<td><code>sudo simple-panel nginx reload</code></td>
+</tr>
+<tr>
+<td>nginx as a whole</td>
+<td><code>/etc/nginx/simple-panel.d/all/own.conf</code></td>
+<td><code>sudo simple-panel nginx reload</code></td>
+</tr>
+<tr>
+<td>PHP, for all sites with one version</td>
+<td><code>/etc/php/VERSION/fpm/conf.d/99-own.ini</code> for websites, and <code>/etc/php/VERSION/cli/conf.d/99-own.ini</code> for cron jobs, programs and SSH</td>
+<td>Restart the PHP of the sites on the page <strong>Server</strong>, and programs on the tab <strong>Programs</strong> of their site</td>
+</tr>
+<tr>
+<td>MariaDB</td>
+<td><code>/etc/mysql/mariadb.conf.d/99-own.cnf</code></td>
+<td>Restart MariaDB on the page <strong>Server</strong></td>
+</tr>
+<tr>
+<td>fail2ban</td>
+<td><code>/etc/fail2ban/jail.local</code></td>
+<td>Restart fail2ban on the page <strong>Server</strong></td>
+</tr>
+<tr>
+<td>The SSH server</td>
+<td><code>/etc/ssh/sshd_config.d/50-own.conf</code></td>
+<td><code>sudo sshd -t &amp;&amp; sudo systemctl reload ssh</code></td>
+</tr>
+<tr>
+<td>The kernel</td>
+<td><code>/etc/sysctl.d/99-own.conf</code></td>
+<td><code>sudo sysctl --system</code></td>
+</tr>
+<tr>
+<td>A service such as nginx or MariaDB</td>
+<td><code>sudo systemctl edit nginx</code> makes the file</td>
+<td>Restart the service on the page <strong>Server</strong></td>
+</tr>
+<tr>
+<td>Cron jobs that belong to no site</td>
+<td><code>/etc/cron.d/own</code>, or <code>sudo crontab -e</code></td>
+<td>At once</td>
+</tr>
+<tr>
+<td>Logs of other programs</td>
+<td><code>/etc/logrotate.d/own</code></td>
+<td>With the next rotation</td>
+</tr>
+<tr>
+<td>Updates</td>
+<td><code>/etc/apt/apt.conf.d/99-own</code></td>
+<td>With the next run</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab <strong>PHP</strong> of a site, and SSH takes the first value that it finds. For MariaDB, fail2ban, the kernel and updates, yours counts. So leave <code>bind-address</code> of MariaDB alone: the panel changes it itself. It keeps the databases from being reached from outside, or, once one has <a href="databases.html#direct-access">direct access</a>, the firewall does. Settings of the kernel that keep sites apart are turned on again.</p>
 <h2 id="directives-for-nginx">Directives for nginx <a class="anchor" href="#directives-for-nginx" aria-label="Link to: Directives for nginx">#</a></h2>
-<p>They belong in <code>/etc/nginx/simple-panel.d/DOMAIN/*.conf</code>. The panel includes these files in the site and never changes them. The directory does not exist until you make it:</p>
+<p>Those for one site belong in <code>/etc/nginx/simple-panel.d/DOMAIN/*.conf</code>. The directory does not exist until you make it:</p>
 <pre><code class="language-sh">sudo mkdir -p /etc/nginx/simple-panel.d/example.com
 sudo nano /etc/nginx/simple-panel.d/example.com/own.conf
 sudo simple-panel nginx reload
 </code></pre>
 <p>The last command tests everything that nginx uses on this server, and reloads it only if that is right. A plain <code>sudo nginx -t</code> looks at another file, which this server does not use, and says nothing about yours.</p>
+<p><strong>If nginx refuses your file,</strong> the sites go on with what nginx has read before. But nothing about a site can be changed until the file is right, and nginx would not start again after a restart of the server. The command and the page of every site say which line it is.</p>
 <p>This example works for every kind of site. It keeps other sites from showing yours within their pages:</p>
 <pre><code class="language-nginx">add_header Content-Security-Policy &quot;frame-ancestors 'self'&quot; always;
 </code></pre>
@@ -56,10 +127,21 @@ sudo simple-panel nginx reload
 }
 </code></pre>
 <p>Be careful with <code>location</code>. What you write there takes the place of what the panel has for these paths: without a <code>proxy_pass</code> of your own, a reverse proxy does not pass them on, and a PHP site does not send them to <code>index.php</code>. The test does not find that, so look at the site afterwards.</p>
-<p>The files are within the <code>server</code> block of the site, so a <code>server</code> block of your own is not possible there. A site that is disabled does not use them.</p>
-<p>Backups have these files, but no command brings them back, see <a href="recovery.html#after-a-recovery">After a recovery</a>.</p>
-<h2 id="files-that-the-panel-writes">Files that the panel writes <a class="anchor" href="#files-that-the-panel-writes" aria-label="Link to: Files that the panel writes">#</a></h2>
-<p>Do not change those, such as the ones in <code>/etc/simple-panel/nginx</code>. An update of the panel leaves such a change alone, and the panel shows it to you. But whenever you change the settings of the site in the panel, or its Redis, cron jobs or programs, that writes files of it again, and then your change is lost. For the settings, the panel names these files first and asks for a code, unless the site is disabled. Most of them begin with <code># Managed by simple-panel</code>.</p>
+<p>These files are within the <code>server</code> block of the site. A site that is disabled does not use them.</p>
+<h3 id="for-nginx-as-a-whole">For nginx as a whole <a class="anchor" href="#for-nginx-as-a-whole" aria-label="Link to: For nginx as a whole">#</a></h3>
+<p>Files in <code>/etc/nginx/simple-panel.d/all/*.conf</code> count for all sites. They are within the <code>http</code> block, so this is the place for a <code>map</code>, a <code>log_format</code>, a <code>limit_req_zone</code> or a <code>server</code> block of your own:</p>
+<pre><code class="language-nginx">map $http_user_agent $bad_bot {
+    default      0;
+    ~*ExampleBot 1;
+}
+</code></pre>
+<p>A file for one site can use it then:</p>
+<pre><code class="language-nginx">if ($bad_bot) {
+    return 403;
+}
+</code></pre>
+<p>A directive that the panel has there already, such as <code>gzip</code> or <code>ssl_protocols</code>, cannot be there twice: nginx says that it is a duplicate. Write that into the file of each site that needs another value.</p>
+<p>Backups have the files of both kinds, but no command brings them back, see <a href="recovery.html#after-a-recovery">After a recovery</a>.</p>
 <h2 id="how-long-wrong-passwords-block-an-address">How long wrong passwords block an address <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link to: How long wrong passwords block an address">#</a></h2>
 <p>An address cannot reach SSH for an hour after five wrong passwords within ten minutes. This file changes that:</p>
 <pre><code class="language-sh">sudo nano /etc/fail2ban/jail.local
@@ -70,8 +152,8 @@ bantime = 1d
 </code></pre>
 <p>Then restart fail2ban on the page <strong>Server</strong> under <strong>Services</strong>.</p>
 <h2 id="rules-of-nftables">Rules of nftables <a class="anchor" href="#rules-of-nftables" aria-label="Link to: Rules of nftables">#</a></h2>
-<p>If you use rules of <code>nftables</code> besides the firewall of the panel, put them into a table of your own. The table <code>simple_panel</code> belongs to the panel, which writes it again whenever it is changed or gone. <code>flush ruleset</code> also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run <code>sudo ufw reload &amp;&amp; sudo systemctl restart fail2ban</code>. It also opens the sites whose <a href="sites.html#what-a-site-reaches">network is closed</a> for a moment, and until the agent runs again if it does not.</p>
-<p>Two things of your own can keep a site with a closed network from more than the panel does:</p>
+<p>If you use rules of <code>nftables</code> besides the firewall of the panel, put them into a table of your own. Load it with a service of your own: the setup turns off <code>nftables.service</code> and <code>firewalld.service</code>, which remove the rules of all others when they start or stop. The table <code>simple_panel</code> belongs to the panel, which writes it again whenever it is changed or gone. <code>flush ruleset</code> also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run <code>sudo ufw reload &amp;&amp; sudo systemctl restart fail2ban</code>. For a moment, and until the agent runs again if it does not, the sites then <a href="sites.html#what-a-site-reaches">reach everything</a>.</p>
+<p>Two things of your own can keep a site from more than the panel does:</p>
 <ul>
 <li><strong>A program that sets the mark of connections,</strong> such as a VPN client or a routing by rules of your own, can cut a site off from its own helpers, such as the browser that makes PDF files for it.</li>
 <li><strong>A tunnel with IPsec whose other end has a private address:</strong> the site does not reach what goes through the tunnel.</li>
@@ -81,37 +163,8 @@ bantime = 1d
 <p>A new site does not reach such a service directly. If its application needs that, such as a search engine or a mail server, <a href="sites.html#an-application-that-needs-more">allow its port</a> for this one site.</p>
 <p>Do not install another web server, another database or another panel. A Redis that you have installed yourself goes on, but then no site can have <a href="redis.html">one of its own</a>.</p>
 <h2 id="accounts-for-people">Accounts for people <a class="anchor" href="#accounts-for-people" aria-label="Link to: Accounts for people">#</a></h2>
-<p>Create an account for a person with <code>sudo adduser NAME</code>. Every account has a number, and those from 20000 to 29999 are for sites, which cannot open ports and are <a href="security.html#what-a-site-cannot-do">kept from more than that</a>. <code>adduser</code> takes a low number. <code>useradd</code> can take one of these, unless <a href="server.html#the-numbers-of-accounts">a setting of the server</a> keeps it from that.</p>
-<p>An account of a person that has such a number is no site for the panel: it can open ports and reach the network, no site gets its number, and nothing of it is ended when a site is deleted. For an account that is new, that can take five minutes. The page <strong>Server</strong> names it. Two things are different:</p>
-<ul>
-<li>An account whose name begins with <code>sp_</code>, and a process with such a number but without an account in <code>/etc/passwd</code>, for example in a container, count as a site and are kept from the same. So do the accounts of a directory such as LDAP that have such a number: give them others there. A new site takes a number that none of them has.</li>
-<li>An account with the number of a site counts as that site in everything: it is kept from the same, its SSH sessions end with those of the site, and the panel deletes and restores the site only once this has changed. That only happens if somebody has used <code>useradd -o</code>, or has deleted the user of a site by hand. The page <strong>Server</strong> names such an account too.</li>
-</ul>
-<p>You can give an account another number. Here, <code>jan</code> has the number 20001 and gets 1500. Log in with another account that may use <code>sudo</code>, and look first whether 1500 is free. This has to print nothing:</p>
-<pre><code class="language-sh">getent passwd 1500; getent group 1500
-</code></pre>
-<p>Then look who has the number 20001. The first line names the accounts, and the second one a site, if there is one:</p>
-<pre><code class="language-sh">getent passwd 20001; getent passwd | grep ':x:20001:'
-sudo grep -B 1 '&quot;UID&quot;: 20001$' /var/lib/simple-panel/accounts.json
-</code></pre>
-<ul>
-<li><strong>Only <code>jan</code> is there:</strong> go on with the commands below.</li>
-<li><strong><code>jan</code> and a site, but no account that begins with <code>sp_</code>:</strong> somebody has deleted the user of the site. Go on with the commands below as well, and then apply the settings of the site again or delete it.</li>
-<li><strong><code>jan</code> and an account that begins with <code>sp_</code>:</strong> the two share the number, and the commands below do not work. Delete the account with <code>sudo userdel --force jan</code>, also if he is logged in. His files stay, and they still belong to the site: look through them, and then create the account anew with <code>sudo adduser jan</code>.</li>
-</ul>
-<p>Most accounts have a group with their own name and number. With <code>useradd --gid</code>, <code>jan</code> can also have one of another name, or one that he shares with others. <code>id jan</code> shows it at <code>gid=</code>. That needs nothing of you: the commands below change the number of a group only if it is 20001 as well, whatever its name is, and all its members stay in it. Those who are logged in then have to log in again to use the files of the group. A group of a site they leave alone.</p>
-<p>The first of these lines ends everything that runs with this number. The others change the account, and then find the other files that belong to it. They leave out the places of sites, and each only runs if those before it have worked:</p>
-<pre><code class="language-sh">sudo pkill -KILL -U 20001; sleep 1
-places='/var/(www|log/simple-panel|lib/simple-panel|backups/simple-panel)|/etc/(simple-panel|ssh/authorized_keys\.d)|.*/systemd-private-[^/]*'
-group=$(getent group 20001 1500 | grep -v '^sp_' | cut -d: -f1)
-sudo usermod --uid 1500 jan &amp;&amp;
-  sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex &quot;${places:?}&quot; -prune -o -uid 20001 -execdir chown -h 1500 {} + &amp;&amp;
-  if [ -n &quot;$group&quot; ]; then
-    sudo groupmod --gid 1500 &quot;$group&quot; &amp;&amp;
-      sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex &quot;${places:?}&quot; -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
-  fi
-</code></pre>
-<p>If it says that the user is &quot;currently used by process&quot;, something of <code>jan</code> has started again, for example a cron job or a service. Stop that first, and then run all lines again. Do that as well if one of the others fails, for example because a file has just disappeared: what is done already stays as it is. If <code>/home</code> or another directory is a disk of its own, run all lines again with that directory in place of the <code>/</code> after both <code>find</code>. If <code>jan</code> has files of his own in <code>/var/www</code>, change these yourself.</p>
+<p>Create an account for a person with <code>sudo adduser NAME</code>.</p>
+<p>Every account has a number, and those from 20000 to 29999 belong to the sites. Whoever has one counts as a site: he cannot open ports, and is <a href="security.html#what-a-site-cannot-do">kept from more than that</a>. <code>adduser</code> takes the lowest number from 1000 on that is free, and the setup keeps <code>useradd</code> below them as well, with <code>UID_MAX</code> and <code>GID_MAX</code> in <code>/etc/login.defs</code>. So only choose none of these numbers yourself. If Debian asks what to do with that file when you upgrade it to its next version, keep yours, or run <code>sudo simple-panel setup</code> again afterwards.</p>
 </main>
 <nav id="pages" aria-label="Documentation">
   <h2>First steps</h2>
@@ -152,7 +205,6 @@ sudo usermod --uid 1500 jan &amp;&amp;
     <li><a href="own-settings.html" aria-current="page">Settings of your own</a>
       <ul>
         <li><a href="#directives-for-nginx">Directives for nginx</a></li>
-        <li><a href="#files-that-the-panel-writes">Files that the panel writes</a></li>
         <li><a href="#how-long-wrong-passwords-block-an-address">How long wrong passwords block an address</a></li>
         <li><a href="#rules-of-nftables">Rules of nftables</a></li>
         <li><a href="#programs-of-your-own">Programs of your own</a></li>
@@ -164,7 +216,7 @@ sudo usermod --uid 1500 jan &amp;&amp;
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

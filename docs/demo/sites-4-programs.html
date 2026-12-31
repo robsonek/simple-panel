@@ -90,13 +90,13 @@
   <label class="form-label" for="name">Name</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="name" autocomplete="off" maxlength="31" required="" aria-describedby="name-hint"/>
   
-  <p class="form-hint" id="name-hint">Lower-case letters, digits and -, for example queue. It cannot be changed later.</p>
+  <p class="form-hint" id="name-hint">Lower-case letters from a to z, digits and -, for example queue. The name cannot be changed later.</p>
 </div>
 <div class="mb-3">
   <label class="form-label" for="command">Command</label>
   <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="command" autocomplete="off" maxlength="4096" required="" aria-describedby="command-hint"/>
   
-  <p class="form-hint" id="command-hint">One line, run by bash as <code>sp_autumn_example_com_341976</code> in <code>/var/www/autumn.example.com</code>. <code>php</code> is PHP 8.4. It has to go on by itself, and not in the background. No passwords: all administrators see it, and the logs of the panel keep it.</p>
+  <p class="form-hint" id="command-hint">One line, run by bash as <code>sp_autumn_example_com_341976</code> in <code>/var/www/autumn.example.com</code>. <code>php</code> is PHP 8.4. The command has to keep running, in the foreground. No passwords: all administrators see it, and the logs of the panel keep it.</p>
 </div>
 <div class="mb-3">
   <label class="form-label" for="minutes">Time to finish its work (minutes)</label>

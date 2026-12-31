@@ -127,7 +127,7 @@ sudo simple-panel backup setup
 <pre><code class="language-sh">sudo simple-panel backup list --site shop.example.com
 sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 </code></pre>
-<p>If the whole directory of a site in <code>/var/www</code> is gone, neither works, and the message says what to do. First make sure that the disk with it is mounted (<code>findmnt</code>). If the files are really lost, make an empty directory, apply the site in the panel (<strong>Overview</strong>), and then restore it:</p>
+<p>If the whole directory of a site in <code>/var/www</code> is gone, neither works, and the message says what to do. First make sure that the disk with it is mounted (<code>findmnt</code>). If the files are really lost, make an empty directory, apply the settings of the site again in the panel (<strong>Overview</strong>), and then restore it:</p>
 <pre><code class="language-sh">sudo mkdir /var/www/shop.example.com
 </code></pre>
 <p>The present state is saved first, so you can go back. If that fails because the disk is full, and the present state can go, add <code>--no-safety-backup</code>. If the site was deleted, the second command brings it back with everything. In the panel, the page <strong>Backups</strong> does the same, see <a href="backups.html#a-site-that-was-deleted">A site that was deleted</a>.</p>
@@ -152,8 +152,8 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 <p>Look at each site soon.</p>
 </li>
 <li>
-<p>Once all sites are back and work, say for how long backups are to be kept. The new server does not know the number of the lost one, and until then it deletes nothing in the place with the old backups. <strong>Older ones are then deleted for good</strong>, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see <a href="backups.html#where-backups-are-and-for-how-long">Where backups are, and for how long</a>. So take a large number if you are not sure; you can lower it at any time. If you have the whole old disk, the numbers of the lost server are in <code>/mnt/etc/simple-panel/backup/retention</code>; there is no such file if it was 14 days. If the lost server kept weekly or monthly backups, say that here in the same command, with <code>--weeks</code> and <code>--months</code>: otherwise they are deleted with the older ones. The command says how many backups go in each place and from when the oldest is, and asks before it changes anything. A script has to give <code>--yes</code>.</p>
-<pre><code class="language-sh">sudo simple-panel backup retention --days 60
+<p>Once all sites are back and work, say how many backups are to be kept. The new server does not know the numbers of the lost one, and until then it deletes nothing in the place with the old backups. <strong>The backups beyond these numbers are then deleted for good</strong>, on the server at once and in the remote place with the next backup, and later each day with a new one takes the place of one old day, see <a href="backups.html#where-backups-are-and-for-how-long">Where backups are, and for how long</a>. So take large numbers if you are not sure; you can lower them at any time. If you have the whole old disk, the numbers of the lost server are in <code>/mnt/etc/simple-panel/backup/retention</code>. The command says how many backups go in each place and from when the oldest is, and asks before it changes anything. A script has to give <code>--yes</code>.</p>
+<pre><code class="language-sh">sudo simple-panel backup retention --days 60 --weeks 8 --months 12
 </code></pre>
 </li>
 </ol>
@@ -241,7 +241,7 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.7.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

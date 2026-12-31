@@ -153,8 +153,8 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd
 <p>Wkrótce obejrzyj każdą witrynę.</p>
 </li>
 <li>
-<p>Gdy wszystkie witryny wróciły i działają, podaj, jak długo przechowywać kopie. Nowy serwer nie zna liczby z utraconego i do tego czasu niczego nie usuwa w miejscu ze starymi kopiami. <strong>Starsze kopie są wtedy usuwane na zawsze</strong>, na serwerze od razu, a w zdalnym miejscu przy następnej kopii, a później każdy dzień z nową kopią zajmuje miejsce jednego starego dnia, zobacz <a href="backups.html#where-backups-are-and-for-how-long">Gdzie są kopie i jak długo</a>. Jeśli nie masz pewności, podaj dużą liczbę; możesz ją zmniejszyć w każdej chwili. Jeśli masz cały stary dysk, liczby z utraconego serwera są w <code>/mnt/etc/simple-panel/backup/retention</code>; tego pliku nie ma, jeśli było to 14 dni. Jeśli utracony serwer przechowywał kopie tygodniowe lub miesięczne, podaj to tutaj w tym samym poleceniu przez <code>--weeks</code> i <code>--months</code>: inaczej zostaną usunięte razem ze starszymi. Polecenie podaje, ile kopii zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta, zanim cokolwiek zmieni. Skrypt musi podać <code>--yes</code>.</p>
-<pre><code class="language-sh">sudo simple-panel backup retention --days 60
+<p>Gdy wszystkie witryny wróciły i działają, podaj, ile kopii przechowywać. Nowy serwer nie zna liczb z utraconego i do tego czasu niczego nie usuwa w miejscu ze starymi kopiami. <strong>Kopie ponad te liczby są potem usuwane na zawsze</strong>, na serwerze od razu, a w zdalnym miejscu przy następnej kopii, a później każdy dzień z nową kopią zajmuje miejsce jednego starego dnia, zobacz <a href="backups.html#where-backups-are-and-for-how-long">Gdzie są kopie i jak długo</a>. Jeśli nie masz pewności, podaj duże liczby; możesz je zmniejszyć w każdej chwili. Jeśli masz cały stary dysk, liczby z utraconego serwera są w <code>/mnt/etc/simple-panel/backup/retention</code>. Polecenie podaje, ile kopii zniknie w każdym miejscu i z kiedy jest najstarsza, i pyta, zanim cokolwiek zmieni. Skrypt musi podać <code>--yes</code>.</p>
+<pre><code class="language-sh">sudo simple-panel backup retention --days 60 --weeks 8 --months 12
 </code></pre>
 </li>
 </ol>
@@ -242,7 +242,7 @@ restic -r s3:https://ENDPOINT/BUCKET/DIRECTORY restore ID --target /tmp/panel
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

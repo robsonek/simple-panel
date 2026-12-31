@@ -64,7 +64,7 @@
 <p>Serwer WWW nigdy nie udostępnia ukrytych plików, takich jak <code>.env</code>, ani kodu źródłowego PHP. Pliki o nazwie <code>.htaccess</code> nie działają, bo są przeznaczone dla innego serwera WWW. To, czego z nich potrzebujesz, możesz zapisać jako przekierowania albo jako <a href="own-settings.html#directives-for-nginx">własne dyrektywy</a>.</p>
 <h3 id="a-reverse-proxy">Odwrotne proxy <a class="anchor" href="#a-reverse-proxy" aria-label="Link do: Odwrotne proxy">#</a></h3>
 <p>W polu <strong>Przekazuj żądania do</strong> wpisz, dokąd mają trafiać żądania: protokół, host i port, na przykład <code>http://127.0.0.1:3000</code>. WebSockety też działają, a przesyłany plik może mieć do 100 MB.</p>
-<p>Aplikacja na tym serwerze musi działać jako osobna usługa, którą konfigurujesz jako root. PHP, zadania crona, programy i sesje SSH witryny nie mogą wybrać portu, na którym chcą nasłuchiwać: <code>npm start</code> albo <code>npm run dev</code> kończy się tam błędem <code>listen EPERM</code>. Niech aplikacja nasłuchuje pod adresem <code>127.0.0.1</code>, na porcie poniżej 32768, bo wyższe system zwykle przydziela każdemu programowi, który o jakiś poprosi. Witryna na tym serwerze, której <a href="sites.html#what-a-site-reaches">sieć jest otwarta</a>, może połączyć się z aplikacją bezpośrednio, z pominięciem hasła jej witryny.</p>
+<p>Aplikacja na tym serwerze musi działać jako osobna usługa, którą konfigurujesz jako root. PHP, zadania crona, programy i sesje SSH witryny nie mogą wybrać portu, na którym chcą nasłuchiwać: <code>npm start</code> albo <code>npm run dev</code> kończy się tam błędem <code>listen EPERM</code>. Niech aplikacja nasłuchuje pod adresem <code>127.0.0.1</code>, na porcie poniżej 32768, bo wyższe system zwykle przydziela każdemu programowi, który o jakiś poprosi. Inna witryna na tym serwerze może połączyć się z aplikacją bezpośrednio, z pominięciem hasła jej witryny, tylko wtedy, gdy <a href="sites.html#what-a-site-reaches">zezwolisz jej na ten port</a>.</p>
 <p>Celem nie może być adres, pod którym chmura wydaje tajne dane serwera, taki jak <code>169.254.169.254</code>: odwiedzający mogliby je tam przeczytać. Nie może nim być też <code>168.63.129.16</code>, gdzie Azure mówi swoim serwerom, co mają robić. Jeśli celem jest nazwa, panel tego nie sprawdza, bo jej właściciel może w każdej chwili zmienić, dokąd ona prowadzi, także na adres na tym serwerze albo w jego sieci. Używaj więc tylko nazw, którym ufasz.</p>
 <p>Jeśli cel ma <code>https</code>, jego certyfikat musi być ważny. Włącz <strong>Akceptuj każdy certyfikat</strong> tylko dla celu, któremu ufasz i który nie ma ważnego certyfikatu.</p>
 <h2 id="the-overview-of-a-site">Przegląd witryny <a class="anchor" href="#the-overview-of-a-site" aria-label="Link do: Przegląd witryny">#</a></h2>
@@ -90,13 +90,13 @@
 <p>W witrynach z PHP panel sprawdza też gniazdo, przez które nginx przekazuje żądania do PHP. Jeśli gniazda brakuje albo zmieniły się jego uprawnienia, ponowne zastosowanie ustawień uruchamia ponownie PHP tej witryny i tworzy gniazdo od nowa. Jeśli w jego miejscu jest inny plik albo katalog ma nieoczekiwane uprawnienia, panel przerywa i prosi o sprawdzenie tego na serwerze.</p>
 <p><strong>Miejsce na dysku</strong> mówi, ile zajmuje witryna, zobacz <a href="server.html#what-takes-space-on-the-disk">Co zajmuje miejsce na dysku</a>. Niżej są adresy, katalog publiczny oraz katalogi i użytkownik witryny. Dopóki operacja witryny się nie zakończy, strona czeka na nią, zanim zapyta serwer.</p>
 <p>W sesji SSH witryny polecenie <code>simple-panel status</code> pokazuje jej stan bez panelu, zobacz <a href="status.html#your-own-site">Twoja własna witryna</a>.</p>
-<p>Jeśli ktoś ręcznie zmienił pliki konfiguracji witryny, panel to pokazuje i nie rusza tych plików. Ale cokolwiek zapiszesz w ustawieniach witryny, zapisuje je od nowa i wtedy te zmiany przepadają. Zmiany, które mają zostać, wpisz jako <a href="own-settings.html#directives-for-nginx">własne dyrektywy</a>.</p>
+<p>Jeśli ktoś ręcznie zmieni pliki konfiguracji witryny, panel zapisuje je od nowa w ciągu sześciu godzin. Zmiany, które mają zostać, wpisz do <a href="own-settings.html">własnych plików</a>.</p>
 <h2 id="changing-a-site">Zmienianie witryny <a class="anchor" href="#changing-a-site" aria-label="Link do: Zmienianie witryny">#</a></h2>
 <p>Na zakładce <strong>Ustawienia</strong> zmienisz inne nazwy, to, czym jest witryna, jej wersję PHP i katalog publiczny. Żadne pliki nie są przy tym przenoszone ani usuwane. <strong>Zmień</strong> obok rodzaju pokazuje inne rodzaje. Gdy wybierzesz <strong>Zapisz i zastosuj</strong>, następna strona mówi, co zmiana przerywa i co otwiera, a jeśli coś otwiera, prosi o kod. Inna wersja PHP uruchamia też ponownie <a href="programs.html">programy</a> witryny, oprócz tych, które nie mają nic wspólnego z jej kodem. Nowa konfiguracja jest najpierw testowana, a jeśli serwer ją odrzuci, witryna działa dalej tak jak przedtem.</p>
 <h3 id="turning-a-site-off">Wyłączanie witryny <a class="anchor" href="#turning-a-site-off" aria-label="Link do: Wyłączanie witryny">#</a></h3>
 <p>Usuń zaznaczenie pola <strong>Witryna jest włączona</strong> i wybierz <strong>Zapisz i zastosuj</strong>. Jeśli nic więcej nie zmieniasz, dzieje się to od razu, bez pytania i bez kodu, także gdy agent serwera akurat nie odpowiada: wtedy stanie się to, gdy tylko znów odpowie. Jeśli zmieniasz też coś innego, następna strona pyta o wszystko razem. Witryna zachowuje pliki, ale każdy odwiedzający dostaje błąd (status 503), a jej PHP i zadania crona się zatrzymują. Jej <a href="programs.html">programy</a> mają 30 sekund na dokończenie tego, co robią, a potem są przerywane. Jej Redis, jeśli go ma, działa dalej i zachowuje dane.</p>
 <p>Klucze SSH witryny nadal pozwalają się zalogować. Jeśli ktoś się do niej włamał, usuń także klucze na zakładce <strong>SSH</strong>.</p>
-<p>Serwer może mieć <a href="sites.html#what-a-site-reaches">sieć</a> witryny bardziej zamkniętą, niż mówi panel, na przykład dlatego, że ktoś zamknął ją na serwerze. Wyłączenie witryny jej wtedy nie otwiera i nie otwiera jej też zmiana innych ustawień, dopóki witryna jest wyłączona. To samo dotyczy aplikacji za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a>, jeśli panel ma inną niż serwer. Różnicę pokazuje zakładka <strong>Sieć</strong>. <strong>Zastosuj ponownie ustawienia</strong> na zakładce Przegląd oraz włączenie witryny wprowadzają także sieć z panelu: mówią, co to otwiera, i wymagają kodu.</p>
+<p>Serwer może odmawiać witrynie w <a href="sites.html#what-a-site-reaches">sieci</a> więcej, niż mówi panel, na przykład dlatego, że ktoś przywrócił ją na serwerze z kopii. Wyłączenie witryny nie otwiera wtedy tej sieci, a zmiana innych ustawień też tego nie robi, dopóki witryna jest wyłączona. To samo dotyczy aplikacji za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a>, jeśli panel ma inną niż serwer. Różnicę pokazuje zakładka <strong>Sieć</strong>. <strong>Zastosuj ponownie ustawienia</strong> na zakładce Przegląd oraz włączenie witryny wprowadzają także sieć z panelu: mówią, co to otwiera, i wymagają kodu.</p>
 <p>Ponowne włączenie witryny wymaga kodu. Strona, która o niego prosi, mówi, czym jest witryna, jakie ma nazwy, kto może ją otworzyć i z czym łączy się w sieci.</p>
 <h3 id="deleting-a-site">Usuwanie witryny <a class="anchor" href="#deleting-a-site" aria-label="Link do: Usuwanie witryny">#</a></h3>
 <p>Rozwiń ostatni wiersz zakładki <strong>Ustawienia</strong>, wpisz domenę i wybierz <strong>Dalej</strong>. Następna strona wymienia wszystko, co przepadnie, i mówi, jak długo zostanie ostatnia kopia zapasowa. Prosi o kod. To usuwa witrynę z jej plikami, logami, bazami danych, Redisem, zadaniami crona, programami i kluczami SSH.</p>
@@ -121,7 +121,7 @@
 <ul>
 <li>Przekierowań, także tych z innych nazw na domenę witryny.</li>
 <li>Tego, co otwierają <a href="own-settings.html">Twoje własne dyrektywy</a> nginx, na przykład przez <code>auth_basic off</code>.</li>
-<li>W przypadku odwrotnego proxy: każdego, kto łączy się z aplikacją za nim bezpośrednio. Może to być inna witryna na tym serwerze, której sieć jest otwarta, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>.</li>
+<li>W przypadku odwrotnego proxy: każdego, kto łączy się z aplikacją za nim bezpośrednio. Może to być inna witryna na tym serwerze, której zezwolono na port tej aplikacji, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>.</li>
 </ul>
 <p>Dopóki witryna nie ma zaufanego certyfikatu dla wszystkich nazw, odpowiada też przez http i ktoś po drodze może odczytać hasło. Zakładka o tym mówi.</p>
 <h3 id="blocked-addresses">Zablokowane adresy <a class="anchor" href="#blocked-addresses" aria-label="Link do: Zablokowane adresy">#</a></h3>
@@ -133,22 +133,21 @@
 <h3 id="http3">HTTP/3 <a class="anchor" href="#http3" aria-label="Link do: HTTP/3">#</a></h3>
 <p><strong>Udostępniaj przez HTTP/3</strong> przyspiesza witrynę przy słabym połączeniu, o ile ma ona certyfikat, któremu ufają przeglądarki. Zapora serwera ma otwarty potrzebny do tego port 443 dla UDP. Jeśli Twój dostawca też ma zaporę, otwórz ten port także tam.</p>
 <h2 id="what-a-site-reaches">Z czym łączy się witryna <a class="anchor" href="#what-a-site-reaches" aria-label="Link do: Z czym łączy się witryna">#</a></h2>
-<p>Programy witryny mogą łączyć się z innymi serwerami i z usługami na tym serwerze. Sieć nowej witryny jest zamknięta: witryna ma dostęp do tego, czego potrzebuje prawie każda, i do niczego więcej na tym serwerze ani w jego sieciach prywatnych. Dzięki temu ktoś, kto się do niej włamał, nie przejdzie z niej dalej do Twoich innych aplikacji i serwerów. Zakładka <strong>Sieć</strong> pokazuje, z czym witryna może się łączyć, i pozwala to zmienić.</p>
-<p>Witryna, którą ktoś otworzył, zostaje otwarta, dopóki jej <a href="sites.html#closing-the-network">nie zamkniesz</a>: może łączyć się ze wszystkim na tym serwerze i w jego sieciach prywatnych, także z aplikacją za inną witryną, z pominięciem jej hasła. To nie jest usterka i żadna aktualizacja nie zamyka witryn. Strona <strong>Serwer</strong> <a href="server.html#sites-that-reach-everything">zaleca</a> zamknąć te, które są otwarte.</p>
-<p>Zamknięta witryna ma dostęp tylko do:</p>
+<p>Sieć każdej witryny jest zamknięta: jej programy mają dostęp do tego, czego potrzebuje prawie każda witryna, i do niczego więcej na tym serwerze ani w jego sieciach prywatnych. Dzięki temu ktoś, kto włamał się do witryny, nie przejdzie z niej dalej do Twoich innych aplikacji i serwerów. Na to, czego witryna potrzebuje poza tym, zezwalasz na jej zakładce <strong>Sieć</strong>, podając port albo adres.</p>
+<p>Bez tego witryna ma dostęp tylko do:</p>
 <ul>
 <li>internetu</li>
 <li>swoich baz danych, pod adresem <code>127.0.0.1</code></li>
-<li>witryn na tym serwerze, w tym siebie samej, przez TCP: program, który upiera się przy HTTP/3, a więc przy UDP, potrzebuje wyjątku na port 443</li>
+<li>witryn na tym serwerze, w tym siebie samej, przez TCP, a więc nie przez HTTP/3</li>
 <li>serwerów nazw, także tych w sieci prywatnej</li>
 <li>tego, co jej własne programy otwierają dla siebie nawzajem na porcie wybranym przez system, jak robi to przeglądarka tworząca pliki PDF</li>
 <li>w przypadku odwrotnego proxy: aplikacji za nim, jeśli w polu <strong>Przekazuj żądania do</strong> jest adres albo <code>localhost</code>, a nie nazwa</li>
 </ul>
 <p>Wszystko inne na tym serwerze jest odrzucane, na przykład serwer poczty, SSH, panel, kontenery, Redis uruchomiony przez Ciebie i aplikacje za innymi witrynami. Tak samo wszystko w sieciach prywatnych: <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>, <code>100.64.0.0/10</code>, z którego korzysta Tailscale, i ich odpowiedniki dla IPv6. Dotyczy to PHP, zadań crona, programów i sesji SSH witryny, także gdy witryna jest wyłączona. Gniazdo, które jest plikiem, takie jak gniazdo PostgreSQL w <code>/run/postgresql</code>, nie należy do sieci: o tym, kto może je otworzyć, decydują jego uprawnienia.</p>
-<p><strong>Aplikacja za odwrotnym proxy nie ma ograniczeń.</strong> Nie jest częścią witryny i nic tutaj nie zamyka jej sieci: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięta sieć dotyczy tylko sesji SSH i zadań crona. Jeśli ktoś włamie się do aplikacji, zamknięta sieć witryny go nie powstrzyma. Jeśli tego potrzebujesz, ogranicz usługę aplikacji samodzielnie.</p>
-<p>Na serwerze, który <a href="server.html#the-rules-for-the-network">nie zna takich reguł</a>, nie można zamknąć żadnej witryny. Nowa jest tam otwarta, strona mówi o tym, zanim zaczniesz, i wymaga to kodu.</p>
+<p><strong>Aplikacja za odwrotnym proxy nie ma ograniczeń.</strong> Nie jest częścią witryny: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięta sieć dotyczy tylko sesji SSH i zadań crona. Jeśli ktoś włamie się do aplikacji, zamknięta sieć witryny go nie powstrzyma. Jeśli tego potrzebujesz, ogranicz usługę aplikacji samodzielnie.</p>
+<p>Jeśli serwer nie może <a href="server.html#the-rules-for-the-network">wczytać potrzebnych do tego reguł</a>, żadna witryna nie uruchamia się bez nich i do czasu naprawy nie można utworzyć nowej.</p>
 <h3 id="an-application-that-needs-more">Aplikacja, która potrzebuje więcej <a class="anchor" href="#an-application-that-needs-more" aria-label="Link do: Aplikacja, która potrzebuje więcej">#</a></h3>
-<p>Aplikacja, którą tu przenosisz, może korzystać z usługi uruchomionej przez Ciebie na tym serwerze. W nowej witrynie takie połączenia są na początku odrzucane, zobacz, <a href="sites.html#if-something-is-refused">jak to wygląda</a>. Dlatego zaraz po utworzeniu witryny zezwól na jej zakładce <strong>Sieć</strong> na to, czego potrzebuje:</p>
+<p>Aplikacja, którą tu przenosisz, może korzystać z usługi uruchomionej przez Ciebie na tym serwerze. Takie połączenia są na początku odrzucane, zobacz, <a href="sites.html#if-something-is-refused">jak to wygląda</a>. Dlatego zaraz po utworzeniu witryny zezwól na jej zakładce <strong>Sieć</strong> na to, czego potrzebuje:</p>
 <div class="table-box">
 <table class="table">
 <thead>
@@ -175,6 +174,10 @@
 <td>Port, który publikuje</td>
 </tr>
 <tr>
+<td>Baza danych z panelu, pod innym hostem niż <code>127.0.0.1</code></td>
+<td>Nic: wpisz <code>127.0.0.1</code> jako host w ustawieniach aplikacji</td>
+</tr>
+<tr>
 <td>Baza danych albo inny serwer, na przykład pod <code>10.0.0.5</code>, lub w VPN</td>
 <td>Ten adres z jego portem, jako sieć prywatna</td>
 </tr>
@@ -190,18 +193,10 @@
 </table>
 </div>
 <p>Te adresy są w ustawieniach aplikacji, często w <code>.env</code>, <code>wp-config.php</code> albo <code>config.php</code>. Najczęściej jako pierwszego brakuje maila o zapomnianym haśle, więc wypróbuj właśnie jego. Zakładka pokazuje, co zostało odrzucone, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>.</p>
-<h3 id="closing-the-network">Zamykanie sieci <a class="anchor" href="#closing-the-network" aria-label="Link do: Zamykanie sieci">#</a></h3>
-<p>Zakładka <strong>Sieć</strong> otwartej witryny ma część <strong>Zamknij sieć</strong>. Wymienia ona to, co wtedy przestanie działać: z czym witryna łączyła się w ciągu ostatnich 30 dni albo od uruchomienia serwera, a co zamknięta sieć odrzuca. Wybierz przycisk i przeczytaj pytanie, które mówi też, od kiedy panel to notuje. Witryna ma potem dostęp tylko do tego co każda zamknięta. Połączenia, które ma w tym momencie z tym, do czego traci dostęp, zostają przerwane. Odwiedzający niczego nie zauważą, chyba że sama witryna potrzebuje czegoś z listy.</p>
-<p>Jeśli witryna potrzebuje czegoś z listy, zezwól na to na tej samej zakładce, gdy tylko sieć będzie zamknięta, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>. Lista tam zostaje: rozwiń <strong>Używane, gdy sieć była otwarta</strong>. Pole <strong>Zachowaj</strong> może mieć tylko serwer poczty Debiana na tym serwerze, jeśli panel ma pewność, że na jego porcie nie może być nikogo innego. Jeśli je zaznaczysz, maile będą wychodzić bez przerwy. Jeśli do chwili zamknięcia sieci mógł się tam pojawić ktoś inny, zakładka o tym mówi i zachowuje Twoje zaznaczenie.</p>
-<p>Na tę listę trafia wszystko, co działa w witrynie, także to, co robi ktoś, kto się do niej włamał. Pozycja na liście nie znaczy więc, że witryna tego potrzebuje. Może na niej brakować zadania, które działa raz w miesiącu, zwłaszcza niedługo po ponownym uruchomieniu serwera. Jeśli lista była kiedyś pełna albo jest za długa, żeby ją pokazać, zakładka o tym mówi: wtedy być może ktoś rozgląda się w witrynie.</p>
-<p>Jeśli nie masz pewności, z czego witryna korzysta, zamknij jej sieć wtedy, gdy możesz potem wszystko wypróbować: niech wyśle maila, na przykład o zapomnianym haśle, i otwórz podstrony, które potrzebują innej usługi.</p>
 <h3 id="if-something-is-refused">Gdy coś jest odrzucane <a class="anchor" href="#if-something-is-refused" aria-label="Link do: Gdy coś jest odrzucane">#</a></h3>
-<p>Zakładka pokazuje to przez siedem dni albo do ponownego uruchomienia serwera, w części <strong>Ostatnio odrzucone</strong>. Każdy wiersz mówi, z czym witryna próbowała się połączyć, kto jest tam dziś, na ile panel to wie, i kiedy odrzucono to pierwszy raz. Dopóki wszystko w witrynie działa, nic nie musisz robić. W przeciwnym razie:</p>
-<ol>
-<li>Przeczytaj, kto tam jest. Może to być aplikacja innej witryny, panel, SSH albo kontener, a panel nie zawsze potrafi to ustalić. To, że na porcie nikt nie nasłuchuje, niewiele znaczy: jutro może tam coś być.</li>
-<li>Jeśli wiesz, że witryna tego potrzebuje, rozwiń <strong>Zezwól na coś jeszcze</strong> na górze zakładki, wpisz port albo adres z tego wiersza do jednego z dwóch formularzy i potwierdź kodem.</li>
-</ol>
-<p>Nie ma do tego przycisku, bo ktoś, kto włamał się do witryny, może wprowadzić na listę dowolny wiersz. Przycisk <strong>Zezwól</strong> może mieć obok siebie tylko serwer poczty Debiana na tym serwerze, jeśli panel ma pewność, że na jego porcie nie może być nikogo innego. Serwer, który ma kontenery albo reguły przekazujące połączenia dalej, nie ma takiego przycisku wcale: za portem może tam być coś innego niż to, co na nim nasłuchuje, i zakładka o tym mówi.</p>
+<p>Zakładka pokazuje to przez siedem dni albo do ponownego uruchomienia serwera, w części <strong>Ostatnio odrzucone</strong>. Każdy wiersz mówi, z czym witryna próbowała się połączyć i kiedy odrzucono to pierwszy raz. Dopóki wszystko w witrynie działa, nic nie musisz robić.</p>
+<p>Jeśli wiesz, że witryna tego potrzebuje, rozwiń <strong>Zezwól na coś jeszcze</strong> na górze zakładki, wpisz port albo adres z tego wiersza do jednego z dwóch formularzy i potwierdź kodem. Zastanów się, kto tam jest: na porcie tego serwera może to być aplikacja innej witryny, panel, SSH albo kontener.</p>
+<p>Obok wiersza nie ma przycisku, bo ktoś, kto włamał się do witryny, może wprowadzić na listę dowolny wiersz. Jeśli odrzucono wiele różnych rzeczy, zakładka mówi, że na liście może czegoś brakować: wtedy być może ktoś rozgląda się w witrynie.</p>
 <p>Dwie rzeczy są odrzucane, ale nigdy nie trafiają na listę: pingi oraz adresy, pod którymi chmury wydają tajne dane serwera, takie jak <code>169.254.169.254</code>.</p>
 <p>Mówi o tym też log aplikacji, najczęściej na jeden z tych sposobów, z adresem i portem, na przykład <code>127.0.0.1:25</code> dla serwera poczty na tym serwerze:</p>
 <div class="table-box">
@@ -248,13 +243,12 @@
 </ul>
 <p>Aplikacja za inną witryną nie potrzebuje wyjątku, jeśli łączysz się z nią przez domenę jej witryny, na przykład <code>https://api.example.com</code>. Obowiązuje wtedy hasło tamtej witryny.</p>
 <p>Witryna może mieć 20 wyjątków. Zanim panel na coś zezwoli, prosi o kod, bo pomaga to także komuś, kto włamał się do witryny. <strong>Usuń</strong> zabiera wyjątek bez kodu. Nie można zezwolić na port z tych, które system przydziela każdemu programowi, który o jakiś poprosi, zwykle od 32768 w górę: ustaw w aplikacji niższy.</p>
-<p><strong>Pozwól tej witrynie łączyć się ze wszystkim</strong> znów otwiera sieć, a panel zapomina wtedy wyjątki.</p>
+<p>Do portów 53, 80, 443 i 3306 tego serwera witryna ma dostęp bez wyjątku, więc nie można na nie zezwolić.</p>
 <h3 id="what-the-tab-says">Co mówi zakładka <a class="anchor" href="#what-the-tab-says" aria-label="Link do: Co mówi zakładka">#</a></h3>
 <ul>
-<li><strong>Zamknięta:</strong> ustawienia na serwerze zamykają sieć, a potrzebne do tego reguły działają.</li>
-<li><strong>Otwarta:</strong> witryna może łączyć się ze wszystkim.</li>
-<li><strong>Na razie otwarta:</strong> sieć powinna być zamknięta, ale brakuje reguł, które to robią. Panel sam je przywraca, zwykle w ciągu kilku sekund. Jeśli to nie mija, zajrzyj na <a href="server.html#the-dashboard">pulpit</a>.</li>
-<li><strong>Nie ma pewności:</strong> sieć powinna być zamknięta albo miała zostać otwarta, ale coś jest nie tak z regułami. <a href="server.html#the-dashboard">Pulpit</a> mówi, co zrobić.</li>
+<li><strong>Zamknięta:</strong> reguły są na miejscu i witryna ma dostęp tylko do tego, co jest tam napisane.</li>
+<li><strong>Na razie otwarta:</strong> brakuje reguł, więc witryna może łączyć się ze wszystkim. Panel sam je przywraca, zwykle w ciągu kilku sekund. Jeśli to nie mija, zajrzyj na <a href="server.html#the-dashboard">pulpit</a>.</li>
+<li><strong>Nie ma pewności:</strong> coś jest nie tak z regułami. <a href="server.html#the-dashboard">Pulpit</a> mówi, co zrobić.</li>
 <li><strong>Nie wiadomo:</strong> panel nie mógł tego ustalić. Załaduj stronę ponownie za chwilę.</li>
 </ul>
 <p>Serwer może mieć inne ustawienia niż panel co do sieci, aplikacji za odwrotnym proxy albo tego, czy witryna jest włączona, na przykład dlatego, że zmiana czeka na swoją kolej albo się nie udała. Zakładka mówi o tym wtedy na górze i pokazuje jedne i drugie. Obowiązuje to, co ma serwer. Przy wyjątku, który jest tylko w jednym z tych miejsc, jest to napisane, a formularze pokazują to, co ma panel. Każda zmiana na tej zakładce wprowadza na serwer wszystkie ustawienia witryny, więc pytanie przed nią wymienia też, co jeszcze się przez to zmieni. Jeśli ustawienia panelu otworzyłyby coś, co serwer teraz odrzuca, panel przed ich zastosowaniem prosi o kod, także gdy zmieniasz coś innego, na przykład limity PHP. Tak samo robi, gdy nie może w tej chwili ustalić, co ma serwer.</p>
@@ -264,7 +258,7 @@
 <li><strong>500 albo pusta strona.</strong> Błędy PHP są na zakładce <strong>Logi</strong>, zobacz <a href="logs.html">Logi</a>.</li>
 <li><strong>502 Bad Gateway.</strong> PHP albo program za odwrotnym proxy nie odpowiada. Strona <strong>Serwer</strong> pokazuje, czy PHP witryny działa.</li>
 <li><strong>503.</strong> Witryna jest wyłączona albo dostaje zbyt wiele żądań naraz.</li>
-<li><strong>W jej logu jest „Connection refused” albo „Could not connect to server”.</strong> Jeśli jej sieć jest zamknięta, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>. W przeciwnym razie nie działa usługa, której witryna potrzebuje.</li>
+<li><strong>W jej logu jest „Connection refused” albo „Could not connect to server”.</strong> Albo witryna nie ma zezwolenia na połączenie z tą usługą, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>, albo usługa nie działa.</li>
 <li><strong>Przeglądarka ostrzega przed certyfikatem.</strong> Zobacz <a href="certificates.html#if-no-certificate-comes">Gdy certyfikat się nie pojawia</a>.</li>
 <li><strong>Przesyłany plik jest za duży.</strong> Limit jest na zakładce <strong>PHP</strong>.</li>
 <li><strong>Po wielu wdrożeniach witryna działa wolniej.</strong> Każde wdrożenie musi kończyć się poleceniem <code>simple-panel site reload</code>, zobacz <a href="deployment.html#why-the-reload-comes-last">Wdrożenia</a>.</li>
@@ -322,7 +316,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

@@ -133,7 +133,7 @@
 <p>Aby <code>mail()</code> uruchamiało inny program dla wszystkich witryn z tą wersją PHP, ustaw <code>sendmail_path</code> samodzielnie, na przykład w tych dwóch plikach dla PHP 8.4. Pierwszy jest dla witryn, drugi dla zadań crona, programów i SSH:</p>
 <pre><code class="language-sh">echo 'sendmail_path = &quot;/usr/bin/msmtp -t&quot;' | sudo tee /etc/php/8.4/fpm/conf.d/99-mail.ini /etc/php/8.4/cli/conf.d/99-mail.ini
 </code></pre>
-<p>Panel nie rusza tych plików i uwzględnia je w ciągu sześciu godzin. Do tego czasu strona witryny może mówić, że niektóre jej pliki pochodzą jeszcze z wcześniejszej wersji. Dla witryny, która potrzebuje tego już teraz, wybierz tam <strong>Zastosuj ponownie ustawienia</strong>.</p>
+<p>Panel nie rusza tych plików i uwzględnia je w ciągu sześciu godzin. Do tego czasu strona witryny może mówić, że jakiś jej plik został zmieniony. Dla witryny, która potrzebuje tego już teraz, wybierz tam <strong>Zastosuj ponownie ustawienia</strong>.</p>
 <ul>
 <li><strong>W wierszu poleceń jedna wersja decyduje o wszystkich,</strong> bo witryna może tam uruchamiać też inne wersje PHP niż własna. Gdy tylko jedna z nich ma inny program w <code>/etc/php/VERSION/cli</code> albo w katalogu <code>cgi</code> lub <code>phpdbg</code> obok, jeśli jest zainstalowany, panel nie rusza <code>mail()</code> w wierszu poleceń w żadnej wersji. Tam, gdzie nic nie jest ustawione, <code>mail()</code> czeka wtedy na Postfiksa bez końca. Zapisz więc drugi z tych plików dla każdej wersji.</li>
 <li><strong>Inne opcje niż <code>-t</code> i <code>-i</code> po <code>/usr/sbin/sendmail</code> też liczą się jako inny program,</strong> a przy Postfiksie <code>mail()</code> czeka wtedy bez końca.</li>
@@ -193,7 +193,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

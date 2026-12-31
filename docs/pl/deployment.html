@@ -134,7 +134,7 @@ ln -s previous previous &amp;&amp; mv --exchange -T previous current
 <li><strong>Żądania, na które PHP właśnie odpowiada, mają najwyżej 10 sekund na zakończenie.</strong> Nowe czekają do tego czasu. To, co trwa dłużej, zostaje przerwane.</li>
 <li><strong>Te żądania używają jeszcze poprzedniego wydania.</strong> Zachowuj więc co najmniej dwa wydania. Przykład zachowuje pięć.</li>
 <li><strong>Witryna z dużym ruchem może na niektóre żądania odpowiedzieć błędem.</strong> Czekać może 128 żądań. Przy ponad około 13 na sekundę do PHP to nie wystarczy, jeśli akurat wtedy jedno żądanie potrzebuje pełnych 10 sekund.</li>
-<li><strong>Jeśli ktoś ręcznie zmienił konfigurację PHP tej witryny,</strong> trwające żądania mogą zostać przerwane od razu. Czy tak jest, mówi zakładka <strong>Przegląd</strong>, a <strong>Zastosuj ponownie ustawienia</strong> to kończy. Ręczne zmiany wtedy przepadają i nie zostaje żadna ich kopia.</li>
+<li><strong>Jeśli ktoś ręcznie zmienił konfigurację PHP tej witryny,</strong> trwające żądania mogą zostać przerwane od razu. Czy tak jest, mówi zakładka <strong>Przegląd</strong>. Panel naprawia to w ciągu sześciu godzin, a <strong>Zastosuj ponownie ustawienia</strong> od razu.</li>
 <li><strong>Programy najpierw kończą swoje zadanie.</strong> Wdrożenie na to nie czeka. Worker, który pracuje nad dziesięciominutowym zadaniem, kończy je z poprzednim wydaniem, a potem uruchamia się ponownie z najnowszym, także po trzech wdrożeniach w tym czasie. Jeśli Twoje zadania trwają tak długo, zachowuj dość wydań, żeby nie zniknęło to, którego worker jeszcze używa.</li>
 <li><strong>Niektóre programy mogą działać dalej.</strong> Program, który nie ma zaznaczonego <strong>Uruchamiaj ponownie, gdy pojawi się nowy kod</strong>, <a href="programs.html#a-program-that-deployments-leave-alone">nie ma nic wspólnego z projektem</a> i <code>simple-panel site reload</code> go nie rusza. Program <a href="deployment.html#a-deployment-that-has-to-stop-the-queue">wstrzymany</a> pozostaje wstrzymany, a <code>simple-panel site reload</code> wymienia go w osobnym wierszu.</li>
 <li><strong>Dotyczy to tylko PHP i programów.</strong> Polecenie nie czyści pamięci podręcznej projektu i nie kończy zadań crona.</li>
@@ -322,7 +322,7 @@ set('shared_dirs', ['public/uploads']);
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.7.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>
