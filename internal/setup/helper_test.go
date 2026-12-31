@@ -80,12 +80,11 @@ type host struct {
 	packages  map[string]string // name to status
 	units     map[string]string // ActiveState, if not that of a service that runs
 	enabled   map[string]string // UnitFileState, if not "enabled"
-	rules     []string          // of ufw, as it prints them
+	fw        *firewalltest.Ufw // see somebody
+	sessions  []string          // what logind knows, such as "admin 192.0.2.9", or only a user for the console. The first one is 3
+	noLogind  bool
+	asked     bool // about a session that has ended since
 	dns       map[string][]netip.Addr
-	halves    map[string]string // "4" or "6" for a rule of which only that half is left
-	settings  string            // of ufw, if not the defaults
-	filtering bool              // ufw is active
-	allows    bool              // ufw lets in what no rule is about
 	passwords map[string]string // set with chpasswd
 	accounts  []string          // of the panel
 	audited   []string          // in its audit log, by root
@@ -106,7 +105,7 @@ type host struct {
 	before     func(line string)         // is called before a program does anything
 	arch       string
 	mainPID    string // of ssh.service; 650 if empty
-	lost       string // a rule that ufw says it has added, but has not
+	lost       string // a port for which ufw says that it has added a rule, but has not
 	deaf       bool   // sshd does not read its configuration again when it is reloaded
 	// trust is what Let's Encrypt says about the domain of the panel: "" if it
 	// issues a certificate.
@@ -114,10 +113,8 @@ type host struct {
 	owned map[string]string // sites by their names
 	auto  []string          // packages that apt would remove once nothing needs them
 
-	unloaded  map[string]bool // rules that are only in the files of ufw
-	deadRules bool            // the kernel takes no more rules
-	noNetwork string          // what agent.EnsureNetwork says about a kernel that does not take its rules
-	sshRead   time.Time       // when sshd has read its files, if not just now
+	noNetwork string    // what agent.EnsureNetwork says about a kernel that does not take its rules
+	sshRead   time.Time // when sshd has read its files, if not just now
 
 	ntp       string   // "yes" once something sets the clock
 	free      uint64   // on the disk, if not enough for swap
@@ -127,7 +124,6 @@ type host struct {
 	upgrades  string   // what another file sets for them
 	noDebian  bool     // somebody has cleared what Debian lets unattended-upgrades install
 	jailsOff  []string // by the owner
-	rejects   bool     // the policy of the firewall is his
 	crashing  string   // a service that fails again and again
 	crashes   int
 	strict    bool   // nginx reads the files of the panel when it gets its main one
@@ -150,7 +146,7 @@ func newHost(t *testing.T) *host {
 		Fake: &sysruntest.Fake{}, t: t, container: "none", arch: "arm64",
 		packages: map[string]string{"openssh-server": "installed", "apache2-bin": "installed", "nginx": "config-files", "libmariadb3": "installed"},
 		units:    map[string]string{"nftables.service": "inactive"}, enabled: map[string]string{"nftables.service": "disabled"}, passwords: map[string]string{}, loaded: map[string]string{}, fail: map[string]string{},
-		trust: "panel.example.com points to 192.0.2.99, this server is 203.0.113.7.", owned: map[string]string{},
+		fw: &firewalltest.Ufw{Policy: "DROP"}, trust: "panel.example.com points to 192.0.2.99, this server is 203.0.113.7.", owned: map[string]string{},
 	}
 	h.Handle = h.handle
 	h.start(t.TempDir())
@@ -228,7 +224,7 @@ func (h *host) start(root string) {
 		return cmp.Or(h.free, swapRoom), nil
 	}
 	h.addresses = func(_ context.Context, name string) ([]netip.Addr, error) { return h.dns[name], nil }
-	h.self, h.getenv = 700, func(string) string { return "" }
+	h.getenv = func(string) string { return "" }
 	h.network = func(ctx context.Context, r sysrun.Runner) (string, error) {
 		if h.noNetwork != "" {
 			return h.noNetwork, nil
@@ -434,7 +430,6 @@ func (h *host) listen(address, program string, pid int) {
 // snapshot returns the modes and contents of all files.
 func (h *host) snapshot() map[string]string {
 	h.t.Helper()
-	h.storeRules()
 	files := map[string]string{}
 	err := filepath.WalkDir(h.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
@@ -527,6 +522,7 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		}
 		if slices.Contains(c.Args, "ufw") {
 			h.write(ufw, "")
+			h.fw.Write(h.t, h.root)
 		}
 		if _, err := os.Stat(h.at("/usr/sbin/sshd")); err != nil && slices.Contains(c.Args, sshPackage) {
 			h.write("/usr/sbin/sshd", "")
@@ -593,7 +589,31 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	case ufw:
 		return h.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
-		return ok(h.kernel(c.Path == "/usr/sbin/ip6tables"))
+		return ok(h.fw.Iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1]))
+	case loginctl:
+		if h.noLogind {
+			return exit(1, "", "Failed to list sessions: Connection refused\n")
+		}
+		if c.Args[0] == "list-sessions" {
+			text := ""
+			for i, session := range h.sessions {
+				user, from, _ := strings.Cut(session, " ")
+				if from == "ended" && h.asked {
+					continue
+				}
+				text += fmt.Sprintf("%7d 1000 %s -     690  user  pts/%d no   -\n", i+3, user, i)
+			}
+			return ok(text)
+		}
+		_, from, _ := strings.Cut(h.sessions[must(strconv.Atoi(c.Args[1]))-3], " ")
+		switch from {
+		case "": // on the console
+			return ok("Remote=no\nRemoteHost=\n")
+		case "ended", "broken":
+			h.asked = true
+			return exit(1, "", "Failed to get path for session: No session known\n")
+		}
+		return ok("Remote=yes\nRemoteHost=" + from + "\n")
 	case "/usr/bin/dpkg":
 		return ok(h.arch + "\n")
 	case "/usr/sbin/chpasswd":
@@ -997,41 +1017,28 @@ func (h *host) sshdConfigIn(root string, of map[string]string) string {
 }
 
 func (h *host) ufw(args []string) (sysrun.Result, error) {
-	defer h.storeRules()
-	switch line := strings.Join(args, " "); {
-	case line == "show added":
-		return sysrun.Result{Stdout: "Added user rules (see 'ufw status' for running firewall):\n" + strings.Join(h.rules, "")}, nil
-	case line == "status verbose":
-		if !h.filtering {
-			return sysrun.Result{Stdout: "Status: inactive\n"}, nil
-		}
-		policy := map[bool]string{true: "allow", false: "deny"}[h.allows]
-		if h.rejects {
-			policy = "reject"
-		}
-		return sysrun.Result{Stdout: "Status: active\nLogging: on (low)\nDefault: " + policy + " (incoming), allow (outgoing), disabled (routed)\n"}, nil
-	case args[0] == "allow" && args[1] == h.lost:
-	case line == "reload":
-		if !h.deadRules {
-			h.unloaded = nil
-		}
-	case slices.Contains([]string{"allow", "limit", "deny", "delete"}, args[0]):
-		u := h.stored()
-		if !u.Change(args...) {
-			h.t.Errorf("there is no rule for ufw %s", line)
-		}
-		h.halves, h.rules = u.Halves, nil
-		for _, rule := range u.Rules {
-			h.rules = append(h.rules, strings.TrimSpace(rule)+"\n")
-		}
-	case line == "default deny incoming":
-		h.allows = false
-	case line == "--force enable":
-		h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
-		h.filtering = true
+	if h.lost != "" && slices.Contains(args, h.lost) {
+		return sysrun.Result{}, nil
 	}
-	return sysrun.Result{}, nil
+	defer h.fw.Write(h.t, h.root)
+	out, err := h.fw.Run(args)
+	if err != nil {
+		return sysrun.Result{}, &sysrun.ExitError{Cmd: ufw, Code: 1, Stderr: err.Error()}
+	}
+	return sysrun.Result{Stdout: out}, nil
 }
+
+// somebody runs ufw on the server.
+func (h *host) somebody(rules ...string) {
+	h.t.Helper()
+	for _, rule := range rules {
+		h.fw.Do(rule)
+	}
+	h.fw.Write(h.t, h.root)
+}
+
+// rules are those that the firewall has for connections to this server.
+func (h *host) rules() string { return strings.Join(h.fw.Has(), "\n") }
 
 // fsop does what "simple-panel fsop" does, without its checks.
 func (h *host) fsop(c sysruntest.Call) (sysrun.Result, error) {
@@ -1053,31 +1060,6 @@ func (h *host) fsop(c sysruntest.Call) (sysrun.Result, error) {
 	}
 	return sysrun.Result{Stdout: string(out)}, nil
 }
-
-// storeRules writes the files that ufw has for h.rules. Only they tell for which kind of
-// addresses a rule is.
-func (h *host) storeRules() {
-	h.t.Helper()
-	h.mkdir("/proc/sys/net/ipv6")
-	if h.filtering && h.optional("/etc/ufw/ufw.conf") == "" { // a test has turned it on
-		h.write("/etc/ufw/ufw.conf", "ENABLED=yes\n")
-	}
-	h.stored().Write(h.t, h.root)
-	if h.settings != "" {
-		h.write("/etc/default/ufw", h.settings)
-	}
-}
-
-// stored returns the rules as ufw has them.
-func (h *host) stored() *firewalltest.Ufw {
-	return &firewalltest.Ufw{
-		Rules: h.rules, Halves: h.halves, NoIPv6: h.settings != "" && !strings.HasPrefix(h.settings, "IPV6=yes"),
-		Applications: map[string]string{"'Nginx Full'": "80,443/tcp"},
-	}
-}
-
-// kernel returns the rules as "iptables -S" prints them.
-func (h *host) kernel(ipv6 bool) string { return h.stored().Kernel(ipv6, h.unloaded) }
 
 // debianUpdates is what Debian has unattended-upgrades install.
 func (h *host) debianUpdates() string {

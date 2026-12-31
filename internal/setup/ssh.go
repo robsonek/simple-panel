@@ -154,7 +154,7 @@ func (s *Setup) changeSSH(ctx context.Context, off closed, check func() error, e
 	// A reload must not move sshd to a port that the firewall closes, neither the
 	// one below nor that of somebody who follows the advice.
 	firewall, err := s.keepSSHOpen(ctx)
-	if err := errors.Join(s.nameClosed(firewall), err); err != nil {
+	if err := errors.Join(firewall, err); err != nil {
 		return err
 	}
 	conf, err := sshd.Effective(ctx, s.run)
@@ -222,7 +222,7 @@ func (s *Setup) reloadSSH(ctx context.Context, expect func(sshd.Config) error) e
 	if err := poll(ctx, func() error { return s.sshAnswers(ctx, conf, false) }); err != nil {
 		return err
 	}
-	return s.nameClosed(s.checkSSHOpen(ctx))
+	return s.checkSSHOpen(ctx)
 }
 
 // sshDiffers says what the running sshd does otherwise than its files say, as far as one can see that, or returns "".

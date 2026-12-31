@@ -381,8 +381,8 @@ func (s *Setup) sshConfig(ctx context.Context, name string) (sshd.Config, error)
 		return conf, err
 	}
 	var from netip.Addr
-	if clients, own, err := s.sshClients(); err == nil && own {
-		from = clients[0]
+	if address, ok, err := s.ownAddress(ctx); err == nil && ok {
+		from = address
 	}
 	return sshd.EffectiveFrom(ctx, s.run, name, from, conf.Ports()[0])
 }

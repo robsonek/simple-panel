@@ -22,7 +22,6 @@
   "no_redis": "Diese Website hat kein solches Redis. Möglicherweise wurde es entfernt.",
   "no_php": "Diese Website verwendet kein PHP.",
   "no_recommendation": "Eine solche Empfehlung gibt es im Panel nicht.",
-  "no_rule": "Das ist keine Regel der Firewall.",
   "no_service": "Das kann das Panel nicht neu starten.",
   "no_updates": "Das Panel weiß nicht, was aktualisiert werden soll.",
   "no_update_mode": "Diese Updates lassen sich nicht ändern.",

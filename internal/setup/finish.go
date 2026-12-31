@@ -138,11 +138,6 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	if advice := s.proxyAdvice(ctx); advice != "" {
 		line("                 %s", advice)
 	}
-	present, err := s.rules(ctx)
-	if err != nil {
-		return "", err
-	}
-	limit := webLimit(present, "443/tcp") // the list at the top has it, see firewall
 	if !s.record.NoGate {
 		line("  User name:     %s", strings.Join(s.gateUsers(), " or "))
 	}
@@ -151,7 +146,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		return "", err
 	}
 	switch {
-	case s.record.NoGate && !restricted && limit == "":
+	case s.record.NoGate && !restricted:
 		line("                 Everybody can reach its sign-in. To let only some addresses in: sudo simple-panel access allow ADDRESS")
 	case s.record.NoGate:
 	case gate != "":
@@ -188,10 +183,10 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	for _, limit := range access {
 		line("                 %s", limit)
 	}
-	if limits, err := s.sshLimits(ctx); err != nil {
+	if want, _, err := s.firewallServer().Read(); err != nil {
 		return "", err
-	} else if limits != "" {
-		line("                 %s.", limits)
+	} else if limit := sshLimit(want); limit != "" {
+		line("                 %s.", limit)
 	}
 	if emergency != "" {
 		line("  Emergency password of %s, for the console of your provider:", s.record.AdminUser)
