@@ -276,6 +276,8 @@ sudo simple-panel backup restore --site shop.example.com
 
 Jeśli są starsze kopie, polecenie podaje ostatnią sprzed usunięcia. `sudo simple-panel backup list --site shop.example.com` pokazuje wszystkie, a `--snapshot` z ID przywraca inną. Witryna pojawia się w panelu sama, gdy otworzysz **Pulpit** albo **Witryny**. Jeśli panel ma ją jeszcze na liście z innymi ustawieniami, strona witryny o tym informuje i proponuje ich zastosowanie.
 
+`--site` to obecna nazwa witryny. Jeśli nazwę usuniętej witryny ma już inna, `--site` oznacza tę inną. Użyj wtedy zamiast niej `--first-name shop.example.com` z nazwą, pod którą usunięta witryna została utworzona: jej kopie zostają pod tą nazwą, a pokazuje ją `sudo simple-panel backup list`.
+
 Aby usunąć witrynę bez ostatniej kopii, wykonaj `sudo simple-panel site delete shop.example.com --without-backup`. Polecenie pyta o nazwę witryny; skrypt musi podać `--yes`. Witryna usunięta tym poleceniem zostaje w panelu na liście ze stanem „Nie ma na serwerze”. Jej strona prowadzi do przywracania, jeśli jest jakaś kopia, pozwala usunąć ją także z panelu albo tworzy ją od nowa, pustą, gdy potwierdzisz to kodem.
 
 ## Ręczne usuwanie kopii
