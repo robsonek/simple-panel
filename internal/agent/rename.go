@@ -214,8 +214,8 @@ func (a *Agent) certifyName(ctx context.Context, before, spec api.SiteSpec, p rp
 	}
 }
 
-// takeNames returns the files that a site needs for its names before its virtual host: the certificate that waits for a new name, and
-// the end of what answerForNames has done, because the virtual host has the names from now on.
+// takeNames returns the files that a site needs for its names before its virtual host: the certificate that waits for a new name, the
+// end of what answerForNames has done, because the virtual host has the names from now on, and the self-signed certificate.
 func (a *Agent) takeNames(spec api.SiteSpec) ([]file, error) {
 	files, err := a.certificateOfName(spec)
 	if err != nil {
@@ -226,7 +226,8 @@ func (a *Agent) takeNames(spec api.SiteSpec) ([]file, error) {
 	} else if there {
 		files = append(files, namesFile(spec.Domain, nil))
 	}
-	return files, nil
+	certificate, _, err := a.certificateFile(spec)
+	return append(files, certificate), err
 }
 
 // certificateOfName returns the certificate that certbot has for the name of a site, if the one that nginx has is not for it: the site
