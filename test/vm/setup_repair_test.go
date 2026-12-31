@@ -100,7 +100,8 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	if next := nextNumber(); next != "20778" {
 		t.Errorf("the next number is %q", next)
 	}
-	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-number", "--uid=20800", "--gid=20800", "/usr/bin/sleep", "600")
+	// Not with --uid of systemd-run, which wants an account for the number.
+	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-number", "/usr/bin/setpriv", "--reuid=20800", "--regid=20800", "--clear-groups", "/usr/bin/sleep", "600")
 	if next := nextNumber(); next != "20801" {
 		t.Errorf("with a process: the next number is %q", next)
 	}
