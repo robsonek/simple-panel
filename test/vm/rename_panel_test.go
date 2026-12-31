@@ -102,7 +102,7 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 	// renamed gives the site a name, and then runs the commands that the page of the job shows.
 	renamed := func(from, to string, redirect bool) {
 		t.Helper()
-		stop := opensAllTheTime(roots, from)
+		stop := opensAllTheTime(roots, from, 250*time.Millisecond) // if they are more than WordPress can answer, nginx says 502
 		path := started(t, to, b.agree(t, site+"/name", send(to, redirect), from+" gets the name "+to))
 		status, log := b.jobEnds(t, to, path)
 		time.Sleep(time.Second)
@@ -114,7 +114,7 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 		if redirect {
 			for answer := range got {
 				if answer != "200" && answer != "308 https://"+to+"/" {
-					t.Errorf("somebody who has opened %s got %q", from, answer)
+					t.Errorf("somebody who has opened %s got %q: %s", from, answer, readOptional("/var/log/simple-panel/sites/blog.test/error.log"))
 				}
 			}
 		}
