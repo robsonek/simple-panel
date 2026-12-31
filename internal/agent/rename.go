@@ -76,7 +76,7 @@ func namesPath(domain ident.Domain) string {
 func namesMarker(domain ident.Domain) string { return "names:" + domain.String() }
 
 // namesFile answers the challenges of Let's Encrypt for names, and nothing else. On port 443 as well, with a certificate that nobody
-// trusts: a proxy such as Cloudflare can lead everybody to https. Without names, it does nothing.
+// trusts: whatever is in front of the server can lead everybody to https. Without names, it does nothing.
 func namesFile(domain ident.Domain, names []string) file {
 	return file{path: namesPath(domain), data: render("names.conf", map[string]any{"Names": names, "Certificate": certificatePath(domain), "ACMEDir": acmeDir}), mode: 0o644}
 }

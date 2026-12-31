@@ -58,9 +58,9 @@ func opensAllTheTime(roots *x509.CertPool, name string) (stop func() map[string]
 	return func() map[string]int { close(end); all.Wait(); return got }
 }
 
-// cloudflareFor is Cloudflare for a name: it sends everybody from http to https, asks this server over https as well, and believes any
-// certificate. Its address is one of theirs, and leads here.
-func cloudflareFor(t *testing.T, name string) {
+// proxyToHTTPS stands in front of this server for a name. It sends everybody from http to https, also Let's Encrypt, asks this server
+// over https as well, and believes any certificate. Its address is one that the agent takes for that of a proxy.
+func proxyToHTTPS(t *testing.T, name string) {
 	t.Helper()
 	const address = "104.16.0.10"
 	self, err := agent.SelfSigned([]string{name}, nil, time.Now())
@@ -92,7 +92,7 @@ func cloudflareFor(t *testing.T, name string) {
 		output(t, "/usr/sbin/nft", "delete table ip sp_test_edge")
 	})
 	points(t, name, address)
-	eventually(t, "Cloudflare sends everybody to https", func() bool {
+	eventually(t, "the proxy sends everybody to https", func() bool {
 		x, err := http.DefaultTransport.RoundTrip(&http.Request{Method: "GET", URL: &url.URL{Scheme: "http", Host: address, Path: "/"}, Host: name, Header: http.Header{}})
 		if err != nil {
 			return false
@@ -189,13 +189,13 @@ func TestTLSAnotherName(t *testing.T) {
 		t.Errorf("after a restore: %d %q", x.status, x.body)
 	}
 
-	// Let's Encrypt follows Cloudflare to https at a name that has no certificate yet.
-	cloudflareFor(t, "cdn.test")
+	// Let's Encrypt follows a proxy to https at a name that has no certificate yet.
+	proxyToHTTPS(t, "cdn.test")
 	if err := apply(called(spec, "cdn.test", "old.test")); err != nil {
-		t.Fatalf("behind Cloudflare: %v\n%s", err, a.logged())
+		t.Fatalf("behind a proxy: %v\n%s", err, a.logged())
 	}
 	if !trusts(roots, "cdn.test", "443") {
-		t.Error("the name behind Cloudflare is not trusted")
+		t.Error("the name behind the proxy is not trusted")
 	}
 
 	// The present name has gone from the DNS, and the agent is killed on the way.

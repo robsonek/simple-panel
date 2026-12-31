@@ -235,7 +235,7 @@ func TestACertificateForANameThatTheSiteDidNotGet(t *testing.T) {
 }
 
 // The present name is served all the time as it was, until nginx gets the new one together with its certificate. Meanwhile, nginx
-// answers the challenges for the new names, over https as well: a proxy such as Cloudflare can send Let's Encrypt there.
+// answers the challenges for the new names, over https as well: whatever is in front of the server can send Let's Encrypt there.
 func TestTheSiteStaysAsItIsWhileANameIsCertified(t *testing.T) {
 	s := newTLS(t)
 	for _, name := range []string{"old.test", "www.old.test", "new.test", "www.new.test"} {
