@@ -35,7 +35,7 @@ As long as a name is missing, the tab **Certificate** lists each one, with what 
 - **Port 80 is closed,** in a firewall of your provider. Let's Encrypt needs it.
 - **You do not need the name.** Take it out of **Other names (optional)** on the tab **Settings**.
 
-A name that is in the certificate stays in it while the DNS only fails for a moment. The panel orders one without it if two checks in a row, 15 minutes apart, say that the name leads elsewhere, or if the certificate is about to end.
+A name that is in the certificate stays in it if the DNS fails for a moment or Let's Encrypt refuses the name. When the panel has to order the next certificate, for another name or for a renewal, it only leaves the name out if two checks in a row find that it leads elsewhere, or if the present certificate is about to end. If you change the names of the site or choose **Check and order now**, one check is enough.
 
 After a failed order, the panel waits longer before it tries again by itself. The tab says until when. Saving other settings of the site does not order either. If the site gets other names, the panel orders at once.
 

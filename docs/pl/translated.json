@@ -15,7 +15,7 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "b2eeae8ccee23c989f3bb0c21074075481dead8d",
+    "english": "03e762a806aa763737d6130ceffedd5f93a1c3d1",
     "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes if-cloudflare-has-no-certificate another-certificate the-kind-of-key the-certificate-of-the-panel",
     "links": "#if-cloudflare-has-no-certificate access.md#another-domain notifications.md"
   },
