@@ -103,5 +103,6 @@
   "accepted_not_stored": "Le certificat a été accepté, mais le panneau n’a pas pu enregistrer que le site doit l’utiliser. La raison est dans son journal sur le serveur. Ci-dessous figure ce que le serveur utilise maintenant.",
   "accepted_changed": "Le certificat a été accepté, mais le site a été modifié entre-temps, donc le panneau n’a pas enregistré que le site doit l’utiliser. Ci-dessous figure ce que le serveur utilise maintenant.",
   "accepted_busy": "Le certificat a été accepté, mais une autre modification du site n’est pas terminée, donc le panneau n’a pas enregistré que le site doit l’utiliser. Cette modification peut rétablir le certificat précédent. Ci-dessous figure ce que le serveur utilise maintenant.",
-  "ask_upload": "Cela importe un certificat pour {site}."
+  "ask_upload": "Cela importe un certificat pour {site}.",
+  "ask_hsts_ends": "Les navigateurs ne sont plus informés qu’ils doivent ouvrir {site} uniquement en https, et ceux qui le savent déjà continuent jusqu’à la fin de leurs 30 jours."
 }
