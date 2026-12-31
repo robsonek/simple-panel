@@ -80,7 +80,7 @@ To change the addresses, choose **Change** beside the database. **New password**
 The panel makes a certificate for MariaDB that stays the same for ten years. With it, a program connects only to your server:
 
 1. Behind **Change** in the row of the database, choose **Download** beside **CA certificate**. The file has no secret in it.
-2. Choose this file in the program, and turn on the check there:
+2. Choose this file in the program, and turn on the check there. Choose it only in the program: your computer does not need to trust it.
 
 | Program | Where the file goes | What to choose |
 |---|---|---|
@@ -92,7 +92,7 @@ The panel makes a certificate for MariaDB that stays the same for ten years. Wit
 
 If the program also compares the name, connect to the domain of the panel. A panel without a domain has the addresses of the server in the certificate, but not one that only your provider knows. Take a check without the name then.
 
-The panel makes a new certificate a month before the old one ends, and when the panel gets another domain. Download it again then. If **CA certificate** says that it is available after the next restart of MariaDB, MariaDB still uses one of its own, which changes at each start: that is so if direct access was on before the panel had version 0.8.1. You can restart MariaDB on the page **Server** when it suits you.
+The panel makes a new certificate a month before the old one ends, when the panel gets another domain, or when the server was set up again. Download it again then. If **CA certificate** says that it is available after the next restart of MariaDB, MariaDB still uses one of its own, which changes at each start: that is so if direct access was on before the panel had version 0.8.1. You can restart MariaDB on the page **Server** when it suits you.
 
 The `mariadb` client from version 11.4 on checks the server by the password, also without this file.
 
