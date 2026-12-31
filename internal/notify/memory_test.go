@@ -635,3 +635,57 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 	}
 	w.quiet(20, with(huge)) // nothing of it is told as over because it was left out
 }
+
+// A problem goes on when its site gets another name, and one of a site that has the name of another one is news.
+func TestASiteGetsAnotherName(t *testing.T) {
+	report := func(names status.FirstNames, sites ...string) status.Report {
+		r := status.Report{FirstNames: names}
+		for _, site := range sites {
+			r.Problems = append(r.Problems, status.Problem{Key: "site-damaged", Level: status.Danger, Site: site, Title: site + " is damaged"},
+				status.Problem{Key: "backup-failed", Level: status.Danger, Names: []string{site}, Title: "No backup of " + site})
+		}
+		return r
+	}
+	m := &Memory{}
+	look := func(r status.Report) news {
+		n, _, _ := m.next(r, longestLook, time.Now())
+		m.arrived(n, time.Now())
+		return n
+	}
+	for range 3 {
+		look(report(nil, "shop.test"))
+	}
+	renamed := status.FirstNames{"called.test": "shop.test"}
+	for range 20 {
+		if n := look(report(renamed, "called.test")); len(n.New)+len(n.Gone) > 0 {
+			t.Fatalf("after another name: new %+v, gone %+v", n.New, n.Gone)
+		}
+	}
+	// Another site is called shop.test now, and that is news about it.
+	both := status.FirstNames{"called.test": "shop.test", "shop.test": "new.test"}
+	var fresh []Entry
+	for range 3 {
+		n := look(report(both, "called.test", "shop.test"))
+		fresh = append(fresh, n.New...)
+		if len(n.Gone) > 0 {
+			t.Errorf("gone: %+v", n.Gone)
+		}
+	}
+	if len(fresh) != 2 || !strings.Contains(fresh[0].Title+fresh[1].Title, "shop.test") || strings.Contains(fresh[0].Title+fresh[1].Title, "called.test") {
+		t.Errorf("new: %+v", fresh)
+	}
+	// What is over is told by the present name.
+	var gone []Entry
+	for range 20 {
+		gone = append(gone, look(status.Report{FirstNames: both}).Gone...)
+	}
+	var sites []string
+	for _, e := range gone {
+		if e.Site != "" {
+			sites = append(sites, e.Site)
+		}
+	}
+	if slices.Sort(sites); !slices.Equal(sites, []string{"called.test", "shop.test"}) {
+		t.Errorf("over: %+v", gone)
+	}
+}

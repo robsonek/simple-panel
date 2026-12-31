@@ -247,14 +247,14 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 		return struct{}{}, rpc.Failed("cannot find out which sites use PHP "+version.String(), err)
 	}
 	if len(sites) > 0 {
-		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s is used by %s. Choose another version for them first.", version, listSites(sites)))
+		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s is used by %s. Choose another version for them first.", version, listSites(a.calledAll(sites))))
 	}
 	if sites, err = a.sitesRunning(ctx, version); err != nil {
 		return struct{}{}, rpc.Failed("cannot find out which sites run PHP "+version.String(), err)
 	}
 	if len(sites) > 0 {
 		return struct{}{}, rpc.Conflict(fmt.Sprintf("PHP %s still runs for %s, although their settings name another version: a change was interrupted. Apply them again first.",
-			version, listSites(sites)))
+			version, listSites(a.calledAll(sites))))
 	}
 	// To finish that first could take minutes, in which nobody can change a site.
 	if unmet, err := a.packages.unmet(ctx, a.run); err != nil {

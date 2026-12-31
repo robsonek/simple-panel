@@ -6,8 +6,10 @@
 package status
 
 import (
+	"cmp"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +47,34 @@ type Report struct {
 	Skipped []Missing `json:"skipped"`
 	Server  *Server   `json:"server"` // nil if it is about a site
 	Sites   []Site    `json:"sites"`  // all, or the one that it is about
+	// FirstNames has those of the sites that got another name, by what they are called. Everything else says what a site is called.
+	FirstNames FirstNames `json:"first_names,omitempty"`
+}
+
+// FirstNames are the names with which sites were created, by the present ones. Another site can have such a name by now, so whoever
+// remembers a problem does that with First, which stays the same for a site, and shows it with Called.
+type FirstNames map[string]string
+
+var siteNames = regexp.MustCompile(`[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
+
+// First puts the first name of a site in the place of the present one, wherever a text has it.
+func (f FirstNames) First(text string) string {
+	if len(f) == 0 {
+		return text
+	}
+	return siteNames.ReplaceAllStringFunc(text, func(name string) string { return cmp.Or(f[name], name) })
+}
+
+// Called is the opposite.
+func (f FirstNames) Called(text string) string {
+	if len(f) == 0 {
+		return text
+	}
+	called := make(map[string]string, len(f))
+	for name, first := range f {
+		called[first] = name
+	}
+	return siteNames.ReplaceAllStringFunc(text, func(name string) string { return cmp.Or(called[name], name) })
 }
 
 // Problem is something that needs somebody.

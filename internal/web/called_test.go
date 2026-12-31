@@ -40,7 +40,7 @@ func (p *calmSite) isCalledOtherwise() {
 }
 
 // ofTheServer is what goes by the first name for good, and what somebody who reads it needs as it is.
-var ofTheServer = regexp.MustCompile(`(?:` + regexp.QuoteMeta(api.WebDir) + `|` + regexp.QuoteMeta(api.SiteLogDir) + `)/` + regexp.QuoteMeta(firstName) + `\b|(?i:called) ` + regexp.QuoteMeta(firstName) + ` then`)
+var ofTheServer = regexp.MustCompile(`(?:` + regexp.QuoteMeta(api.WebDir) + `|` + regexp.QuoteMeta(api.SiteLogDir) + `)/` + regexp.QuoteMeta(firstName) + `\b|(?i:called) ` + regexp.QuoteMeta(firstName) + ` then|"first_names":\{[^}]*\}`)
 
 // saysFirstName finds it in a text, but not within other names such as www.shop.example and shop.example.com.
 var saysFirstName = regexp.MustCompile(`(?:^|[^\w.-])` + regexp.QuoteMeta(firstName) + `(?:$|[^\w.-]|\.(?:$|\W))`)
@@ -127,7 +127,7 @@ func TestQuestionsSayThePresentNameOfASite(t *testing.T) {
 		p := newCalmSite(t)
 		p.isCalledOtherwise()
 		form := p.get(one.page).form(one.action)
-		for name, value := range map[string]string{"confirm_domain": presentName, "command": "true", "schedule": "* * * * *", "port": "25", "network": "10.0.0.1", "site": fmt.Sprint(p.site.ID), "service": api.ServicePHP} {
+		for name, value := range map[string]string{"confirm_domain": presentName, "confirm_name": "shop", "command": "true", "schedule": "* * * * *", "port": "25", "network": "10.0.0.1", "site": fmt.Sprint(p.site.ID), "service": api.ServicePHP} {
 			if form.Has(name) {
 				form.Set(name, value)
 			}
@@ -150,6 +150,44 @@ func TestQuestionsSayThePresentNameOfASite(t *testing.T) {
 	}
 }
 
+// variablesWithTheFirstName reports for a file whether a variable has the first name of a site, as itself or as text, in its function.
+func variablesWithTheFirstName(file *ast.File) func(*ast.Ident) bool {
+	type variable struct {
+		name     string
+		from, to token.Pos
+	}
+	var all []variable
+	for _, declared := range file.Decls {
+		f, ok := declared.(*ast.FuncDecl)
+		if !ok || f.Body == nil {
+			continue
+		}
+		ast.Inspect(f.Body, func(n ast.Node) bool {
+			is, ok := n.(*ast.AssignStmt)
+			if !ok || len(is.Lhs) != len(is.Rhs) {
+				return true
+			}
+			for i, value := range is.Rhs {
+				if call, ok := value.(*ast.CallExpr); ok && len(call.Args) == 0 {
+					if text, ok := call.Fun.(*ast.SelectorExpr); ok && text.Sel.Name == "String" {
+						value = text.X
+					}
+				}
+				name, isName := is.Lhs[i].(*ast.Ident)
+				if first, ok := value.(*ast.SelectorExpr); ok && isName && first.Sel.Name == "Domain" {
+					if spec, ok := first.X.(*ast.SelectorExpr); ok && spec.Sel.Name == "Spec" {
+						all = append(all, variable{name.Name, is.Pos(), f.End()})
+					}
+				}
+			}
+			return true
+		})
+	}
+	return func(is *ast.Ident) bool {
+		return slices.ContainsFunc(all, func(v variable) bool { return v.name == is.Name && v.from < is.Pos() && is.Pos() < v.to })
+	}
+}
+
 // What only happens rarely is found in the code: a text gets the present name, and the first one only as a part of a path.
 func TestNoTextGetsTheFirstNameOfASite(t *testing.T) {
 	files, err := filepath.Glob("*.go")
@@ -165,6 +203,7 @@ func TestNoTextGetsTheFirstNameOfASite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		firsts := variablesWithTheFirstName(file)
 		var look func(n ast.Node, within string)
 		look = func(n ast.Node, within string) {
 			ast.Inspect(n, func(n ast.Node) bool {
@@ -182,6 +221,9 @@ func TestNoTextGetsTheFirstNameOfASite(t *testing.T) {
 							return false
 						}
 					}
+				}
+				if is, ok := n.(*ast.Ident); ok && within != "" && firsts(is) {
+					t.Errorf("%s: %s gets %s, which is the Spec.Domain of a site: use Spec.Name()", set.Position(is.Pos()), within, is.Name)
 				}
 				if is, ok := n.(*ast.SelectorExpr); ok && within != "" && is.Sel.Name == "Domain" {
 					if x, ok := is.X.(*ast.SelectorExpr); ok && x.Sel.Name == "Spec" {

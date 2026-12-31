@@ -319,7 +319,11 @@ func (s *server) restoreSite(w http.ResponseWriter, r *http.Request) error {
 	if want.site == nil {
 		return s.restoreUnlisted(w, r, want, title)
 	}
-	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), want.SiteRestore, titled(title), visitOf(r).session.UserID, time.Now())
+	req := want.SiteRestore
+	if want.called != want.Site {
+		req.Called = want.called
+	}
+	site, err := s.Store.RestoreSite(r.Context(), want.site.ID, versionOf(r), req, titled(title), visitOf(r).session.UserID, time.Now())
 	if errors.Is(err, store.ErrSiteChanged) { // a moment ago
 		return &statusError{http.StatusConflict, texts.Of("error.site_changed_not_restored")}
 	}

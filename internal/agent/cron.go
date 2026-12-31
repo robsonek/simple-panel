@@ -789,7 +789,7 @@ func (a *Agent) cronDrift(spec api.SiteSpec, uid int, add func(string, error) er
 // createdSite returns the spec and the user ID of a site that the panel has
 // created.
 func (a *Agent) createdSite(domain ident.Domain) (api.SiteSpec, int, error) {
-	none := rpc.Conflict(fmt.Sprintf("there is no site %s on this server", domain))
+	none := rpc.Conflict(fmt.Sprintf("there is no site %s on this server", a.called(domain)))
 	if len(domain.String()) > api.MaxSiteDomain {
 		return api.SiteSpec{}, 0, none
 	}
@@ -866,7 +866,7 @@ func (a *Agent) applyCron(ctx context.Context, req api.CronApply, p rpc.Progress
 			return struct{}{}, rpc.Conflict("cron is not installed on this server; run \"sudo simple-panel setup\" again")
 		}
 	}
-	p("Setting up the cron jobs of " + req.Site.String())
+	p("Setting up the cron jobs of " + spec.Name().String())
 	present, err := a.loadCronJobs(spec.User.String())
 	if err != nil {
 		return struct{}{}, err

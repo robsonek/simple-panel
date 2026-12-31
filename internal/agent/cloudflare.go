@@ -178,7 +178,7 @@ func (a *Agent) KeepCloudflare(ctx context.Context) {
 // cloudflareNames implements api.OpSiteCloudflare.
 func (a *Agent) cloudflareNames(ctx context.Context, ref api.SiteRef, _ rpc.Progress) (api.CloudflareNames, error) {
 	var result api.CloudflareNames
-	missing := rpc.Conflict("there is no site " + ref.Domain.String())
+	missing := rpc.Conflict("there is no site " + a.called(ref.Domain))
 	if len(ref.Domain.String()) > api.MaxSiteDomain {
 		return result, missing
 	}

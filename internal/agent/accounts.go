@@ -159,7 +159,7 @@ func (a *Agent) checkAccount(accts accounts, user ident.SiteUser, domain ident.D
 	name := user.String()
 	if acct, ok := accts.Users[name]; ok {
 		if acct.Domain != domain {
-			return rpc.Conflict(fmt.Sprintf("the user name %s already belongs to the site %s", name, acct.Domain))
+			return rpc.Conflict(fmt.Sprintf("the user name %s already belongs to the site %s", name, a.called(acct.Domain)))
 		}
 		return nil
 	}

@@ -152,6 +152,7 @@ func TestStatusForTheUserOfASite(t *testing.T) {
 	well := answerOf(t, status.Report{About: "a.test", Sites: one})
 	bad := answerOf(t, status.Report{About: "a.test", Sites: one, Problems: []status.Problem{{Key: "cron-failed", Title: "It has failed"}}})
 	other := answerOf(t, status.Report{About: "b.test"})
+	renamed := answerOf(t, status.Report{About: "called.test", Sites: one, FirstNames: status.FirstNames{"called.test": "a.test"}})
 	for name, tt := range map[string]struct {
 		answers []string
 		code    int
@@ -164,6 +165,7 @@ func TestStatusForTheUserOfASite(t *testing.T) {
 		"cut off at first":       {[]string{well[:len(well)/2], well}, 0, 2, `"status": "ok"`},
 		"dropped all the time":   {[]string{""}, 2, 0, "There was no answer."},
 		"nobody ends the answer": {[]string{"nothing"}, 2, 1, "There was no answer."},
+		"with another name":      {[]string{renamed}, 0, 1, `"about": "called.test"`},
 		"about another site":     {[]string{other}, 2, 0, "There was no answer."},
 	} {
 		r, asked := reloadServer(t, tt.answers...)
