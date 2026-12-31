@@ -2,9 +2,12 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -28,6 +31,7 @@ const ownFresh = 5 * time.Second
 type ownNetworks struct {
 	mu    sync.Mutex
 	list  []netip.Prefix // nil if the agent has not told them yet
+	kept  []netip.Prefix // what the file has, see Deps.OwnAddresses
 	tried time.Time
 }
 
@@ -50,12 +54,59 @@ func (s *server) own(ctx context.Context) ([]netip.Prefix, error) {
 		o.tried = time.Now()
 		if err == nil && len(answer.Own) > 0 { // an error is in the log already
 			o.list = answer.Own
+			s.keepOwn()
 		}
 	}
 	if o.list == nil {
 		return nil, errOwnUnknown
 	}
 	return o.list, nil
+}
+
+// keptOwn takes what the panel knew before its restart. An agent that is being restarted as well first ends its operation, which
+// can take a quarter of an hour, and nobody would get in until then. The agent is still asked at the first request.
+func (s *server) keptOwn() {
+	if s.OwnAddresses == "" {
+		return
+	}
+	var list []netip.Prefix
+	data, err := os.ReadFile(s.OwnAddresses)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &list)
+	}
+	if err != nil {
+		s.Log.Warn("the addresses of this server from before the restart cannot be read, so the panel waits for the agent", "error", err)
+		return
+	}
+	if len(list) > 0 {
+		s.ownAddresses.list, s.ownAddresses.kept = list, list
+	}
+}
+
+// keepOwn writes the list for the next start if it is another one. A file that cannot be written goes: an earlier list could lack
+// an address, and without any, the next start waits for the agent.
+func (s *server) keepOwn() {
+	o := &s.ownAddresses
+	if s.OwnAddresses == "" || slices.Equal(o.list, o.kept) {
+		return
+	}
+	next := s.OwnAddresses + ".new"
+	data, err := json.Marshal(o.list)
+	if err == nil {
+		err = os.WriteFile(next, data, 0o600)
+	}
+	if err == nil {
+		err = os.Rename(next, s.OwnAddresses)
+	}
+	if err != nil {
+		o.kept = nil // so it is tried again
+		s.Log.Warn("the addresses of this server cannot be kept for the next start of the panel", "error", errors.Join(err, os.RemoveAll(s.OwnAddresses)))
+		return
+	}
+	o.kept = o.list
 }
 
 // fromHere reports whether a request comes from this server itself. It is only asked about requests that nginx has passed on.

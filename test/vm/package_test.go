@@ -260,6 +260,7 @@ func TestPackageInstall(t *testing.T) {
 		{"/var/log/simple-panel", 0, 0, fs.ModeDir | 0o711},
 		{"/run/simple-panel", 0, 0, fs.ModeDir | 0o755},
 		{"/run/simple-panel-web", 0, 0, fs.ModeDir | 0o755},
+		{"/run/simple-panel-serve", cred.Uid, cred.Gid, fs.ModeDir | 0o700},
 		{api.SocketPath, 0, cred.Gid, fs.ModeSocket | 0o660},
 		{webSocket, cred.Uid, www, fs.ModeSocket | 0o660},
 	} {
@@ -573,6 +574,18 @@ func TestPackageUpgrade(t *testing.T) {
 	if pid := property(t, agentUnit, "MainPID"); pid != agentPID {
 		t.Errorf("the agent was not left to finish: PID %s, then %s", agentPID, pid)
 	}
+	// The panel does not wait for it.
+	eventually(t, "the panel restarts while the agent works", func() bool {
+		return property(t, serveUnit, "ActiveState") == "active" && property(t, serveUnit, "ActiveEnterTimestampMonotonic") != before[serveUnit]
+	})
+	for _, path := range []string{"/login", link} {
+		if status, body := panel(t, "GET", path, nil); status != 200 {
+			t.Errorf("the panel while the earlier agent works: %d\n%s", status, body)
+		}
+	}
+	if pid := property(t, agentUnit, "MainPID"); pid != agentPID {
+		t.Errorf("the agent has ended too early for this test: PID %s, then %s", agentPID, pid)
+	}
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +703,7 @@ func TestPackageRemoveAndPurge(t *testing.T) {
 				t.Errorf("%s still runs", unit)
 			}
 		}
-		for _, path := range []string{"/usr/bin/simple-panel", api.SocketPath, webSocket} {
+		for _, path := range []string{"/usr/bin/simple-panel", api.SocketPath, webSocket, "/run/simple-panel-serve"} {
 			if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("%s is still there: %v", path, err)
 			}

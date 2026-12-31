@@ -3,10 +3,14 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -90,6 +94,82 @@ func TestNothingOnThisServerReachesThePanel(t *testing.T) {
 	fails, p.ownAddresses.tried = true, time.Now().Add(-ownFresh)
 	look("the agent has gone", "198.51.100.8", "198.51.100.7", 403)
 	look("the agent has gone", "203.0.113.9", "198.51.100.7", 200)
+}
+
+// After an update, the new agent answers only once the earlier one has ended its operation.
+func TestThePanelKnowsTheAddressesOfTheServerAfterItsRestart(t *testing.T) {
+	p := newPanel(t)
+	file := filepath.Join(t.TempDir(), "own.json")
+	var own []netip.Prefix // nil: the agent does not answer
+	p.setAgent(func(op string, _ json.RawMessage, _ rpc.Progress) (any, error) {
+		if op == api.OpServerAddresses && own == nil {
+			return nil, rpc.Failed("no", nil)
+		}
+		return api.ServerAddresses{Own: own}, nil
+	})
+	restart := func() {
+		deps := p.Deps
+		deps.OwnAddresses = file
+		p.server = newServer(deps)
+	}
+	look := func(when, visitor string, want int) {
+		t.Helper()
+		if res := p.fromNginx("GET", "/login", visitor, "192.0.2.80"); res.StatusCode != want {
+			t.Errorf("%s: %d for %s, want %d", when, res.StatusCode, visitor, want)
+		}
+	}
+	const server, second, visitor = "198.51.100.7", "198.51.100.8", "203.0.113.9"
+	networks := func(addresses ...string) (list []netip.Prefix) {
+		for _, address := range addresses {
+			list = append(list, netip.MustParsePrefix(address+"/32"))
+		}
+		return list
+	}
+
+	restart()
+	look("nothing is known yet", visitor, 503)
+	own = networks(server)
+	look("the agent answers", visitor, 200)
+	own = nil
+	restart()
+	look("after a restart", visitor, 200)
+	look("after a restart", server, 403)
+
+	// What the agent says counts at once, also right after a restart, and is what the next one knows.
+	own = networks(server, second)
+	restart()
+	look("another address", second, 403)
+	own = nil
+	restart()
+	look("another address, after a restart", second, 403)
+	look("another address, after a restart", visitor, 200)
+
+	// A list that cannot be written must not leave an earlier one.
+	if err := os.Mkdir(file+".new", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	own = networks(server)
+	p.ownAddresses.tried = time.Time{}
+	look("the list cannot be kept", visitor, 200)
+	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the earlier list is still there: %v", err)
+	}
+	if err := os.Remove(file + ".new"); err != nil {
+		t.Fatal(err)
+	}
+	p.ownAddresses.tried = time.Time{}
+	look("the list can be kept again", visitor, 200)
+	own = nil
+	restart()
+	look("after that", visitor, 200)
+
+	for _, damaged := range []string{"", "[", "null", "[]", `["x"]`, "{}"} {
+		if err := os.WriteFile(file, []byte(damaged), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		restart()
+		look("a file with "+damaged, visitor, 503)
+	}
 }
 
 // Whoever leaves must not end the question for those that wait for the same answer.
