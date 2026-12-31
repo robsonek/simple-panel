@@ -123,6 +123,7 @@
   "expired_text": "Los navegadores advierten a cualquiera que abra esta dirección.",
   "not_trusted": "{site} no tiene un certificado de confianza",
   "not_trusted_text": "Debe tener uno de Let's Encrypt, pero aún usa uno que firmó el propio servidor, así que los navegadores advierten a cualquiera que lo abra. La pestaña Certificado del sitio dice qué lo impide.",
+  "not_for_domain_text": "Su certificado de Let's Encrypt solo es para sus otros nombres, así que los navegadores advierten a cualquiera que lo abra con este. La pestaña Certificado del sitio dice qué lo impide.",
   "ends": "El certificado de {site} caduca el {time}",
   "ends_of_panel": "El certificado del panel caduca el {time}",
   "should_have_renewed": "Es de Let's Encrypt y debería haberse renovado mucho antes de eso.",

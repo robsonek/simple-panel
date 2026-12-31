@@ -508,6 +508,14 @@ func TestTheWarningAboutACertificateSaysWhereItIsFrom(t *testing.T) {
 	wantText(t, "a site that the panel does not know", p.get("/"), "If it is from Let's Encrypt, it should have been renewed by now.", "If it is your own, you have to replace it yourself.")
 }
 
+// The domain of a site can lead elsewhere while its other names have a certificate. It is a site that nobody opens at its name.
+func TestACertificateThatIsNotForTheDomainOfItsSite(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	p.certs.Certificates = append(p.certs.Certificates, api.UsedCertificate{Site: &site.Spec.Domain, NotAfter: p.time.Add(80 * day), NotForDomain: true})
+	wantText(t, "the dashboard", p.get("/"), "a.example has no trusted certificate", "is only for its other names")
+}
+
 // fresh moves everything that depends on the time to the present one.
 func fresh(p *serverPanel) {
 	p.updates.Refreshed, p.updates.Tried = p.time, p.time

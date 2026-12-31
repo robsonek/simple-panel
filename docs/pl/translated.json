@@ -15,9 +15,9 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "38739daa1b29e2d93c5e6ffc98701c814c3bf73c",
-    "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel",
-    "links": "access.md#another-domain notifications.md"
+    "english": "4c2a75a9945314b09e92644c4c0b14b3f180c041",
+    "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes if-cloudflare-has-no-certificate another-certificate the-kind-of-key the-certificate-of-the-panel",
+    "links": "#if-cloudflare-has-no-certificate access.md#another-domain notifications.md"
   },
   "cron.md": {
     "english": "c67729c594d56b1847075072ade4e351f284d9a4",
@@ -100,9 +100,9 @@
     "links": "#going-back-to-an-earlier-version #recommendations access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md programs.md redis.md sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
   "sites.md": {
-    "english": "ab75f7fa74f03c8f29eb43851cd1f1f2d2b96de6",
+    "english": "d5a44e452f7e34ede4e47c9ffda15da7dd7ff3dd",
     "anchors": "sites adding-a-site the-kinds-of-sites the-public-directory a-reverse-proxy the-overview-of-a-site changing-a-site turning-a-site-off deleting-a-site who-can-open-a-site redirects a-password-for-the-site blocked-addresses cloudflare http3 what-a-site-reaches an-application-that-needs-more if-something-is-refused what-the-tab-says if-a-site-does-not-work",
-    "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
+    "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-cloudflare-has-no-certificate certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
   },
   "ssh.md": {
     "english": "3f3a5ed32d2760773d5fefec50a1d6e96b51c107",

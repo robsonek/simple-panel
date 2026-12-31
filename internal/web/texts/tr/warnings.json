@@ -134,6 +134,7 @@
   "expired_text": "Tarayıcılar bu adresi açan herkesi uyarıyor.",
   "not_trusted": "{site} sitesinin güvenilir sertifikası yok",
   "not_trusted_text": "Let's Encrypt sertifikası alması gerekiyor, ancak hâlâ sunucunun kendi imzaladığı bir sertifikayı kullanıyor; bu yüzden tarayıcılar siteyi açan herkesi uyarıyor. Engelin ne olduğu sitenin Sertifika sekmesinde yazar.",
+  "not_for_domain_text": "Let's Encrypt sertifikası yalnızca diğer adları için geçerli; bu yüzden tarayıcılar siteyi bu adla açan herkesi uyarıyor. Engelin ne olduğu sitenin Sertifika sekmesinde yazar.",
   "ends": "{site} sertifikasının süresi {time} tarihinde doluyor",
   "ends_of_panel": "Panelin sertifikasının süresi {time} tarihinde doluyor",
   "should_have_renewed": "Bu bir Let's Encrypt sertifikası ve bundan çok önce yenilenmiş olması gerekirdi.",

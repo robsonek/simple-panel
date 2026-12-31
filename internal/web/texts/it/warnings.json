@@ -123,6 +123,7 @@
   "expired_text": "I browser mostrano un avviso a chiunque apra questo indirizzo.",
   "not_trusted": "Il sito {site} non ha un certificato attendibile",
   "not_trusted_text": "Dovrebbe averne uno di Let’s Encrypt, ma ne usa ancora uno firmato dal server stesso, quindi i browser mostrano un avviso a chiunque lo apra. La scheda Certificato del sito dice qual è l’ostacolo.",
+  "not_for_domain_text": "Il suo certificato di Let’s Encrypt vale solo per gli altri suoi nomi, quindi i browser mostrano un avviso a chiunque lo apra con questo. La scheda Certificato del sito dice qual è l’ostacolo.",
   "ends": "Il certificato del sito {site} scade il giorno {time}",
   "ends_of_panel": "Il certificato del pannello scade il giorno {time}",
   "should_have_renewed": "È di Let’s Encrypt e avrebbe dovuto essere rinnovato molto prima.",

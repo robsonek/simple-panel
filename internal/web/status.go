@@ -382,7 +382,7 @@ func (f *siteFacts) describe(h *health) status.Site {
 	if h.Certificates != nil {
 		for _, cert := range h.Certificates.Certificates {
 			if cert.Site != nil && *cert.Site == spec.Domain {
-				site.Certificate = &status.Certificate{Ends: known(cert.NotAfter), Trusted: !cert.NotAfter.IsZero() && !cert.SelfSigned}
+				site.Certificate = &status.Certificate{Ends: known(cert.NotAfter), Trusted: !cert.NotAfter.IsZero() && !cert.SelfSigned && !cert.NotForDomain}
 			}
 		}
 	}

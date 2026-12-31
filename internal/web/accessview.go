@@ -73,7 +73,7 @@ func (s *server) accessOf(r *http.Request, site store.Site, onOverview bool) acc
 	if record.Enabled && record.Access.BasicAuth != nil {
 		if tlsErr != nil {
 			now.Unsure = append(now.Unsure, texts.Of("sites_access.http_not_known"))
-		} else if !tls.Redirect {
+		} else if !tls.Redirect || !allCovered(tls) {
 			now.Warnings = append(now.Warnings, texts.Of("sites_access.http"))
 		}
 	}

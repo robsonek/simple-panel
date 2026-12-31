@@ -544,6 +544,39 @@ func (p *tlsPanel) uses(mode string) {
 	}
 }
 
+// What the panel says itself about Cloudflare takes the place of the English sentence of the agent.
+func TestANameThatCloudflareRefuses(t *testing.T) {
+	p := newTLSPanel(t)
+	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	p.state = p.inOrder(api.TLSLetsEncrypt)
+	p.state.Names[1].NoCloudflare, p.state.Names[1].Warning = true, "From the agent."
+	text := p.get(tab).text()
+	if !strings.Contains(text, "www.a.example Visitors see an error Cloudflare refuses this name") || strings.Contains(text, "From the agent.") {
+		t.Errorf("the tab says %s", text)
+	}
+	p.state.Names[1].NoCloudflare = false
+	if text := p.get(tab).text(); !strings.Contains(text, "www.a.example In the certificate From the agent.") {
+		t.Errorf("another doubt: %s", text)
+	}
+}
+
+// http leads to https at the names in the certificate, and the tab says if that is not all of them.
+func TestWhereHTTPLeadsToHTTPS(t *testing.T) {
+	p := newTLSPanel(t)
+	tab := sitePath(p.staticSite("a.example")) + "/tls"
+	for want, change := range map[string]func(){
+		"Visitors who use http are sent to https.":                                  func() {},
+		"Visitors who use http are sent to https, at the names in the certificate.": func() { p.state.Names[0].Covered = false },
+		"They are led from http to https once there is a trusted certificate.":      func() { p.state.Redirect = false },
+	} {
+		p.state = p.inOrder(api.TLSLetsEncrypt)
+		change()
+		if text := p.get(tab).text(); !strings.Contains(text, want) {
+			t.Errorf("the tab lacks %q: %s", want, text)
+		}
+	}
+}
+
 // "Valid" is only there if nothing speaks against it: each field of the answer that can be bad takes it away.
 func TestAValidCertificateHasNoDoubt(t *testing.T) {
 	const day = 24 * time.Hour
@@ -585,6 +618,7 @@ func TestAValidCertificateHasNoDoubt(t *testing.T) {
 			"Covered": about("Incomplete", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Covered = false }),
 			"Problem": about("Not possible for some names Something is in the way", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].Problem = "www.a.example leads away" }),
 			"Advice":  none, "Warning": none,
+			"NoCloudflare": about("Visitors see an error Cloudflare has no certificate for www.a.example", func(_ *tlsPanel, state *api.TLSState) { state.Names[1].NoCloudflare = true }),
 		},
 		reflect.TypeFor[api.Certificate](): {
 			"Source": about("Self-signed", cert(func(_ *tlsPanel, c *api.Certificate) { c.Source = api.TLSSelfSigned })),
@@ -602,7 +636,7 @@ func TestAValidCertificateHasNoDoubt(t *testing.T) {
 		},
 	}
 	// These are only about Let's Encrypt, which has nothing to do with a certificate of the owner.
-	onlyOrders := []string{"Error", "Problem", "NotBefore 1"}
+	onlyOrders := []string{"Error", "Problem", "NotBefore 1", "NoCloudflare"}
 	for _, source := range []string{api.TLSLetsEncrypt, api.TLSCustom} {
 		p := newTLSPanel(t)
 		site := p.staticSite("a.example")
@@ -721,6 +755,7 @@ func TestTheCertificateTabInAnotherLanguage(t *testing.T) {
 		"not there":      func(p *tlsPanel) { p.state = api.TLSState{} },
 		"incomplete":     func(p *tlsPanel) { p.state.Names[1] = api.TLSName{Name: "www.a.example", Problem: "from the agent"} },
 		"a name is gone": func(p *tlsPanel) { p.state.Names[1].Covered = false },
+		"no Cloudflare":  func(p *tlsPanel) { p.state.Names[1].NoCloudflare = true },
 		"failed": func(p *tlsPanel) {
 			p.state.Error, p.state.Names[1].Covered, p.state.Next = "from the agent", false, p.time.Add(day)
 		},

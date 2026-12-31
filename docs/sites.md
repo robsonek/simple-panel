@@ -137,7 +137,7 @@ If all names of the site are proxied at Cloudflare, turn on **Only answer visito
 
 This does not keep out other customers of Cloudflare: they can send requests to your server through it, past the rules of your own zone. Against that, Cloudflare has Authenticated Origin Pulls with a certificate of your own, which the panel does not set up.
 
-At Cloudflare, choose "Full (strict)" for SSL/TLS. With "Flexible", visitors only see an error about too many redirects.
+At Cloudflare, choose "Full (strict)" for SSL/TLS. With "Flexible", visitors only see an error about too many redirects. If a name has two parts before your domain, Cloudflare may have [no certificate](certificates.md#if-cloudflare-has-no-certificate) for it.
 
 ### HTTP/3
 

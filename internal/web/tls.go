@@ -85,6 +85,13 @@ func tlsStates(state api.TLSState, err error, names []string, now time.Time) (st
 	failed := ordered && state.Error != ""
 	inTheWay := ordered && slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return n.Problem != "" })
 	addOrders := func() {
+		var lacks []texts.Text
+		for _, n := range state.Names {
+			if ordered && n.NoCloudflare {
+				lacks = append(lacks, texts.Verbatim(n.Name))
+			}
+		}
+		add(len(lacks) > 0, texts.Of("sites_tls.no_cloudflare"), doubt, texts.Of("sites_tls.no_cloudflare_for", "names", atMost(lacks)))
 		add(failed, texts.Of("sites_tls.failed"), doubt, texts.Of("sites_tls.order_has_failed"))
 		add(inTheWay, texts.Of("sites_tls.in_the_way"), doubt, texts.Of("sites_tls.name_in_the_way"))
 	}
@@ -165,7 +172,7 @@ func namesOfSite(spec api.SiteSpec) []string {
 type tlsNameRow struct {
 	Name string
 	statusLabel
-	Notes []string // from the agent
+	Notes []texts.Text
 }
 
 // nameRows says how each name does with Let's Encrypt, or returns nil if there is nothing to say about any of them. names
@@ -174,7 +181,11 @@ func nameRows(state api.TLSState, names []string) (rows []tlsNameRow) {
 	inOrder := true
 	for _, n := range state.Names {
 		row := tlsNameRow{Name: n.Name}
+		notes := []string{n.Problem, n.Advice, n.Warning}
 		switch {
+		case n.NoCloudflare: // which its warning says as well
+			row.statusLabel, notes = statusLabel{texts.Of("sites_tls.no_cloudflare"), "status-orange"}, notes[:2]
+			row.Notes = append(row.Notes, texts.Of("sites_tls.no_cloudflare_note"))
 		case n.Covered:
 			row.statusLabel = statusLabel{texts.Of("sites_tls.covered"), "status-green"}
 		case n.Problem != "":
@@ -184,9 +195,9 @@ func nameRows(state api.TLSState, names []string) (rows []tlsNameRow) {
 		default:
 			row.statusLabel = statusLabel{texts.Of("sites_tls.name_missing"), "status-orange"}
 		}
-		for _, note := range []string{n.Problem, n.Advice, n.Warning} {
+		for _, note := range notes {
 			if note != "" {
-				row.Notes = append(row.Notes, sentenceEnd(oneLine(note)))
+				row.Notes = append(row.Notes, texts.OnlyEnglish(sentenceEnd(oneLine(note))))
 			}
 		}
 		inOrder = inOrder && n.Covered && len(row.Notes) == 0
@@ -235,6 +246,16 @@ func (t tlsTab) InUse() bool {
 	return c != nil && uploaded != nil && c.Source == api.TLSCustom && c.Fingerprint == uploaded.Fingerprint
 }
 
+// Partly reports whether http leads to https only at some names, those in the certificate.
+func (t tlsTab) Partly() bool {
+	return t.State.Redirect && !allCovered(t.State)
+}
+
+// allCovered reports whether the certificate is for every name that the server has for the site.
+func allCovered(state api.TLSState) bool {
+	return !slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return !n.Covered })
+}
+
 // CanOrder reports whether the server gets certificates from Let's Encrypt for
 // the site, also if the present one is missing.
 func (t tlsTab) CanOrder() bool { return t.State.Mode == api.TLSLetsEncrypt }
@@ -275,7 +296,7 @@ func (s *server) askTLS(ctx context.Context, site store.Site, tab *tlsTab) {
 	names := namesOfSite(site.Spec)
 	tab.State, tab.Now = state, tlsStates(state, err, names, s.now())
 	tab.Names = nameRows(state, names)
-	tab.Orders = slices.ContainsFunc(state.Names, func(n api.TLSName) bool { return !n.Covered })
+	tab.Orders = !allCovered(state)
 	pause := checksPause
 	if state.Error != "" { // it waits for up to a day then, and says until when only as long as that is ahead
 		pause += day

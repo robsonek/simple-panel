@@ -137,7 +137,7 @@ Jeśli wszystkie nazwy witryny mają w Cloudflare włączone proxy, włącz **Od
 
 Nie zatrzymuje to innych klientów Cloudflare: mogą wysyłać przez nie żądania do Twojego serwera, z pominięciem reguł Twojej strefy. Cloudflare ma na to Authenticated Origin Pulls z Twoim własnym certyfikatem, ale panel tego nie konfiguruje.
 
-W Cloudflare wybierz dla SSL/TLS „Full (strict)”. Przy „Flexible” odwiedzający widzą tylko błąd o zbyt wielu przekierowaniach.
+W Cloudflare wybierz dla SSL/TLS „Full (strict)”. Przy „Flexible” odwiedzający widzą tylko błąd o zbyt wielu przekierowaniach. Jeśli nazwa ma przed Twoją domeną dwie części, Cloudflare może [nie mieć dla niej certyfikatu](certificates.md#if-cloudflare-has-no-certificate).
 
 ### HTTP/3
 

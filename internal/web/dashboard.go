@@ -859,6 +859,9 @@ func (h *health) aboutCertificates(now time.Time) {
 		case h.waitsForLetsEncrypt(cert):
 			w.Kind = "warning"
 			w.Key, w.Title, w.Text = "certificate-not-real", texts.Of("warnings.not_trusted", "site", w.Site), texts.Of("warnings.not_trusted_text")
+			if cert.NotForDomain {
+				w.Text = texts.Of("warnings.not_for_domain_text")
+			}
 		case left < soonExpired:
 			w.Kind = "warning"
 			w.Key, w.Text = "certificate-ends", h.whoRenews(cert)
@@ -894,7 +897,7 @@ func (h *health) whoRenews(cert api.UsedCertificate) texts.Text {
 }
 
 func (h *health) waitsForLetsEncrypt(cert api.UsedCertificate) bool {
-	if cert.Site == nil || !cert.SelfSigned {
+	if cert.Site == nil || !cert.SelfSigned && !cert.NotForDomain {
 		return false
 	}
 	site := h.site(*cert.Site)

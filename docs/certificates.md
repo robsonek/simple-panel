@@ -6,7 +6,9 @@ With a certificate, browsers open a site over `https` without a warning. The pan
 
 Point the DNS of all names of the site to the server, and wait. The panel looks every 15 minutes whether they lead there, and then orders the certificate. **Check and order now** on the tab **Certificate** does that at once.
 
-Until then, the site has a certificate that the server has made itself, about which browsers warn. It works over `http` meanwhile. Once a trusted certificate covers every name of the site, visitors who use `http` are sent to `https`.
+Until then, the site has a certificate that the server has made itself, about which browsers warn. It works over `http` meanwhile. Once there is a trusted certificate, visitors who use `http` are sent to `https`, at the names that are in it.
+
+A name that does not lead to the server does not keep the others waiting: they get a certificate without it, also if it is the first name of the site. Once it does lead there, it gets into the certificate by itself, within about 15 minutes.
 
 ## What the tab says
 
@@ -16,6 +18,7 @@ If several things are so at once, all of them stand there, the worst first. The 
 - **Self-signed:** the server has made it itself, so browsers warn. The one from Let's Encrypt has not come yet, or you have chosen it like that.
 - **Incomplete:** some names of the site are not in the certificate, so browsers warn there. The tab says which.
 - **Browsers warn:** this is about a certificate that you have uploaded, and the reason stands beside it, for example that the certificate of its issuer is missing.
+- **Visitors see an error:** a name is proxied at Cloudflare, which has no certificate for it. See [If Cloudflare has no certificate](#if-cloudflare-has-no-certificate).
 - **Order failed** and **Not possible for some names:** what is in the way stands below **Let's Encrypt**.
 - **Expires soon,** with less than 14 days left, and **Expired:** upload a certificate of your own again. One from Let's Encrypt should have been renewed long before.
 - **Not renewed yet:** a certificate from Let's Encrypt is renewed about 30 days before its end, and this one was not. The panel orders a new one itself about 22 days before the end, and then the tab says if that fails. If you do not want to wait, look for the reason on the server: `sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log`.
@@ -32,9 +35,22 @@ As long as a name is missing, the tab **Certificate** lists each one, with what 
 - **Port 80 is closed,** in a firewall of your provider. Let's Encrypt needs it.
 - **You do not need the name.** Take it out of **Other names (optional)** on the tab **Settings**.
 
+A name that is in the certificate stays in it while the DNS only fails for a moment. The panel orders one without it if two checks in a row, 15 minutes apart, say that the name leads elsewhere, or a few days before the certificate ends.
+
 After a failed order, the panel waits longer before it tries again by itself. The tab says until when. Saving other settings of the site does not order either. If the site gets other names, the panel orders at once.
 
 Let's Encrypt has limits of its own. Two of them are met now and then: five failed checks of the same name within an hour, and five certificates for exactly the same names within a week. The panel does not count that. **Check and order now** asks Let's Encrypt each time, and if it refuses, you read its answer, with the time from which it goes on if it names one. Until then, the panel orders nothing by itself for the same names.
+
+## If Cloudflare has no certificate
+
+If a name is proxied at Cloudflare, visitors get the certificate of Cloudflare and not the one of your server. The free one there is only for the domain itself and names with one part before it, such as `shop.example.com`. For `www.shop.example.com` there is none, and browsers show an error about the handshake. No setting on your server helps against that, and neither does "Full (strict)".
+
+Do one of these:
+
+- Use a name with one part less, such as `www-shop.example.com`.
+- Turn off the proxy for this name at Cloudflare (DNS only). Visitors then come to your server directly and get its certificate.
+
+If you have only just added the name at Cloudflare, wait a few minutes. While the tab names one, the panel looks again every 15 minutes. If you turn on the proxy later, choose **Check and order now** to have it looked at.
 
 ## Another certificate
 

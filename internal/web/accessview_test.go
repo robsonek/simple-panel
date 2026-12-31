@@ -124,7 +124,10 @@ func TestWhoCanOpenASite(t *testing.T) {
 			p.applied.Enabled = false
 		},
 			wants: []string{"Disabled The site is disabled, so visitors only see an error."}, not: "Visitors have to enter"},
-		"over http":          {access: withPassword("bob"), change: func(p *accessServer) { p.tls.Redirect = false }, wants: []string{"Asks for a password", "can be read by others on the way"}},
+		"over http": {access: withPassword("bob"), change: func(p *accessServer) { p.tls.Redirect = false }, wants: []string{"Asks for a password", "can be read by others on the way"}},
+		"over http at one name": {access: withPassword("bob"), change: func(p *accessServer) {
+			p.tls.Names = []api.TLSName{{Name: "a.example", Covered: true}, {Name: "www.a.example"}}
+		}, wants: []string{"Asks for a password", "can be read by others on the way"}},
 		"over http, unknown": {access: withPassword("bob"), change: func(p *accessServer) { p.fails[api.OpTLSStatus] = errors.New("no") }, wants: []string{"Asks for a password", "It could not be checked whether the password only goes over https"}},
 	} {
 		p := newAccessServer(t, tt.access, tt.fields...)

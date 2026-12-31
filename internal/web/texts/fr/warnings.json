@@ -134,6 +134,7 @@
   "expired_text": "Les navigateurs affichent un avertissement à toute personne qui ouvre cette adresse.",
   "not_trusted": "{site} n’a pas de certificat reconnu",
   "not_trusted_text": "Il doit en avoir un de Let’s Encrypt, mais en utilise encore un que le serveur a signé lui-même. Les navigateurs affichent donc un avertissement à toute personne qui l’ouvre. L’onglet Certificat du site dit ce qui fait obstacle.",
+  "not_for_domain_text": "Son certificat de Let’s Encrypt ne vaut que pour ses autres noms. Les navigateurs affichent donc un avertissement à toute personne qui l’ouvre sous celui-ci. L’onglet Certificat du site dit ce qui fait obstacle.",
   "ends": "Le certificat de {site} expire le {time}",
   "ends_of_panel": "Le certificat du panneau expire le {time}",
   "should_have_renewed": "Il vient de Let’s Encrypt et aurait dû être renouvelé bien avant.",
