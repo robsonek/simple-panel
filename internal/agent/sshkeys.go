@@ -490,16 +490,14 @@ func (a *Agent) sshUnread(conf sshd.Config, broken error) string {
 	if err != nil {
 		return err.Error()
 	}
-	files, err := a.sshFiles()
+	changed, err := a.changed(a.at(sshDropIn))
 	if err != nil {
 		return err.Error()
 	}
-	for _, path := range append(files, sshDropIn, sshd.DropInDir) { // which changes when a file is added or removed
-		if changed, err := a.changed(a.at(path)); err != nil {
-			return err.Error()
-		} else if changed.After(read.ModTime()) {
-			return notRead
-		}
+	if path, err := a.unreadSSHFile(read, false); err != nil {
+		return err.Error()
+	} else if path != "" || changed.After(read.ModTime()) {
+		return notRead
 	}
 	return ""
 }
@@ -596,39 +594,17 @@ func (a *Agent) whyNotReloaded(ctx context.Context, conf sshd.Config, unread str
 	return unread, false
 }
 
-// sshFiles returns the files of the configuration of sshd, without the drop-in.
-func (a *Agent) sshFiles() ([]string, error) {
-	lines, err := sshd.Lines(a.root)
-	if err != nil {
-		return nil, err
-	}
-	paths := []string{"/etc/ssh/sshd_config"}
-	for _, line := range lines {
-		paths = append(paths, line.File)
-	}
-	files, err := filepath.Glob(a.at(sshd.DropInDir + "/*.conf"))
-	if err != nil {
-		return nil, err
-	}
-	for _, path := range files { // also those without a line
-		paths = append(paths, strings.TrimPrefix(path, a.root))
-	}
-	slices.Sort(paths)
-	return slices.DeleteFunc(slices.Compact(paths), func(path string) bool { return path == sshDropIn }), nil
-}
-
-// unreadSSHFile returns a file of the configuration that has changed since sshd
-// has written read, or "". After a change that was interrupted, that of the
-// directory may come from the panel itself.
+// unreadSSHFile returns a file or directory of the configuration that has changed since sshd has written read, or "", without
+// the drop-in. After a change that was interrupted, that of its directory may come from the panel itself.
 func (a *Agent) unreadSSHFile(read fs.FileInfo, interrupted bool) (string, error) {
-	paths, err := a.sshFiles()
+	paths, err := sshd.Watched(a.root)
 	if err != nil {
 		return "", err
 	}
-	if !interrupted {
-		paths = append(paths, sshd.DropInDir) // changes when a file is added or removed
-	}
 	for _, path := range paths {
+		if path == sshDropIn || interrupted && path == sshd.DropInDir {
+			continue
+		}
 		// Not the time of its content, which a file keeps that somebody has moved or copied there.
 		if changed, err := a.changed(a.at(path)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return "", err

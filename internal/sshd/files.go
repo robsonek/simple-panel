@@ -153,6 +153,13 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 	return lines, paths, dirs, err
 }
 
+// Watched returns whatever changes together with the configuration of sshd: its files, also those without a line, and the
+// directories from which it includes some, because only these tell that a file has gone. Not all of it need be there.
+func Watched(root string) ([]string, error) {
+	_, paths, dirs, err := load(root)
+	return append(append(paths, DropInDir), dirs...), err
+}
+
 // Stale reports whether somebody has changed the files of the configuration after the
 // running server has read them. "sshd -T" starts a new program, which tells what is in the
 // files and not what the server does. changedAt is Changed, but for tests, which cannot set that time.
@@ -199,7 +206,7 @@ func Changed(path string) (time.Time, error) {
 // newer reports whether changed is true for a file of the configuration. since is when the
 // running server has read them.
 func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path string, since int64) (bool, error)) (bool, error) {
-	_, paths, dirs, err := load(root)
+	paths, err := Watched(root)
 	if err != nil {
 		return false, err
 	}
@@ -216,7 +223,7 @@ func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path 
 	if err != nil {
 		return false, fmt.Errorf("systemd does not say since when the SSH server runs: %q", answer)
 	}
-	for _, path := range append(append(paths, DropInDir), dirs...) {
+	for _, path := range paths {
 		found, err := changed(filepath.Join(root, path), since)
 		if errors.Is(err, os.ErrNotExist) {
 			continue

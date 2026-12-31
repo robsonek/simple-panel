@@ -572,6 +572,15 @@ func wantReported(t *testing.T, err error, wants ...string) {
 	}
 }
 
+// closedBy has a file of the owner turn passwords off, which sshd has read. Whatever is written afterwards is later.
+func (s *sshServer) closedBy(path, include string) {
+	s.t.Helper()
+	s.write("/etc/ssh/sshd_config", "Include "+include+"\n"+s.read("/etc/ssh/sshd_config"))
+	s.write(path, "PasswordAuthentication no\nKbdInteractiveAuthentication no\n")
+	s.readSSH()
+	s.laterThanSSH()
+}
+
 // What nobody has told the running server yet must not take effect because of a
 // site: it could lock the administrator out.
 func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
@@ -598,6 +607,14 @@ func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"/etc/ssh/sshd_config.d", "systemctl reload ssh"}},
+		"a removed file of another directory": {func(s *sshServer) {
+			s.closedBy("/etc/ssh/own.d/a.conf", "/etc/ssh/own.d/*.conf")
+			s.mustRemove("/etc/ssh/own.d/a.conf")
+		}, []string{"/etc/ssh/own.d was changed"}},
+		"an emptied file": {func(s *sshServer) {
+			s.closedBy("/etc/ssh/own.conf", "own.conf")
+			s.write("/etc/ssh/own.conf", "")
+		}, []string{"/etc/ssh/own.conf was changed"}},
 		"not running": {func(s *sshServer) {
 			s.write("/proc/net/tcp", "")
 		}, []string{"no SSH server is running"}},
