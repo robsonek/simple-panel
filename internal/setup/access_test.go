@@ -315,7 +315,7 @@ func TestRootGetsInAgain(t *testing.T) {
 		if !c.host {
 			h.write(panelConf, without+"# mine\n")
 		}
-		if err := h.setup(answers()); (err != nil) != c.named || c.named && !strings.Contains(err.Error(), "there is no password in "+gatePasswords+", so nobody can reach the panel; to sign in without it, run: sudo simple-panel access off") {
+		if err := h.setup(answers()); (err != nil) != c.named || c.named && !strings.Contains(err.Error(), "there is no password in "+gatePasswords+", so nobody gets past it; to sign in without it, run: sudo simple-panel access off") {
 			t.Errorf("%s: the setup says %v", name, err)
 		}
 		if err := h.RemoveGate(t.Context()); err != nil {

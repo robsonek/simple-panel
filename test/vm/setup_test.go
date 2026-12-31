@@ -1113,7 +1113,7 @@ func checkAccessCommands(t *testing.T, gate string) (newGate string) {
 	if err := os.Remove("/etc/simple-panel/gate.htpasswd"); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "nobody can reach the panel; to sign in without it, run: sudo simple-panel access off") {
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "nobody gets past it; to sign in without it, run: sudo simple-panel access off") {
 		t.Errorf("without the file of the password: %v\n%s", err, out)
 	}
 	mustRun(t, "access", "off")
