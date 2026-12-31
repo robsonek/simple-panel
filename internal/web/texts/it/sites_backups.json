@@ -35,7 +35,6 @@
   "called": "Allora si chiamava {name}",
   "label": "{time}, {place}, ID {id}",
   "label_with": "{time}, {place}, ID {id}, {remark}",
-  "two_remarks": "{first}, {second}",
   "in_text_local": "su questo server",
   "in_text_remote": "remoto",
   "in_text_before_restore": "prima di un ripristino",
