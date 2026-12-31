@@ -25,7 +25,6 @@
   "stops_databases": "Een van de twee heeft MariaDB nodig, en de andere kan MariaDB stoppen.",
   "one_package_job": "Pakketten kunnen maar door één bewerking tegelijk worden gewijzigd, en intussen wordt geen service herstart.",
   "php_is_updated": "De pakketten van PHP worden bijgewerkt.",
-  "same_email": "Beide wijzigen het e-mailadres voor Let's Encrypt.",
   "one_change": "De server voert één wijziging tegelijk uit.",
   "enough_long_ones": {"one": "Van de bewerkingen die lang kunnen duren, loopt er hoogstens {n} tegelijk.", "other": "Van de bewerkingen die lang kunnen duren, lopen er hoogstens {n} tegelijk."},
   "go_to_page": "Naar de pagina {page}",

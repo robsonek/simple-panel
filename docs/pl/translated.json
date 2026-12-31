@@ -5,9 +5,9 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "2909dc72b8ccd09e113d3a57d7f071f1291b60a3",
-    "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain-or-e-mail-address commands-on-the-server what-php-reports",
-    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain-or-e-mail-address #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
+    "english": "c1bd456d54aad8b32d2a59ed9bfd13f9064b25c0",
+    "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain commands-on-the-server what-php-reports",
+    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
   "backups.md": {
     "english": "af8353ff83808a1470538e3f0079c6ccfed8801a",
@@ -15,9 +15,9 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "68a10f2f5e2091d51d5698e5b3b7ca449e059c2d",
+    "english": "38739daa1b29e2d93c5e6ffc98701c814c3bf73c",
     "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel",
-    "links": "access.md#another-domain-or-e-mail-address"
+    "links": "access.md#another-domain notifications.md"
   },
   "cron.md": {
     "english": "c67729c594d56b1847075072ade4e351f284d9a4",
@@ -40,7 +40,7 @@
     "links": "#who-reaches-ssh access.md#lost-access databases.md#using-a-database-program-on-your-computer sites.md#a-reverse-proxy sites.md#what-a-site-reaches ssh.md#another-port-for-ssh"
   },
   "installation.md": {
-    "english": "5f785995e24fcc7f3c2322b920c089185f5266c0",
+    "english": "4fcb034bcd03286540e2dccd53f7e43ef29fc713",
     "anchors": "installation what-you-need installing what-to-save-at-the-end creating-your-account two-steps-that-make-the-server-safe installing-from-a-script checking-what-you-install where-a-package-comes-from running-the-setup-again",
     "links": "access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp backups.md#if-you-want-no-backups notifications.md"
   },
@@ -95,7 +95,7 @@
     "links": "#what-remains access.md#a-password-in-front-of-the-panel access.md#letting-only-some-addresses-in access.md#lost-access access.md#passkeys access.md#what-php-reports backups.md#a-remote-place-on-s3 backups.md#if-somebody-takes-the-server-over backups.md#removing-backups-by-hand databases.md#a-lost-password databases.md#other-databases installation.md#two-steps-that-make-the-server-safe installation.md#where-a-package-comes-from notifications.md programs.md recovery.md#one-site-is-broken redis.md server.md#a-disk-that-is-almost-full sites.md#a-reverse-proxy sites.md#turning-a-site-off sites.md#what-a-site-reaches"
   },
   "server.md": {
-    "english": "87e808da1b8dd2738ba67603eb3ef8dd78037039",
+    "english": "5179ca50ef0873d1bc8fb9fa596a1ab4564e4b3a",
     "anchors": "server-and-updates the-dashboard the-page-of-the-server a-disk-that-is-almost-full what-takes-space-on-the-disk jobs restarting-services restarting-the-server the-rules-for-the-network recommendations passwords-over-ssh notifications-by-mail what-the-setup-sets the-time-zone updates going-back-to-an-earlier-version where-packages-come-from files-of-the-panel the-audit-log if-the-panel-does-not-open the-database-of-the-panel",
     "links": "#going-back-to-an-earlier-version #recommendations access.md#lost-access backups.md#the-disk-is-full cron.md deployment.md#why-the-reload-comes-last installation.md#checking-what-you-install notifications.md own-settings.md programs.md redis.md sites.md#turning-a-site-off sites.md#what-a-site-reaches status.md"
   },
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "71ef1d1ca404dc5b686257200657f214112b618f",
+    "english": "5b98bd73dd434c1b761be80c54ec0e534a4d18af",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

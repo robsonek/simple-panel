@@ -124,7 +124,7 @@ func TestPHPReportsNothing(t *testing.T) {
 	}
 
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	if line() == "" || strings.Count(string(out), "sudo simple-panel telemetry allow") != 1 {
 		t.Errorf("simple-panel setup:\n%s", out)
 	}

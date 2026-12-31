@@ -24,7 +24,7 @@ Jako inny użytkownik, który może używać `sudo`:
 sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-Instalator pyta, czy to świeży Debian 13 („Is this a fresh Debian 13?”). Wpisz `y`. Potem pyta o domenę („Domain of the panel”), którą możesz zostawić pustą, o adres e-mail dla Let's Encrypt („E-mail address”), a jeśli na serwerze nie ma jeszcze Twojego klucza, także o publiczny klucz SSH („Your public SSH key”). Kto uruchamia instalator, jest od tej pory administratorem serwera.
+Instalator pyta, czy to świeży Debian 13 („Is this a fresh Debian 13?”). Wpisz `y`. Potem pyta o domenę („Domain of the panel”), którą możesz zostawić pustą, a jeśli na serwerze nie ma jeszcze Twojego klucza, także o publiczny klucz SSH („Your public SSH key”). Kto uruchamia instalator, jest od tej pory administratorem serwera.
 
 **Jeśli instalacja się przerwie, wykonaj to samo polecenie jeszcze raz.** Instalator ruszy dalej od miejsca, w którym skończył. Jeśli serwer wyłączył się w trakcie instalowania pakietów, apt zatrzyma się i poda polecenie, które je naprawia: wykonaj najpierw `sudo dpkg --configure -a`.
 
@@ -67,7 +67,7 @@ Potem ustaw, żeby serwer [wysyłał Ci maila](notifications.md), gdy coś wymag
 Z opcją `--non-interactive` instalator o nic nie pyta:
 
 ```sh
-curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --email you@example.com --admin-key "ssh-ed25519 AAAA... you@laptop"
+curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --admin-key "ssh-ed25519 AAAA... you@laptop"
 ```
 
 Pomiń `--domain`, jeśli panel nie ma domeny, a `--admin-key`, jeśli możesz się już zalogować kluczem.

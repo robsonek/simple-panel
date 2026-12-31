@@ -3,7 +3,6 @@
   "invalid_schedule": "El horario {input} no es válido: {reason}.",
   "invalid_command": "El comando {input} no es válido: {reason}.",
   "invalid_database_name": "El nombre de base de datos {input} no es válido: {reason}.",
-  "invalid_email": "La dirección de correo {input} no es válida: {reason}.",
   "invalid_address": "La dirección {input} no es válida: {reason}.",
   "invalid_php_version": "La versión de PHP {input} no es válida: {reason}.",
   "invalid_port": "El puerto {input} no es válido: {reason}.",

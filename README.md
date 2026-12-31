@@ -49,7 +49,7 @@ Or as another user who can use `sudo`:
 sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and, if you cannot log in with a key yet, your public SSH key. At the end it shows the address of the panel, a link with which you create your account, and the recovery key of the backups. Save all of it at once. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the two steps that make the server safe afterwards.
+It asks for a domain for the panel, if you have one, and, if you cannot log in with a key yet, for your public SSH key. At the end it shows the address of the panel, a link with which you create your account, and the recovery key of the backups. Save all of it at once. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the two steps that make the server safe afterwards.
 
 ## Documentation
 

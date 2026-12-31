@@ -26,7 +26,6 @@
         "cron-failed",
         "cron-stopped",
         "disk-full",
-        "email-pending",
         "files-attention",
         "files-outdated",
         "firewall-off",

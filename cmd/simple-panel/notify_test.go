@@ -51,7 +51,6 @@ func (a *mailAgent) EndNotify(context.Context) (bool, error) {
 }
 
 func (a *mailAgent) NotifyStatus(context.Context) (api.NotifyStatus, error) { return a.status, nil }
-func (a *mailAgent) PanelEmail() string                                     { return "admin@example.com" }
 
 // mails is a notifier whose test mails arrive unless refuses says why not.
 type mails struct {
@@ -203,25 +202,21 @@ func TestNotifySetup(t *testing.T) {
 		stdin, want string
 		args        []string
 	}{
-		"no server":           {"", "needs --smtp-host", []string{"--non-interactive"}},
-		"no password":         {"", "needs --password-file", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x"}},
-		"no sender":           {"a", "needs --from", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x", "--password-file", "-"}},
-		"an empty password":   {"\nx", "is empty", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x", "--password-file", "-"}},
-		"an odd password":     {"a\x00b", "nobody can type", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x", "--password-file", "-"}},
-		"a wrong port":        {"", "wrong flags", []string{"--smtp-port", "0"}},
-		"a wrong name":        {"", "wrong flags", []string{"--smtp-host", "a b"}},
-		"a wrong address":     {"", "wrong flags", []string{"--to", "x"}},
-		"the password itself": {"", "wrong flags", []string{"--password", "x"}},
+		"no server":            {"", "needs --smtp-host", []string{"--non-interactive"}},
+		"no password":          {"", "needs --password-file", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x"}},
+		"no sender":            {"a", "needs --from", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x", "--password-file", "-"}},
+		"nobody who gets them": {"a", "needs --to", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x@example.com", "--password-file", "-"}},
+		"an empty password":    {"\nx", "is empty", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x", "--password-file", "-"}},
+		"an odd password":      {"a\x00b", "nobody can type", []string{"--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x", "--password-file", "-"}},
+		"a wrong port":         {"", "wrong flags", []string{"--smtp-port", "0"}},
+		"a wrong name":         {"", "wrong flags", []string{"--smtp-host", "a b"}},
+		"a wrong address":      {"", "wrong flags", []string{"--to", "x"}},
+		"the password itself":  {"", "wrong flags", []string{"--password", "x"}},
 	} {
 		m := newMails(t)
 		if err := m.setsUp(t, tt.stdin, nil, tt.args...); err == nil || !strings.Contains(err.Error(), tt.want) || m.agent.saved != 0 {
 			t.Errorf("%s: %v", name, err)
 		}
-	}
-	// The address of the setup gets the mails if nobody says something else.
-	m = newMails(t)
-	if err := m.setsUp(t, "a", nil, "--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x@example.com", "--password-file", "-"); err != nil || m.agent.settings.To.String() != "admin@example.com" {
-		t.Errorf("%v", err)
 	}
 }
 
@@ -229,14 +224,14 @@ func TestNotifySetup(t *testing.T) {
 func TestNotifySetupThatFails(t *testing.T) {
 	m := newMails(t)
 	m.refuses = "the mail server smtp.example.com:587 does not accept the user with this password: it says: 535 no"
-	err := m.setsUp(t, mailCanary, nil, "--non-interactive", "--smtp-host", "smtp.example.com", "--smtp-user", "me@example.com", "--password-file", "-")
+	err := m.setsUp(t, mailCanary, nil, "--non-interactive", "--smtp-host", "smtp.example.com", "--smtp-user", "me@example.com", "--password-file", "-", "--to", "ola@example.com")
 	if err == nil || err.Error() != m.refuses+". Nothing was changed" || m.agent.saved != 0 {
 		t.Errorf("%v, saved %d times", err, m.agent.saved)
 	}
 	// Settings that are broken can be entered again.
 	m = newMails(t)
 	m.agent.broken = errors.New("cannot be read")
-	if err := m.setsUp(t, "a", nil, "--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x@example.com", "--password-file", "-"); err != nil || m.agent.saved != 1 {
+	if err := m.setsUp(t, "a", nil, "--non-interactive", "--smtp-host", "a.example.com", "--smtp-user", "x@example.com", "--password-file", "-", "--to", "ola@example.com"); err != nil || m.agent.saved != 1 {
 		t.Errorf("%v", err)
 	}
 }

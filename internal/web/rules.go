@@ -52,9 +52,6 @@ var invalidInputs = map[string]func(input string, reason texts.Text) texts.Text{
 	"database name": func(input string, reason texts.Text) texts.Text {
 		return texts.Of("rules.invalid_database_name", "input", input, "reason", reason)
 	},
-	"e-mail address": func(input string, reason texts.Text) texts.Text {
-		return texts.Of("rules.invalid_email", "input", input, "reason", reason)
-	},
 	"address": func(input string, reason texts.Text) texts.Text {
 		return texts.Of("rules.invalid_address", "input", input, "reason", reason)
 	},

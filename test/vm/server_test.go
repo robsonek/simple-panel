@@ -128,7 +128,7 @@ func TestServerInstallFromRepo(t *testing.T) {
 	outsideNetwork(t)
 	startedByAdmin(t)
 	_, public := newKey(t, "admin")
-	out, err := oneLine(t, "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out, err := oneLine(t, "--non-interactive", "--admin-key", public)
 	if err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}

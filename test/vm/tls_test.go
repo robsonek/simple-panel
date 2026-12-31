@@ -620,7 +620,7 @@ func TestSetupTLSDomain(t *testing.T) {
 	roots := internet(t)
 	points(t, "panel.test", publicIP)
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--domain", "panel.test", "--admin-key", public)
 	stopDailyApt(t) // the setup has turned it on, and it may upgrade systemd meanwhile
 	t.Logf("simple-panel setup:\n%s", out)
 	if !strings.Contains(string(out), "The certificate of Let's Encrypt covers panel.test.") || strings.Contains(string(out), "self-signed, so") {
@@ -686,13 +686,9 @@ func TestSetupTLSDomain(t *testing.T) {
 	}
 	// The workers of nginx from before the reload still answer for a moment.
 	eventually(t, "a browser trusts the panel at its new domain", func() bool { return trusts(roots, "new.test", "443") })
-	// The address goes to the account that certbot has now.
-	mustRun(t, "email", "new-address@example.com")
-	if out := output(t, "/usr/bin/certbot", "show_account", "--server", pebbleURL); !strings.Contains(out, "new-address@example.com") {
-		t.Errorf("the account has not the new address:\n%s", out)
-	}
-	if state, err := call[api.ServerStatus](t, api.OpServerStatus, struct{}{}); err != nil || state.Email != "new-address@example.com" {
-		t.Errorf("the page shows %q, %v", state.Email, err)
+	// Let's Encrypt writes to nobody, so the account has no address.
+	if out := output(t, "/usr/bin/certbot", "show_account", "--server", pebbleURL); strings.Contains(out, "@") {
+		t.Errorf("the account has an address:\n%s", out)
 	}
 	// The previous one is free for a site, and the agent forgets its certificate.
 	mustApply(t, phpSpec(t, "panel.test", setupPHP))

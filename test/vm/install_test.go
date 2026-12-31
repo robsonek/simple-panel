@@ -244,7 +244,7 @@ func firstCommand(t *testing.T, name string) {
 	if len(changed) > 0 || version(t, "simple-panel") != "" {
 		t.Errorf("no has changed %v", changed)
 	}
-	out, err = types(fresh, "y", "Domain of the panel", "", "E-mail address", "admin@example.com")
+	out, err = types(fresh, "y", "Domain of the panel", "")
 	t.Logf("the first command of %s:\n%s", name, out)
 	if err != nil || !strings.Contains(out, "\nThe server is ready.\n") || !strings.Contains(out, " ssh "+name+"@") {
 		t.Errorf("yes: %v", err)
@@ -267,7 +267,7 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	outsideNetwork(t)
 	startedByAdmin(t)
 	_, public := newKey(t, "admin")
-	flags := []string{"--non-interactive", "--email", "admin@example.com", "--admin-key", public}
+	flags := []string{"--non-interactive", "--admin-key", public}
 
 	// A repository that another key has signed: refused, and nothing stays.
 	installer := reposDir + "/repo/install.sh"

@@ -17,7 +17,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	needCleanBase(t)
 	freshInstall(t)
 	_, public := newKey(t, "admin")
-	first := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	first := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		if !strings.Contains(rules, "\nufw allow "+port+" comment ") {

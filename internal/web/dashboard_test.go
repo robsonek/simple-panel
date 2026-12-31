@@ -325,7 +325,6 @@ func serverTroubles() []serverTrouble {
 			p.notify.Failing, p.notify.Since, p.notify.Long = "the mail server says no", p.time.Add(-time.Hour), true
 		}, "/server", []string{"No mails about problems go out", "Since 23 Dec 2026", "the mail server says no.", "sudo simple-panel notify test"}},
 		{"settings of the mails that nobody can read", func(p *serverPanel, _ store.Site) { p.notify = api.NotifyStatus{On: true, Broken: true} }, "/server", []string{"No mails about problems go out", "sudo simple-panel notify setup"}},
-		{"the address has not got there", func(p *serverPanel, _ store.Site) { p.status.Email, p.status.EmailPending = "new@example.com", true }, "/server", []string{"Let's Encrypt may still have the earlier e-mail address"}},
 		{"nobody looks", func(p *serverPanel, _ store.Site) { p.notify.Stopped = true }, "/server", []string{"Nobody looks for problems to send a mail about", "sudo systemctl enable simple-panel-notify.timer"}},
 		{"an installation that was cut off", func(p *serverPanel, _ store.Site) { p.updates.Last = &api.UpdatesRun{Began: p.time} }, "/server", []string{"was cut off"}},
 	}
@@ -631,10 +630,9 @@ func TestTheListOfSitesDoesNotWaitForTheDashboard(t *testing.T) {
 func TestTheDashboardDoesNotMixReasons(t *testing.T) {
 	p := newServerPanel(t)
 	p.status.Disks = nil
-	p.status.EmailUnknown = true
 	p.files.Looking = true
 	page := p.get("/")
-	wantText(t, "/", page, "could not be checked", "the disks and the e-mail address for Let's Encrypt: The reason is in the log of the agent.", "the files of the panel: The agent has started")
+	wantText(t, "/", page, "could not be checked", "the disks: The reason is in the log of the agent.", "the files of the panel: The agent has started")
 	if n := strings.Count(page.text(), "could not be checked"); n != 1 {
 		t.Errorf("said %d times", n)
 	}

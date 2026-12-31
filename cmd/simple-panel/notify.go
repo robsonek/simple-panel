@@ -84,7 +84,6 @@ type notifier struct {
 		SetUpNotify(ctx context.Context, s notify.Settings) error
 		EndNotify(ctx context.Context) (was bool, err error)
 		NotifyStatus(ctx context.Context) (api.NotifyStatus, error)
-		PanelEmail() string
 	}
 	q    *asker
 	run  sysrun.Runner
@@ -241,7 +240,7 @@ func (n notifier) ask(ctx context.Context, f notifyFlags, stdin io.Reader) (s no
 		name, question, suggested string
 	}{
 		{&s.From, f.from, "--from", "Sender of the mails, an address that your provider lets you use.", from},
-		{&s.To, f.to, "--to", "Who gets the mails? Best somebody with a mailbox that does not depend on this server.", addressOr(before.To, n.a.PanelEmail())},
+		{&s.To, f.to, "--to", "Who gets the mails? Best somebody with a mailbox that does not depend on this server.", addressOr(before.To, "")},
 	} {
 		if address.flag != nil {
 			*address.to = *address.flag

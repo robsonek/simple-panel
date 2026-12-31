@@ -1039,7 +1039,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	aptGet(t, "install", "nftables")
 	write(t, "/etc/nftables.conf", "flush ruleset\n")
 	output(t, "/usr/bin/systemctl", "enable", "--now", "nftables.service")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	stopDailyApt(t)
 	if state := property(t, "nftables.service", "LoadState") + " " + property(t, "nftables.service", "ActiveState"); state != "masked inactive" || strings.Count(string(out), "Masking nftables.service") != 1 {
 		t.Errorf("nftables.service is %s:\n%s", state, out)
@@ -1205,7 +1205,7 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	freshInstall(t)
 	outsideNetwork(t)
 	key, public := newKey(t, "admin")
-	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	stopDailyApt(t)
 	// This test runs in a session over SSH, which comes from the gateway of the machine.
 	route := strings.Fields(output(t, "/usr/sbin/ip", "-4", "route", "show", "default"))

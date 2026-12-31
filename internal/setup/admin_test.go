@@ -80,7 +80,7 @@ func TestWhoTheAdministratorIs(t *testing.T) {
 	}
 
 	// Another one starts the next run, before the first has ended and afterwards.
-	a := Answers{Email: "a@example.com", AdminUser: "eve"}
+	a := Answers{AdminUser: "eve"}
 	h.fail["/test/install nginx"] = "no network"
 	if err := h.setup(a); err == nil {
 		t.Fatal("no error")
@@ -533,18 +533,6 @@ func TestUnsuitableAdministratorIsRefusedBeforeAnyChange(t *testing.T) {
 		}
 		if len(h.snapshot()) != len(before) {
 			t.Errorf("%s: something was written", name)
-		}
-	}
-}
-
-func TestParseEmail(t *testing.T) {
-	for address, want := range map[string]string{
-		"a@example.com": "a@example.com", " A.b+c@Mail.Example.com\n": "A.b+c@Mail.Example.com",
-		"": "", "a": "", "a@": "", "@example.com": "", "a@localhost": "", "a b@example.com": "", "a@b@example.com": "", "a@example.com\nx": "",
-		"a@żółw.pl": "", ".a@example.com": "", "a..b@example.com": "", "\"a b\"@example.com": "", "A <a@example.com>": "",
-	} {
-		if got, err := ParseEmail(address); got != want || (err == nil) != (want != "") {
-			t.Errorf("e-mail %q: %q, %v", address, got, err)
 		}
 	}
 }

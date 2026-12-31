@@ -31,7 +31,6 @@
   "updates_install": "{sources} için güncellemeleri kurma",
   "updates_off": "{source} için otomatik güncellemeleri kapatma",
   "updates_on": "{source} için otomatik güncellemeleri açma",
-  "email": "Let's Encrypt için e-posta adresini değiştirme: {email}",
   "gate": "Panelin önündeki parolayı belirleme, kullanıcı adı: {user}",
   "gate_except": "Panelin önündeki parolanın kime sorulacağını değiştirme, kullanıcı adı: {user}",
   "gate_off": "Panelin önündeki parolayı kaldırma",

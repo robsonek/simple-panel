@@ -118,7 +118,7 @@ func TestPasswordsAfterAnUpgrade(t *testing.T) {
 	upgraded := func() *server {
 		s := newServer(t)
 		s.running[nginxService] = true
-		s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+		s.write(SetupPath, `{"Finished": true}`)
 		if err := os.Remove(s.at(passwordDir)); err != nil {
 			t.Fatal(err)
 		}
@@ -407,7 +407,7 @@ func TestRefreshCloudflare(t *testing.T) {
 		t.Errorf("no news: %v %v, ran %q", added, removed, s.lines())
 	}
 	// Neither the setup nor a new version of the agent brings the old list back.
-	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	s.write(SetupPath, `{"Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
 	if changed, err := s.renewNginx(t.Context()); changed || err != nil {
 		t.Errorf("update: %v %v", changed, err)

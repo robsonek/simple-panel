@@ -24,7 +24,7 @@ As another user who can use `sudo`:
 sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 ```
 
-It asks whether this is a fresh Debian 13, then for the domain, which you can leave empty, for an e-mail address for Let's Encrypt, and for your public SSH key if you have none on the server yet. Whoever starts it is the administrator of the server from then on.
+It asks whether this is a fresh Debian 13, then for the domain, which you can leave empty, and for your public SSH key if you have none on the server yet. Whoever starts it is the administrator of the server from then on.
 
 **If it is interrupted, run the same command again.** It goes on where it was. If the server went off while packages were being installed, apt stops and names the command that repairs them: run `sudo dpkg --configure -a` first.
 
@@ -67,7 +67,7 @@ Then have the server [send you a mail](notifications.md) when something needs yo
 With `--non-interactive`, nothing is asked:
 
 ```sh
-curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --email you@example.com --admin-key "ssh-ed25519 AAAA... you@laptop"
+curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash -s -- --non-interactive --domain panel.example.com --admin-key "ssh-ed25519 AAAA... you@laptop"
 ```
 
 Leave out `--domain` if the panel has none, and `--admin-key` if you can log in with a key already.

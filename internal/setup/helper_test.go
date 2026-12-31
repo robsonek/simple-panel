@@ -283,10 +283,6 @@ func (h *host) start(root string) {
 		return sysruntest.Changer{Runner: r}, nil
 	}
 	h.nameOwner = func(_ sysrun.Runner, name ident.Domain) (string, error) { return h.owned[name.String()], nil }
-	h.setEmail = func(ctx context.Context, r sysrun.Runner, email ident.Email, _ rpc.Progress) error {
-		_, err := r.Run(ctx, sysrun.Cmd{Path: "/test/email", Args: []string{email.String()}})
-		return err
-	}
 	h.certify = func(ctx context.Context, r sysrun.Runner, _ rpc.Progress) (bool, string, error) {
 		if h.trust != "" {
 			return false, h.trust, nil
@@ -354,7 +350,7 @@ func sha512crypt(password string) string {
 
 func answers() Answers {
 	return Answers{
-		Domain: must(ident.ParseDomain("panel.example.com")), Email: "a@example.com",
+		Domain:    must(ident.ParseDomain("panel.example.com")),
 		AdminUser: "admin", AdminKey: must(ident.ParseSSHKey(testKey)),
 	}
 }

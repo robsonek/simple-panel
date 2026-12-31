@@ -3,7 +3,6 @@
   "invalid_schedule": "Neplatný plán {input}: {reason}.",
   "invalid_command": "Neplatný příkaz {input}: {reason}.",
   "invalid_database_name": "Neplatný název databáze {input}: {reason}.",
-  "invalid_email": "Neplatná e-mailová adresa {input}: {reason}.",
   "invalid_address": "Neplatná adresa {input}: {reason}.",
   "invalid_php_version": "Neplatná verze PHP {input}: {reason}.",
   "invalid_port": "Neplatný port {input}: {reason}.",

@@ -1,6 +1,6 @@
 # Certyfikaty
 
-Dzięki certyfikatowi przeglądarki otwierają witrynę przez `https` bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia.
+Dzięki certyfikatowi przeglądarki otwierają witrynę przez `https` bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia. Jeśli mimo to któryś wkrótce się kończy, ostrzega Cię panel, na stronie **Pulpit** i [mailem](notifications.md): Let's Encrypt do nikogo nie pisze.
 
 ## Skąd wziąć certyfikat
 
@@ -52,4 +52,4 @@ Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycz
 
 ## Certyfikat panelu
 
-Panel dostaje go tak samo, jeśli ma domenę. Zobacz [Inna domena lub adres e-mail](access.md#another-domain-or-e-mail-address).
+Panel dostaje go tak samo, jeśli ma domenę. Zobacz [Inna domena](access.md#another-domain).

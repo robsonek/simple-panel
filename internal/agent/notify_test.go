@@ -227,7 +227,7 @@ func TestTheSetupOfTheMailsCanBeRepeated(t *testing.T) {
 // Each time that settings are saved they have another ID, and nobody but the command and the sender sees the password.
 func TestTheSettingsOfTheMails(t *testing.T) {
 	s := notifyServer(t, time.Minute)
-	s.write(SetupPath, `{"Domain": "panel.example.com", "Email": "admin@example.com"}`)
+	s.write(SetupPath, `{"Domain": "panel.example.com"}`)
 	if err := s.SetUpNotify(t.Context(), mailSettings(t)); err != nil {
 		t.Fatal(err)
 	}

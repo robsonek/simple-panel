@@ -106,7 +106,7 @@ func TestSSHConfirm(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	answers := []string{"setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public}
+	answers := []string{"setup", "--non-interactive", "--domain", "panel.test", "--admin-key", public}
 	block("Match Group admin\nAllowGroups wheel\n")
 	if text, err := simplePanel(answers...); err == nil || !strings.Contains(text, `does not let the user admin in: `+blocks+` has the line "AllowGroups wheel" below "Match Group admin"`) {
 		t.Errorf("a block for the group of the administrator: %v\n%s", err, text)
@@ -503,7 +503,7 @@ func TestFail2ban(t *testing.T) {
 	}
 	_, public := newKey(t, "admin")
 	// An earlier run was killed before it got to the administrator.
-	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "EmergencyPassword": true, "NoGate": true}`, public)
+	record := fmt.Sprintf(`{"AdminUser": "admin", "AdminKey": %q, "EmergencyPassword": true, "NoGate": true}`, public)
 	if err := os.WriteFile("/etc/simple-panel/setup.json", []byte(record), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -646,7 +646,7 @@ func checkRefusals(t *testing.T, public string) {
 			t.Fatal(err)
 		}
 		before := etc(t)
-		text, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+		text, err := simplePanel("setup", "--non-interactive", "--admin-key", public)
 		if changed := different(before, etc(t)); len(changed) > 0 {
 			t.Errorf("the refused setup changed %v", changed)
 		}
@@ -686,7 +686,6 @@ func TestSetupInterrupted(t *testing.T) {
 	first := startOnTerminal(t, "simple-panel setup </dev/null")
 	first.answer("Domain of the panel", "panel..test")
 	first.answer("invalid domain", "panel.test")
-	first.answer("E-mail address", "eve@example.com")
 	first.answer("public SSH key", public)
 	first.killAt("[ 2/15]")
 	for _, stop := range []struct {

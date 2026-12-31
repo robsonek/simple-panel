@@ -27,7 +27,6 @@
   "stops_databases": "One of them needs MariaDB, which the other one can stop.",
   "one_package_job": "Packages can only be changed by one job, and no service is restarted meanwhile.",
   "php_is_updated": "The packages of PHP are being updated.",
-  "same_email": "Both change the e-mail address for Let's Encrypt.",
   "one_change": "The server makes one change at a time.",
   "enough_long_ones": {"one": "At most {n} job that can take long runs at the same time.", "other": "At most {n} jobs that can take long run at the same time."},
 

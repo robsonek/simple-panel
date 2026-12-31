@@ -316,7 +316,7 @@ func (a *Agent) ensureRenewalHook() error {
 
 // runCertbot orders a certificate for exactly these names. The caller has
 // certbotLock.
-func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []string, server, email string, replace bool) error {
+func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []string, server string, replace bool) error {
 	if ok, err := a.exists(certbot); err != nil {
 		return err
 	} else if !ok {
@@ -336,16 +336,11 @@ func (a *Agent) runCertbot(ctx context.Context, domain ident.Domain, names []str
 	if err != nil {
 		return err
 	}
-	args := []string{"certonly", "--non-interactive", "--agree-tos"}
-	if email != "" {
-		args = append(args, "--email="+email) // in one word, whatever it begins with
-	} else {
-		args = append(args, "--register-unsafely-without-email")
-	}
-	args = append(args, "--webroot", "--webroot-path", acmeDir, "--cert-name", lineageName(domain), "--server", server,
+	// Let's Encrypt writes to nobody, so it gets no address. The panel warns of a certificate that ends.
+	args := []string{"certonly", "--non-interactive", "--agree-tos", "--register-unsafely-without-email", "--webroot", "--webroot-path", acmeDir, "--cert-name", lineageName(domain), "--server", server,
 		// Without a hook: certbot would call the panel, which has the lock that the
 		// hook waits for.
-		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks")
+		"--keep-until-expiring", "--renew-with-new-domains", "--no-directory-hooks"}
 	args = append(args, present.keyOptions()...)
 	if replace {
 		args = append(args, "--force-renewal")
@@ -468,8 +463,6 @@ func explainOutput(output string) string {
 		return "Let's Encrypt itself refuses this for now, and does not say until when."
 	case has("Cannot issue for", "forbidden by policy", "policy forbids", "rejectedIdentifier", "will not issue certificates for"):
 		return "Let's Encrypt does not issue certificates for these names."
-	case has("contact email", "invalidContact", "is not a valid e-mail address", "invalid email"):
-		return "Let's Encrypt does not accept the e-mail address of the panel. The page Server can change it."
 	case has("Max retries exceeded", "Connection refused", "Name or service not known", "Temporary failure in name resolution", "NewConnectionError", "Read timed out"):
 		return "This server cannot reach Let's Encrypt."
 	case has("internal error", "down for maintenance", "serverInternal"):
