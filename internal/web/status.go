@@ -515,7 +515,7 @@ var ErrNotListed = errors.New("the panel does not list this site. If it has just
 type calledOtherwise string
 
 func (e calledOtherwise) Error() string        { return string(e) }
-func (e calledOtherwise) Is(target error) bool { return target == ErrNotListed } //nolint:errorlint // it is what errors.Is asks
+func (e calledOtherwise) Is(target error) bool { return target == ErrNotListed }
 
 // SiteReport says how one site is: what the dashboard warns about, what the overview of the site does, and how its cron
 // jobs and backups went. If owner is set, the user of the site reads it, who must not learn anything about the server or
