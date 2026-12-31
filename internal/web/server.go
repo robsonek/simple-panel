@@ -163,6 +163,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/databases", s.siteDatabasesPage)
 	s.handle("POST /sites/{id}/databases", s.createDatabase)
 	s.handle("POST /sites/{id}/databases/password", s.resetDatabasePassword, destructive("Set a new password for the database"), prepared(s.prepareDatabasePassword))
+	s.handle("GET /sites/{id}/databases/direct/certificate", s.directCertificate)
 	s.handle("POST /sites/{id}/databases/direct", s.turnOnDirect, destructive("Turn on direct access"), prepared(s.prepareDirect(false)))
 	s.handle("POST /sites/{id}/databases/direct/change", s.changeDirect, asks("Change direct access"), prepared(s.prepareDirect(true)))
 	s.handle("POST /sites/{id}/databases/direct/password", s.resetDirectPassword, destructive("Set a new password for direct access"), prepared(s.prepareDirectPassword))

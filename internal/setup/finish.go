@@ -27,24 +27,16 @@ func (s *Setup) finish(ctx context.Context) error {
 		return slices.ContainsFunc(s.failed, func(failed string) bool { return strings.Contains(failed, problem) })
 	})
 	if problems = append(slices.Clone(s.failed), problems...); len(problems) > 0 {
-		if !first && !s.record.NoGate && !s.gateHasPassword() {
-			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: sudo simple-panel access reset", gatePasswords))
-		}
 		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ")
 		if s.noAccount(ctx) {
 			text += "\nThe panel has no account yet. For a link to create one all the same, run: sudo simple-panel user add LOGIN"
 		}
 		return errors.New(text)
 	}
-	var gate, emergency string
-	if !s.record.NoGate && (first || !s.gateHasPassword()) {
-		if gate, err = s.newGatePassword(ctx); err != nil {
-			return err
-		}
-	}
-	if err := s.checkPanel(ctx, gate); err != nil {
+	if err := s.checkPanel(ctx); err != nil {
 		return err
 	}
+	emergency := ""
 	if first && s.record.EmergencyPassword {
 		emergency = newPassword()
 		if err := s.setPassword(ctx, s.record.AdminUser, emergency); err != nil {
@@ -58,7 +50,7 @@ func (s *Setup) finish(ctx context.Context) error {
 	}
 	// Before the end: a run that is cut off here shows the secrets once more.
 	s.audit(ctx, "server.setup", "")
-	text, err := s.summary(ctx, gate, emergency, token)
+	text, err := s.summary(ctx, emergency, token)
 	if err != nil {
 		return err
 	}
@@ -79,7 +71,7 @@ func (s *Setup) noAccount(ctx context.Context) bool {
 
 // summary is what the administrator needs to know at the end. Empty secrets are
 // left out.
-func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (string, error) {
+func (s *Setup) summary(ctx context.Context, emergency, token string) (string, error) {
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
 		return "", err
@@ -123,13 +115,8 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	case s.record.NoGate && !restricted:
 		line("                 Everybody can reach its sign-in. To let only some addresses in: sudo simple-panel access allow ADDRESS")
 	case s.record.NoGate:
-	case gate != "":
-		line("  Password:      %s", gate)
-		if s.record.Finished {
-			line("                 This is a new one: there was no password any more in %s.", gatePasswords)
-		}
 	default:
-		line("  Password:      it is not stored in clear text, so nobody can look it up. For a new one: sudo simple-panel access reset")
+		line("  Password:      it is not stored in clear text, so nobody can look it up. Change it on the page Server. If you have forgotten it, run this first: sudo simple-panel access off")
 	}
 	if token != "" {
 		label := "First account:"
@@ -182,9 +169,6 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 		line("                 sudo simple-panel backup setup")
 	}
 	var once []string // what nobody can look up any more
-	if gate != "" {
-		once = append(once, "the password in front of the panel")
-	}
 	if emergency != "" {
 		once = append(once, "the emergency password")
 	}

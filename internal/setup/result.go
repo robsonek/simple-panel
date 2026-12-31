@@ -342,8 +342,10 @@ func (s *Setup) resultPanel(ctx context.Context) ([]string, error) {
 	} else if problem := s.fileProblem(panelCertificate, 0o600, 0); problem != "" {
 		problems = append(problems, problem)
 	}
-	if !s.record.NoGate && s.gateHasPassword() { // if not, the last step makes one
-		if problem := s.fileProblem(gatePasswords, 0o640, gid); problem != "" {
+	if !s.record.NoGate {
+		if !s.gateHasPassword() {
+			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody gets past it; to sign in without it, run: sudo simple-panel access off. The page Server can set a new one then", gatePasswords))
+		} else if problem := s.fileProblem(gatePasswords, 0o640, gid); problem != "" {
 			problems = append(problems, problem)
 		}
 	}

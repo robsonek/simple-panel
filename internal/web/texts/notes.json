@@ -388,6 +388,7 @@
   "sites_cron.every_long_month_at": "{day} is 29, 30 or 31, which not each month has. cron leaves the others out.",
   "sites_cron.ask_schedule_words": "{schedule} are the five fields of cron, and {words} one of sites_cron.every_day_at and those next to it.",
   "sites_cron.ask_site_waits": "{title} is the title of a job.",
+  "sites_databases.direct_certificate": "The label of a file that programs such as DBeaver and HeidiSQL ask for under this name, with the button sites_databases.direct_download or the text sites_databases.direct_certificate_later beside it.",
   "sites_databases.size_unknown": "In place of the size of a database.",
   "sites_databases.being_deleted": "State of a database.",
   "sites_databases.not_complete": "State of a database.",

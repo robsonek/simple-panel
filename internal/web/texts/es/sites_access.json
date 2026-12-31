@@ -89,6 +89,7 @@
   "has_now": "El sitio tiene ahora: {entries}",
   "has_on": "El sitio tiene esto activado ahora.",
   "has_off": "El sitio tiene esto desactivado ahora.",
+  "user_missing": "Escribe un nombre de usuario.",
   "password_missing": "Escribe una contraseña.",
   "password_again": "Escribe la contraseña de nuevo.",
   "read_first": "Aún no se ha guardado nada. Lee primero la advertencia al final del formulario.",

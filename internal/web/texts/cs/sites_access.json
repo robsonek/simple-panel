@@ -89,6 +89,7 @@
   "has_now": "Web má teď: {entries}",
   "has_on": "Web to má teď zapnuté.",
   "has_off": "Web to má teď vypnuté.",
+  "user_missing": "Zadejte uživatelské jméno.",
   "password_missing": "Zadejte heslo.",
   "password_again": "Zadejte heslo znovu.",
   "read_first": "Zatím se nic neuložilo. Nejdřív si přečtěte varování na konci formuláře.",

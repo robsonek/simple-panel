@@ -736,17 +736,34 @@ func (a *Agent) withWorkingPool(ctx context.Context, version string, sites []out
 }
 
 // testMariaDB has the installed MariaDB load its libraries and read its configuration,
-// as far as it does that without its data. It runs as nobody.
+// as far as it does that without its data. It runs as nobody, who cannot read the file with
+// the certificate: MariaDB leaves that out without a word. So another run is in the group of
+// MariaDB. What it says is not passed on, because it can have lines of the key.
 func (a *Agent) testMariaDB(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, checkLimit)
 	defer cancel()
-	_, err := a.run.Run(ctx, sysrun.Cmd{
-		Path:   mariadbProgram,
-		Args:   append([]string{"--verbose", "--help"}, a.mariadbPlugins(ctx)...),
-		As:     &sysrun.Cred{UID: nobody, GID: nobody},
-		Stdout: io.Discard,
-	})
-	return withStderr(err)
+	args := append([]string{"--verbose", "--help"}, a.mariadbPlugins(ctx)...)
+	run := func(group int) error {
+		_, err := a.run.Run(ctx, sysrun.Cmd{Path: mariadbProgram, Args: args, As: &sysrun.Cred{UID: nobody, GID: uint32(group)}, Stdout: io.Discard})
+		return err
+	}
+	if err := run(nobody); err != nil {
+		return withStderr(err)
+	}
+	if there, err := a.exists(MariaDBCertificate); err != nil || !there {
+		return err
+	}
+	groups, err := a.ids("/etc/group")
+	if err != nil {
+		return err
+	}
+	if group, there := groups["mysql"]; there {
+		err = run(group)
+	}
+	if _, refused := errors.AsType[*sysrun.ExitError](err); refused {
+		return errors.New("it does not take " + MariaDBCertificate)
+	}
+	return err
 }
 
 // TestMariaDB is testMariaDB for the setup, before it restarts a MariaDB that runs.

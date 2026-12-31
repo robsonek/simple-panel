@@ -49,7 +49,7 @@ func TestThePasswordInFrontOfThePanel(t *testing.T) {
 	if got := page.rowOf("Password in front of the panel"); !strings.HasPrefix(got, "Off Change") {
 		t.Errorf("without one: %q", got)
 	}
-	if page.form("/server/gate").Get("user") != "panel" || strings.Contains(page.body, `action="/server/gate/remove"`) {
+	if page.form("/server/gate").Get("user") != "" || strings.Contains(page.body, "placeholder=") || strings.Contains(page.body, `action="/server/gate/remove"`) {
 		t.Error("the form of a panel without a password")
 	}
 	p.hashesPasswords(false)
@@ -62,6 +62,7 @@ func TestThePasswordInFrontOfThePanel(t *testing.T) {
 		"no password":   {[]string{"user", "team", "code", "x"}, "Enter a password."},
 		"a short one":   {[]string{"user", "team", "password", "short but ok"[:11]}, "12 to 128 characters"},
 		"another sign":  {[]string{"user", "team", "password", "zażółć gęślą jaźń"}, "the letters a to z"},
+		"no name":       {[]string{"user", " ", "password", gatePassword}, "Enter a user name."},
 		"a wrong name":  {[]string{"user", "a:b", "password", gatePassword}, "The user name must have"},
 		"no code":       {[]string{"user", "team", "password", gatePassword}, "Enter the password again."},
 		"a wrong code":  {[]string{"user", "team", "password", gatePassword, codeField, "000000"}, "Enter the password again."},
@@ -94,6 +95,9 @@ func TestThePasswordInFrontOfThePanel(t *testing.T) {
 	p.settings.Access = &api.PanelAccess{Gate: true, Users: []string{"team", "anna"}, Unclear: true}
 	if got := row(); !strings.HasPrefix(got, "On, user name: team and anna It is not certain") || p.get("/server").form("/server/gate").Get("user") != "team" {
 		t.Errorf("with one: %q", got)
+	}
+	if res := set("user", ""); res.StatusCode != 422 || !strings.Contains(res.text(), "Enter a user name.") || res.form("/server/gate").Get("user") != "" {
+		t.Errorf("without a name, although there is one: %d %q", res.StatusCode, res.form("/server/gate"))
 	}
 	question := p.post("/server/gate/remove")
 	wantText(t, "question", question, "removes the password in front of the panel", "Everybody who can reach the panel then sees its sign-in")

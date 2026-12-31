@@ -135,7 +135,6 @@ func TestServerInstallFromRepo(t *testing.T) {
 	stopAptTimers(t)
 	printed := setupOutput(out)
 	b := newBrowser(clientIP(2))
-	b.gate = printed.gate(t)
 	totp := b.createAccount(t, printed.link(t), "admin")
 	b.signIn(t, "admin", totp)
 

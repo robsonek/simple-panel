@@ -7,7 +7,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -101,8 +100,8 @@ type host struct {
 	kill       int
 	killBefore bool
 	calls      int
-	statuses   func(password string) int // of the panel
-	before     func(line string)         // is called before a program does anything
+	statuses   func() int        // of the panel
+	before     func(line string) // is called before a program does anything
 	arch       string
 	mainPID    string // of ssh.service; 650 if empty
 	lost       string // a port for which ufw says that it has added a rule, but has not
@@ -306,9 +305,9 @@ func (h *host) start(root string) {
 		}
 		return info.ModTime(), nil
 	}
-	h.request = func(_ context.Context, password string) (int, error) {
+	h.request = func(context.Context) (int, error) {
 		if h.statuses != nil {
-			return h.statuses(password), nil
+			return h.statuses(), nil
 		}
 		if h.active("nginx.service") != "active" {
 			return 0, errors.New("connection refused")
@@ -317,13 +316,6 @@ func (h *host) start(root string) {
 			return 403, nil
 		}
 		if !strings.Contains(h.loaded["nginx.service"], "auth_basic_user_file") {
-			return 200, nil
-		}
-		file, err := os.ReadFile(h.at(gatePasswords))
-		if err != nil && password != "" {
-			return 403, nil
-		}
-		if string(file) == "panel:"+sha512crypt(password)+"\n" {
 			return 200, nil
 		}
 		return 401, nil
@@ -342,10 +334,6 @@ func issued(t *testing.T, name string) string {
 	der := must(x509.CreateCertificate(rand.Reader, template, issuer, key.Public(), key))
 	private := must(x509.MarshalPKCS8PrivateKey(key))
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})) + string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}))
-}
-
-func sha512crypt(password string) string {
-	return fmt.Sprintf("$6$salt$%x", sha256.Sum256([]byte(password)))
 }
 
 func answers() Answers {
@@ -625,8 +613,6 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 	case "/usr/sbin/chpasswd":
 		user, password, _ := strings.Cut(strings.TrimSuffix(c.Stdin, "\n"), ":")
 		h.passwords[user] = password
-	case "/usr/bin/openssl":
-		return ok(sha512crypt(strings.TrimSuffix(c.Stdin, "\n")) + "\n")
 	case fail2banClient:
 		if name == "-t" {
 			break

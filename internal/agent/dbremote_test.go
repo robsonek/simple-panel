@@ -3,6 +3,7 @@ package agent
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
@@ -43,6 +45,12 @@ type outsideMaria struct {
 	slipped  bool                // somebody who was connected had all rights for a moment, although he is to have less
 	ignores  string              // it does nothing for a statement that has this, and says no word
 	cut      int                 // MariaDB is gone at the statement with this number, or never
+
+	certified  bool         // it was started with the certificate of the panel
+	shows      [2]time.Time // when the certificate that it shows begins and ends
+	reads      int          // how often it was told to read that again
+	refusesSSL bool         // it does not do that
+	own        string       // the file of the owner, which it uses instead
 
 	bound              string // where it listens, or "" if it does not run
 	taken              bool   // another program has the port at another address, and nobody sees it before
@@ -91,6 +99,8 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 		return ufw(args)
 	}
 	s.write(mariadbProgram, "")
+	s.write("/etc/group", s.read("/etc/group")+"mysql:x:104:\n")
+	s.livesAt("198.51.100.7")
 	s.write("/etc/mysql/mariadb.conf.d/50-server.cnf", "[mariadbd]\nbind-address = 127.0.0.1\n")
 	s.write("/etc/mysql/debian.cnf", "[client]\nuser = root\n")
 	if err := os.Chmod(s.at("/etc/mysql/debian.cnf"), 0o600); err != nil {
@@ -115,20 +125,45 @@ func (m *outsideMaria) start() {
 	m.starts++
 	m.sinceReset++
 	bind := ""
+	m.certified = false
 	files, _ := filepath.Glob(m.s.at("/etc/mysql/mariadb.conf.d/*.cnf"))
 	for _, path := range files {
+		if info, err := os.Stat(path); err != nil || path == m.s.at(MariaDBCertificate) && info.Mode() != 0o640 {
+			continue // it leaves out what it cannot read
+		}
 		data, _ := os.ReadFile(path)
+		m.certified = m.certified || strings.Contains(string(data), "\nssl_cert = "+MariaDBCertificate+"\n")
 		if found := regexp.MustCompile(`(?m)^bind-address = (\S+)$`).FindSubmatch(data); found != nil {
 			bind = string(found[1])
 		}
 	}
 	delete(m.s.fail, "restart "+mariadbService)
 	delete(m.s.states, mariadbService)
-	if m.dead || m.taken && bind == "*" || m.sinceReset > 5 {
+	if m.dead || m.taken && bind == "*" || m.sinceReset > 5 || m.readCertificate() != nil {
 		m.s.fail["restart "+mariadbService] = "Job for mariadb.service failed"
 		bind = ""
 	}
 	m.listen(bind)
+}
+
+// readCertificate does what a start and FLUSH SSL do. MariaDB needs the file that its configuration names, and otherwise makes a certificate
+// itself each time.
+func (m *outsideMaria) readCertificate() error {
+	if !m.certified {
+		m.reads++
+		now := time.Now().Add(time.Duration(m.reads) * time.Second)
+		m.shows = [2]time.Time{now, now.Add(certificateLife)}
+		return nil
+	}
+	info, err := os.Stat(m.s.at(MariaDBCertificate))
+	if err != nil || info.Mode() != 0o640 {
+		return fmt.Errorf("MariaDB cannot read its certificate: %v, %w", info, err)
+	}
+	pair, err := tls.LoadX509KeyPair(m.s.at(MariaDBCertificate), m.s.at(MariaDBCertificate))
+	if err == nil {
+		m.shows = [2]time.Time{pair.Leaf.NotBefore, pair.Leaf.NotAfter}
+	}
+	return err
 }
 
 func (m *outsideMaria) listen(bind string) {
@@ -190,6 +225,17 @@ func (m *outsideMaria) one(statement string) (string, error) {
 		return "", nil
 	}
 	switch {
+	case statement == "SELECT COALESCE(@@ssl_cert, '')" && m.own != "":
+		return m.own, nil
+	case statement == "SELECT COALESCE(@@ssl_cert, '')":
+		return map[bool]string{true: MariaDBCertificate}[m.certified] + "\n", nil
+	case strings.HasPrefix(statement, "SHOW GLOBAL STATUS LIKE 'Ssl_server_not_"): // as 12.3 prints it
+		return fmt.Sprintf("Ssl_server_not_after\t%s\nSsl_server_not_before\t%s\n", m.shows[1].UTC().Format("Jan _2 15:04:05 2006 GMT"), m.shows[0].UTC().Format("Jan _2 15:04:05 2006 GMT")), nil
+	case statement == "FLUSH SSL":
+		if m.refusesSSL || m.readCertificate() != nil {
+			return "", errors.New("ERROR 1105 (HY000) at line 1: Failed to refresh SSL, error: Unable to get certificate")
+		}
+		return "", nil
 	case statement == outsideConnections:
 		m.ids = nil
 		out := ""

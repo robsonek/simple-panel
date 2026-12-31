@@ -89,6 +89,7 @@
   "has_now": "Adesso il sito ha: {entries}",
   "has_on": "Adesso il sito ha questa opzione attiva.",
   "has_off": "Adesso il sito ha questa opzione disattivata.",
+  "user_missing": "Inserisci un nome utente.",
   "password_missing": "Inserisci una password.",
   "password_again": "Inserisci di nuovo la password.",
   "read_first": "Non è stato ancora salvato nulla. Leggi prima l’avviso alla fine del modulo.",

@@ -28,7 +28,7 @@ func TestSetupAccountRecovery(t *testing.T) {
 	other.gate, fresh.gate = old.gate, old.gate
 
 	secrets := map[string]string{
-		"gate password": strings.TrimPrefix(old.gate, "panel:"),
+		"gate password": strings.TrimPrefix(old.gate, "team:"),
 		"authorization": base64.StdEncoding.EncodeToString([]byte(old.gate)),
 	}
 	signIn := func(b *browser, link, name, label string) {

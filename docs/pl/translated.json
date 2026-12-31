@@ -5,7 +5,7 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "8d882e1faa17aa835068762a8ef5c49740cbc828",
+    "english": "394974b84649b2618b7faae19d38b1e7683ff9e3",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain commands-on-the-server what-php-reports",
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain #letting-only-some-addresses-in #lost-access #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
@@ -25,9 +25,9 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "5d623b338ff8db92b15f303d9af6ca9e51daa1cd",
-    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access other-databases deleting-a-database if-a-database-does-not-work",
-    "links": "#direct-access backups.md#restoring-a-site notifications.md sites.md#what-a-site-reaches"
+    "english": "e2659d84848fac6743b7746b059c5593886ffbd8",
+    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access checking-the-certificate other-databases deleting-a-database if-a-database-does-not-work",
+    "links": "#checking-the-certificate #direct-access backups.md#restoring-a-site notifications.md sites.md#what-a-site-reaches"
   },
   "deployment.md": {
     "english": "9681acc42113a398f4ec3bd7b438d3031bb37b59",

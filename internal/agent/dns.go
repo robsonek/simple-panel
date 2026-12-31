@@ -284,3 +284,19 @@ func allAddresses() ([]netip.Addr, error) {
 	}
 	return all, nil
 }
+
+// MainAddress returns the address that the server uses for connections to the
+// internet. Nothing is sent: this only asks the kernel for the route.
+func MainAddress() (netip.Addr, error) {
+	// Addresses for documentation, which only the default route covers.
+	for _, target := range []string{"192.0.2.1:9", "[2001:db8::1]:9"} {
+		conn, err := net.Dial("udp", target)
+		if err != nil {
+			continue
+		}
+		address := conn.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Unmap()
+		conn.Close()
+		return address.WithZone(""), nil
+	}
+	return netip.Addr{}, errors.New("the server has no default route, so its address is not known")
+}

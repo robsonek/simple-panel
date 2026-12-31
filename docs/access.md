@@ -102,10 +102,9 @@ When you delete an account, its owner still knows some things: the password in f
 
 Run these commands on the server, in an SSH session as its administrator.
 
-- **The password in front of the panel is lost.** The first command makes a new one, which everybody needs from then on. The second one has the server ask for none any more:
+- **The password in front of the panel is lost, or its user name.** This command has the server ask for none any more. Then sign in as always, and [set a new one](#a-password-in-front-of-the-panel):
 
   ```sh
-  sudo simple-panel access reset
   sudo simple-panel access off
   ```
 
@@ -177,10 +176,10 @@ sudo passwd "$USER"
 A new server shows the sign-in to everybody who can reach the panel. You can have nginx ask for a user name and a password before that. Then nobody sees anything of the panel without them, and a mistake in the sign-in itself could only be used by somebody who knows them. They are the same for all accounts.
 
 1. Open the page **Server**, and choose **Change** beside **Password in front of the panel**.
-2. Enter a user name, a password of at least 12 characters and a code, and choose **Ask for a password**. Save both in your password manager: the password cannot be shown later.
+2. Enter a user name that is hard to guess, a password of at least 12 characters and a code, and choose **Ask for a password**. Save both in your password manager: the password cannot be shown later.
 3. The browser asks for them within seconds. Reload the pages of the panel that are open elsewhere, or they go on sending what they had.
 
-To change them, do the same again. If you leave **New password** empty, the present one stays. To take the password away, choose **Remove the password** there. The list of [addresses that are not asked for it](#addresses-that-are-not-asked-for-it) goes with it. On the server, `sudo simple-panel access reset` makes a new password for the user name `panel`, also if there was none, and `sudo simple-panel access off` takes it away.
+To change them, do the same again. If you leave **New password** empty, the present one stays. To take the password away, choose **Remove the password** there. The list of [addresses that are not asked for it](#addresses-that-are-not-asked-for-it) goes with it. On the server, `sudo simple-panel access off` does the same, also if nobody knows the password any more.
 
 ### Addresses that are not asked for it
 
@@ -239,7 +238,7 @@ Most things happen in the browser. New accounts, which addresses can reach the p
 | `sudo simple-panel status` | says what needs attention, see [Status on the command line](status.md) |
 | `sudo simple-panel ssh confirm` | turns off SSH logins with a password, and as root unless root is the administrator |
 | `sudo simple-panel domain NAME` | gives the panel another domain |
-| `sudo simple-panel access reset` | makes a new [password in front of the panel](#a-password-in-front-of-the-panel), also if there was none; `access off` takes it away |
+| `sudo simple-panel access off` | takes the [password in front of the panel](#a-password-in-front-of-the-panel) away, for example if it is lost |
 | `sudo simple-panel access allow ADDRESS` | lets only these addresses reach the panel; `--any` ends that |
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |
 | `sudo simple-panel site delete DOMAIN` | deletes a site after a last backup, once you have entered its name; `--yes` for scripts |

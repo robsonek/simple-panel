@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func TestAllowAccess(t *testing.T) {
 		t.Errorf("list %q", got)
 	}
 	// The setup keeps it.
-	h.statuses = func(string) int { return 403 }
+	h.statuses = func() int { return 403 }
 	h.mustSetup(answers())
 	if h.read(allowList) != want {
 		t.Error("the setup changed the list")
@@ -55,7 +56,7 @@ func TestAllowAccess(t *testing.T) {
 	}
 	delete(h.fail, "nginx -t")
 	// The reload is only a signal.
-	h.statuses = func(string) int { return 403 }
+	h.statuses = func() int { return 403 }
 	if err := h.AllowAccess(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "nginx does not use the new list") {
 		t.Errorf("%v", err)
 	}
@@ -86,20 +87,21 @@ func TestAllowAccessRefusesAListForNobody(t *testing.T) {
 
 func TestTheAuditLogHasWhatRootDoes(t *testing.T) {
 	h := ready(t)
+	h.withGate()
 	h.audited = nil
 	for _, do := range []func() error{
 		func() error {
 			return h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.7", "2001:db8::/32"})))
 		},
 		func() error { return h.AllowAccess(t.Context(), nil) },
-		func() error { return h.ResetGate(t.Context()) },
+		func() error { return h.RemoveGate(t.Context()) },
 		func() error { return h.setup(answers()) },
 	} {
 		if err := do(); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if want := []string{"gate.allow 192.0.2.7/32 2001:db8::/32", "gate.allow everybody", "gate.password panel", "server.setup"}; !slices.Equal(h.audited, want) {
+	if want := []string{"gate.allow 192.0.2.7/32 2001:db8::/32", "gate.allow everybody", "gate.off team", "server.setup"}; !slices.Equal(h.audited, want) {
 		t.Errorf("%q, want %q", h.audited, want)
 	}
 	// Commands of other packages. There is no log before the panel has run.
@@ -112,42 +114,30 @@ func TestTheAuditLogHasWhatRootDoes(t *testing.T) {
 	}
 	// Without the log the change counts nevertheless.
 	h.fail["simple-panel audit"] = "database is locked"
-	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "not in the audit log of the panel") {
+	if err := h.RemoveGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "not in the audit log of the panel") {
 		t.Errorf("%v\n%s", err, h.out)
 	}
 }
 
-func TestResetGate(t *testing.T) {
-	h := ready(t)
-	h.withGate()
-	before := h.read(gatePasswords)
-	h.fail["reload-or-restart nginx"] = "broken"
-	if err := h.ResetGate(t.Context()); err == nil || h.read(gatePasswords) != before || strings.Contains(h.out.String(), "Password") {
-		t.Errorf("not rolled back: %v\n%s", err, h.out)
-	}
-	delete(h.fail, "reload-or-restart nginx")
-	if err := h.ResetGate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	password := h.field("Password:")
-	if got := h.read(gatePasswords); got == before || got != "panel:"+sha512crypt(password)+"\n" {
-		t.Errorf("password %q, file %q", password, got)
-	}
-	for _, want := range []string{"Reload every open page of the panel", "sudo simple-panel access off"} {
-		if !strings.Contains(h.out.String(), want) {
-			t.Errorf("the output lacks %q:\n%s", want, h.out)
-		}
-	}
-}
+// theGate is a password in front of the panel as the agent writes it.
+const theGate = "team:$6$salt$hash\n"
 
-// withGate has nginx ask for a password, as servers did before there was a choice.
+// withGate has nginx ask for it, as the page Server does.
 func (h *host) withGate() {
 	h.t.Helper()
 	h.start(h.root)
-	if err := h.ResetGate(h.t.Context()); err != nil {
+	if err := h.load(); err != nil {
 		h.t.Fatal(err)
 	}
-	h.out.Reset()
+	h.write(gatePasswords, theGate)
+	if err := os.Chmod(h.at(gatePasswords), 0o640); err != nil {
+		h.t.Fatal(err)
+	}
+	next := *h.record
+	next.NoGate = false
+	if _, err := h.changePanel(h.t.Context(), next); err != nil {
+		h.t.Fatal(err)
+	}
 }
 
 func (h *host) gateIs(on bool) {
@@ -180,7 +170,7 @@ func TestLaterSetupWithoutItsRecord(t *testing.T) {
 		if err := h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.0/24"}))); err != nil {
 			t.Fatal(err)
 		}
-		h.statuses = func(string) int { return http.StatusForbidden } // this server is not in the list
+		h.statuses = func() int { return http.StatusForbidden } // this server is not in the list
 		h.write(firewall.Path, `{"SSH": ["192.0.2.0/24"], "Rules": [{"Port": "8080", "Proto": "tcp", "From": "192.0.2.0/24"}]}`)
 		h.mustSetup(*h.Earlier())
 		h.enabled[backupTimer.unit] = "disabled"
@@ -203,14 +193,19 @@ func TestLaterSetupWithoutItsRecord(t *testing.T) {
 			t.Errorf("lost %v, domain %q", lost, domain)
 		}
 	}
-	// With the password gone as well, only the virtual host says that there was one. There is a new one then.
+	// With the password gone as well, only the virtual host says that there was one. That stays, and there is a way in.
 	h := ready(t)
 	h.withGate()
 	h.remove(agentSetupPath)
 	h.remove(gatePasswords)
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "sudo simple-panel access off") || !strings.Contains(h.loaded["nginx.service"], "auth_basic_user_file") {
+		t.Errorf("without the record and the password: %v", err)
+	}
+	if err := h.RemoveGate(t.Context()); err != nil {
+		t.Error(err)
+	}
+	h.gateIs(false)
 	h.mustSetup(answers())
-	h.gateIs(true)
-	h.field("Password:")
 	// The key that the administrator gives now is there afterwards, although a later setup brings none back.
 	h = ready(t)
 	h.remove(agentSetupPath)
@@ -238,14 +233,14 @@ func TestLaterSetupWithoutItsRecord(t *testing.T) {
 	}
 }
 
-func TestRootTurnsTheGateOnAndOff(t *testing.T) {
+func TestRootTurnsTheGateOff(t *testing.T) {
 	h := ready(t)
 	h.gateIs(false)
 	h.withGate()
 	h.gateIs(true)
 	h.mustSetup(answers()) // keeps it
 	h.gateIs(true)
-	if !strings.Contains(h.out.String(), "For a new one: sudo simple-panel access reset") {
+	if !strings.Contains(h.out.String(), "Change it on the page Server. If you have forgotten it, run this first: sudo simple-panel access off") {
 		t.Errorf("%s", h.out)
 	}
 	for _, fails := range []string{"nginx -t", "reload-or-restart nginx"} {
@@ -263,25 +258,17 @@ func TestRootTurnsTheGateOnAndOff(t *testing.T) {
 		}
 		h.gateIs(false)
 	}
-	if out := h.out.String(); !strings.Contains(out, "asks for no password in front of the panel any more") || !strings.Contains(out, "sudo simple-panel access allow ADDRESS") {
+	if out := h.out.String(); !strings.Contains(out, "asks for no password in front of the panel any more") || !strings.Contains(out, "sudo simple-panel access allow ADDRESS") || !strings.Contains(out, "choose a user name and a password on the page Server") {
 		t.Errorf("%s", out)
 	}
-	if h.audited[0] != "gate.off panel" {
+	if h.audited[0] != "gate.off team" {
 		t.Errorf("audit log: %q", h.audited)
-	}
-	for _, fails := range []string{"nginx -t", "reload-or-restart nginx"} {
-		h.fail[fails] = "broken"
-		if err := h.ResetGate(t.Context()); err == nil {
-			t.Errorf("%s fails, and that is no error", fails)
-		}
-		delete(h.fail, fails)
-		h.gateIs(false)
 	}
 	h.mustSetup(answers())
 	h.gateIs(false)
 }
 
-// The addresses that the panel has left out stay with another password, and go with the password.
+// The addresses that the panel has left out stay in every later run, and go with the password.
 func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
 	h := ready(t)
 	h.withGate()
@@ -292,78 +279,68 @@ func TestCommandsOfRootKnowTheAddressesThatAreNotAsked(t *testing.T) {
 	}
 	h.mustSetup(answers())
 	golden(t, "panel-ungated.conf", []byte(h.read(panelConf)))
-	if err := h.ResetGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "These are not asked for it:\n  192.0.2.7/32\n  2001:db8:1:2::/64\n") || !strings.Contains(h.loaded["nginx.service"], "192.0.2.7/32 off;") {
-		t.Errorf("%v\n%s", err, h.out)
-	}
 	if err := h.RemoveGate(t.Context()); err != nil || !strings.Contains(h.out.String(), "The list of addresses that were not asked for it is gone") || strings.Contains(h.read(agentSetupPath), "192.0.2.7") || strings.Contains(h.read(panelConf), "$panel_asks") {
 		t.Errorf("%v\n%s", err, h.read(panelConf))
 	}
 }
 
-// Root's commands lead out of every state: they write the virtual host whatever the record says.
-func TestRootRepairsWhatNginxAsksFor(t *testing.T) {
-	off := func(h *host) error { return h.RemoveGate(t.Context()) }
-	on := func(h *host) error { return h.ResetGate(t.Context()) }
+// The command of root leads out of every state in which nobody gets in: it writes the virtual host whatever the record, the file and
+// the virtual host say. The setup names it where it can know that.
+func TestRootGetsInAgain(t *testing.T) {
+	const none = "no file"
 	for name, c := range map[string]struct {
-		was    bool // what the record says
-		byHand bool // and what nginx has is the work of somebody
-		do     func(*host) error
-		after  bool
+		record    bool // what it says
+		host      bool // whether the virtual host asks
+		passwords string
+		named     bool // by the setup
 	}{
-		"off, and it asks, cut off":           {false, false, off, false},
-		"off, and it asks, by hand":           {false, true, off, false},
-		"on, and it does not ask, cut off":    {true, false, on, true},
-		"on, and it does not ask, by hand":    {true, true, on, true},
-		"on, and it does not ask, turned off": {true, true, off, false},
+		"in order":                      {true, true, theGate, false},
+		"the file is gone":              {true, true, none, true},
+		"the file is empty":             {true, true, "", true},
+		"no name in it":                 {true, true, "# mine\n:x\n", true},
+		"a name without a password":     {true, true, "team:\n", true},
+		"the record says nothing of it": {false, true, theGate, false},
+		"nor of a file that is gone":    {false, true, none, false},
+		"the virtual host does not ask": {true, false, none, true},
 	} {
 		h := ready(t)
 		without := h.read(panelConf)
 		h.withGate()
-		other := h.read(panelConf)
-		if c.was {
-			other = without
-		} else if err := h.RemoveGate(t.Context()); err != nil {
-			t.Fatal(err)
-		} else {
-			h.write(gatePasswords, "panel:x\n")
+		if h.write(gatePasswords, c.passwords); c.passwords == none {
+			h.remove(gatePasswords)
 		}
-		if c.byHand {
-			other += "# mine\n"
+		if !c.record {
+			h.write(agentSetupPath, strings.Replace(h.read(agentSetupPath), `"NoGate": false`, `"NoGate": true`, 1))
 		}
-		h.write(panelConf, other)
-		h.out.Reset()
-		if err := c.do(h); err != nil {
+		if !c.host {
+			h.write(panelConf, without+"# mine\n")
+		}
+		if err := h.setup(answers()); (err != nil) != c.named || c.named && !strings.Contains(err.Error(), "there is no password in "+gatePasswords+", so nobody gets past it; to sign in without it, run: sudo simple-panel access off") {
+			t.Errorf("%s: the setup says %v", name, err)
+		}
+		if err := h.RemoveGate(t.Context()); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		h.gateIs(c.after)
+		h.gateIs(false)
+		h.mustSetup(answers())
+		h.gateIs(false)
 	}
 }
 
-// The password is only shown once, so it is shown even if nginx does not ask for it, and then without a promise.
-func TestResetGateSaysOnlyWhatIsSo(t *testing.T) {
-	h := ready(t)
-	h.statuses = func(string) int { return 200 }
-	err := h.ResetGate(t.Context())
-	if out := h.out.String(); err == nil || !strings.Contains(err.Error(), "status 200 instead of 401") || strings.Contains(out, "The panel asks for these first") || h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
-		t.Errorf("%v\n%s", err, out)
-	}
-}
-
-// A record that is there decides, whatever became of the password. Without any record, the setup refuses a server that has
-// nginx already.
+// The password that is there stays. Without one, nobody could get in, and "access off" only works once the setup has ended.
 func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
 	const none = "no file"
 	for name, c := range map[string]struct {
 		record, passwords string
 		gate              bool
 	}{
-		"with a password":             {`"NoGate": false,`, "panel:x\n", true},
-		"with an empty file":          {`"NoGate": false,`, "", true},
-		"without a word about it":     {"", "panel:x\n", true},
-		"without a word and a file":   {"", none, true},
-		"turned on":                   {`"NoGate": false,`, none, true},
+		"with a password":             {`"NoGate": false,`, theGate, true},
+		"with an empty file":          {`"NoGate": false,`, "", false},
+		"without a word about it":     {"", theGate, true},
+		"without a word and a file":   {"", none, false},
+		"turned on":                   {`"NoGate": false,`, none, false},
 		"without one":                 {`"NoGate": true,`, none, false},
-		"without one, a file is left": {`"NoGate": true,`, "panel:x\n", false},
+		"without one, a file is left": {`"NoGate": true,`, theGate, false},
 	} {
 		h := ready(t)
 		h.withGate()
@@ -378,8 +355,8 @@ func TestASetupThatNeverEndedKeepsTheGate(t *testing.T) {
 		if asks := strings.Contains(h.loaded["nginx.service"], "auth_basic_user_file"); asks != c.gate || strings.Contains(h.read(agentSetupPath), `"NoGate": true`) == c.gate {
 			t.Errorf("%s: nginx asks for a password: %v\n%s", name, asks, h.read(agentSetupPath))
 		}
-		if c.gate && h.read(gatePasswords) != "panel:"+sha512crypt(h.field("Password:"))+"\n" {
-			t.Errorf("%s: the new password was not shown:\n%s", name, h.out)
+		if c.gate && h.read(gatePasswords) != theGate {
+			t.Errorf("%s: another password: %s", name, h.read(gatePasswords))
 		}
 	}
 }
@@ -476,7 +453,7 @@ func TestCommandsNeedAFinishedSetup(t *testing.T) {
 	h := newHost(t)
 	for name, err := range map[string]error{
 		"access allow": h.AllowAccess(t.Context(), nil),
-		"access reset": h.ResetGate(t.Context()),
+		"access off":   h.RemoveGate(t.Context()),
 		"user reset":   h.ResetUser(t.Context(), "bob"),
 		"user add":     h.AddUser(t.Context(), "bob"),
 		"user delete":  h.DeleteUser(t.Context(), "bob"),

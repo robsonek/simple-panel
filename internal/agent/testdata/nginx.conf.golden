@@ -21,6 +21,13 @@ http {
     sendfile on;
     tcp_nopush on;
     server_tokens off;
+    # Directories of its own. "nginx -t" without -c goes by /etc/nginx/nginx.conf and gives those that are built into nginx to
+    # the user there. This nginx could then store no upload and no large answer until its next reload.
+    client_body_temp_path /var/cache/nginx/simple-panel-body;
+    proxy_temp_path /var/cache/nginx/simple-panel-proxy;
+    fastcgi_temp_path /var/cache/nginx/simple-panel-fastcgi;
+    uwsgi_temp_path /var/cache/nginx/simple-panel-uwsgi;
+    scgi_temp_path /var/cache/nginx/simple-panel-scgi;
     # For many names of the greatest possible length.
     server_names_hash_bucket_size 512;
     server_names_hash_max_size 8192;

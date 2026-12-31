@@ -1392,7 +1392,6 @@ func recoverServer(t *testing.T) {
 	// The panel shows them.
 	outsideNetwork(t)
 	b := newBrowser(clientIP(2))
-	b.gate = out.gate(t)
 	b.signIn(t, "admin", b.createAccount(t, out.link(t), "admin"))
 	sites := b.get(t, "/sites")
 	path := regexp.MustCompile(`href="(/sites/\d+)"[^>]*>\s*(?:<[^>]*>)*\s*shop\.test`).FindStringSubmatch(sites.body)
