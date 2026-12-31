@@ -131,10 +131,9 @@ func TestWhereEachNameEnds(t *testing.T) {
 					use.plain = append(use.plain, name)
 				}
 			}
-			conf := string(vhostFile(spec, use).data)
 			// An earlier name leads to the present one, wherever that ends.
 			spec.Former = []ident.Domain{domain(t, was)}
-			conf = string(vhostFile(spec, use).data)
+			conf := string(vhostFile(spec, use).data)
 			ends := append(slices.Clone(tt.ends[:]), tt.ends[0], tt.ends[2])
 			if slices.Contains(use.plain, a) {
 				ends[5] = tt.ends[0]

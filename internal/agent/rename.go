@@ -156,7 +156,7 @@ func (a *Agent) checkName(ctx context.Context, req api.SiteName, _ rpc.Progress)
 	}
 	if conflict != nil || slices.Contains(panel, name) {
 		verdict.State = api.NameTaken
-		return verdict, nil
+		return verdict, nil //nolint:nilerr // the verdict says it
 	}
 	verdict.State = api.NameUnknown
 	if verdict.Server, err = a.addresses(); err != nil {

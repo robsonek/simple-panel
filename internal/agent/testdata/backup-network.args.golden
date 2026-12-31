@@ -8,6 +8,6 @@
 --wait
 --pipe
 -- /usr/bin/simple-panel backup network
---site=a.test
+--first-name=a.test
 --from=local
 --snapshot=ID
