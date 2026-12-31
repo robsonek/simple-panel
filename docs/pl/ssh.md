@@ -67,7 +67,7 @@ Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je adminis
    ```
 
 2. Uruchom `sudo simple-panel setup`, zanim SSH odczyta ten plik. Polecenie otworzy nowy port w zaporze, dla tych samych osób co dotychczasowy. Na końcu zgłosi błąd, bo SSH jeszcze nie używa tego portu.
-3. Uruchom `sudo systemctl reload ssh`. Nie zamykaj swojej sesji i zaloguj się w drugiej: `ssh -p 2222` i adres jak dotąd.
+3. Uruchom `sudo sshd -t && sudo systemctl reload ssh`. Nie zamykaj swojej sesji i zaloguj się w drugiej: `ssh -p 2222` i adres jak dotąd.
 4. Uruchom `sudo simple-panel setup` jeszcze raz. Zamknie to poprzedni port.
 
 Jeśli najpierw przeładujesz SSH, zapora nie wpuści Cię na nowym porcie. Otwarta sesja działa dalej: uruchom w niej instalator.
@@ -85,17 +85,17 @@ Jeśli SSH nadal używa też poprzedniego portu, wiersz `Port` jest jeszcze w in
 
 Komunikat „The SSH server may not have read its configuration for sites” na zakładce **SSH** znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do żadnej witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.
 
-Panel sam każe serwerowi SSH jeszcze raz wczytać pliki, ale nie wtedy, gdy mogłoby to odciąć Ci dostęp albo gdy konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:
+Panel sam każe serwerowi SSH jeszcze raz wczytać pliki, ale nie wtedy, gdy mogłoby to wpuścić więcej osób, odciąć Ci dostęp albo gdy konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:
 
 - **Plik serwera SSH został zmieniony, a serwer jeszcze go nie wczytał.** Najczęściej chodzi właśnie o to. Przed aktualizacją pulpit mówi, w starej wersji po angielsku, „Somebody has changed the files of the SSH server, and it has not read them since”: jeśli załatwisz to najpierw, witryny pozostaną otwarte.
 - **Jego konfiguracja nie działa.** `sudo sshd -t` podaje wiersz z błędem. Popraw go.
-- **Nasłuchuje na innym porcie, niż mówi jego konfiguracja.** Wykonaj `sudo simple-panel setup`, które mówi, co zrobić, a nie polecenie poniżej: zapora może Cię nie wpuścić na nowym porcie.
-- **Na serwerze jest Twój własny użytkownik, którego nazwa zaczyna się od `sp_`,** tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Polecenie poniżej otwiera witryny znów także bez tego.
+- **Nasłuchuje na innym porcie, niż mówi jego konfiguracja.** Nie przeładowuj SSH przed pierwszym krokiem poniżej: zapora może Cię jeszcze nie wpuścić na nowym porcie.
+- **Ma wiersz `Include`, którego nie ma w Debianie, albo dowiązanie w miejscu pliku lub katalogu.** Przenieś zawartość do plików w `/etc/ssh/sshd_config.d` i usuń ten wiersz albo umieść tam prawdziwy plik lub katalog. Same dwa kroki poniżej często wtedy nie wystarczą.
+- **Na serwerze jest Twój własny użytkownik, którego nazwa zaczyna się od `sp_`,** tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Dwa kroki poniżej otwierają witryny znów także bez tego.
 
-Potem każ serwerowi wczytać pliki. Nie zamykaj swojej sesji, dopóki nie zalogujesz się w drugiej, bo to polecenie włącza także to, co ktoś zmienił:
+Potem każ serwerowi wczytać pliki:
 
-```sh
-sudo sshd -t && sudo systemctl reload ssh
-```
+1. Uruchom `sudo simple-panel setup`. Polecenie mówi, czy po tym, co ktoś zmienił, nadal się zalogujesz i czy SSH będzie wtedy przyjmować hasła albo użytkownika root.
+2. Jeśli nie ma nic przeciwko, a Ty chcesz tego, o czym mówi, uruchom `sudo sshd -t && sudo systemctl reload ssh`. Nie zamykaj swojej sesji, dopóki nie zalogujesz się w drugiej.
 
 W ciągu pięciu minut witryny są znów otwarte.

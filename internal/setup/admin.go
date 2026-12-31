@@ -623,7 +623,7 @@ func (s *Setup) checkKeyIsRead(ctx context.Context, name string, key ident.SSHKe
 			for _, line := range always {
 				reason += " (" + line.Where() + ")"
 			}
-			return "", refuse(reason, advice+" and run: systemctl reload ssh")
+			return "", refuse(reason, advice)
 		case len(some) > 0 && limit == "":
 			limit = fmt.Sprintf("SSH does not accept the key of %s on some connections, because %s.", name, some[0].Where())
 		}

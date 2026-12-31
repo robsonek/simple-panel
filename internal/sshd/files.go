@@ -153,6 +153,37 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 	return lines, paths, dirs, err
 }
 
+// Unusual returns what is not as Debian has it, and what to do about that, or "". Only a file in DropInDir is seen to have gone, by
+// the time of the directory. With another Include, or a link in the way, nobody could say that for certain.
+func Unusual(root string) (string, error) {
+	for _, path := range []string{"/etc/ssh", mainFile, DropInDir} {
+		info, err := os.Lstat(filepath.Join(root, path))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if info == nil || info.Mode()&os.ModeSymlink != 0 {
+			return path + " is gone or a link. Put a real one there, with what belongs into it", nil
+		}
+	}
+	lines, err := Lines(root)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range lines {
+		if strings.EqualFold(line.Keyword, "Include") && slices.ContainsFunc(line.Args, func(pattern string) bool { return !isDropIns(pattern) }) {
+			return line.Where() + ". Put what it includes into a file in " + DropInDir + ", and delete that line", nil
+		}
+	}
+	return "", nil
+}
+
+// Watched returns whatever changes together with the configuration of sshd: its files, also those without a line, and the
+// directories from which it includes some, because only these tell that a file has gone. Not all of it need be there.
+func Watched(root string) ([]string, error) {
+	_, paths, dirs, err := load(root)
+	return append(append(paths, DropInDir), dirs...), err
+}
+
 // Stale reports whether somebody has changed the files of the configuration after the
 // running server has read them. "sshd -T" starts a new program, which tells what is in the
 // files and not what the server does. changedAt is Changed, but for tests, which cannot set that time.
@@ -199,7 +230,7 @@ func Changed(path string) (time.Time, error) {
 // newer reports whether changed is true for a file of the configuration. since is when the
 // running server has read them.
 func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path string, since int64) (bool, error)) (bool, error) {
-	_, paths, dirs, err := load(root)
+	paths, err := Watched(root)
 	if err != nil {
 		return false, err
 	}
@@ -216,7 +247,7 @@ func newer(ctx context.Context, r sysrun.Runner, root string, changed func(path 
 	if err != nil {
 		return false, fmt.Errorf("systemd does not say since when the SSH server runs: %q", answer)
 	}
-	for _, path := range append(append(paths, DropInDir), dirs...) {
+	for _, path := range paths {
 		found, err := changed(filepath.Join(root, path), since)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -270,6 +301,11 @@ func Overrides(options string) bool {
 	return false
 }
 
+// isDropIns reports whether an argument of Include is the one that Debian has.
+func isDropIns(pattern string) bool {
+	return pattern == DropInDir+"/*.conf" || pattern == "sshd_config.d/*.conf" // in /etc/ssh
+}
+
 // IncludesDropIns reports whether sshd reads DropInDir for all connections. conf
 // is the text of sshd_config.
 func IncludesDropIns(conf string) bool {
@@ -279,9 +315,7 @@ func IncludesDropIns(conf string) bool {
 		case len(fields) == 0:
 		case strings.EqualFold(fields[0], "Match"):
 			return false
-		case strings.EqualFold(fields[0], "Include") && slices.ContainsFunc(fields[1:], func(pattern string) bool {
-			return pattern == DropInDir+"/*.conf" || pattern == "sshd_config.d/*.conf" // in /etc/ssh
-		}):
+		case strings.EqualFold(fields[0], "Include") && slices.ContainsFunc(fields[1:], isDropIns):
 			return true
 		}
 	}
@@ -438,7 +472,7 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 		default:
 			advice = fmt.Sprintf("Change it to %q", line.Keyword+" "+strings.Join(kept, " "))
 		}
-		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
+		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: sudo simple-panel setup", name, found, advice)
 	}
 	if limit != "" {
 		return limit, nil

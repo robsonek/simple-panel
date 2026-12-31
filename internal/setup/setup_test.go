@@ -821,7 +821,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 
 		// SSH.
 		"sshd has older files": {func(h *host) { h.sshRead = time.Now().Add(-time.Hour) }, repaired(func(h *host) bool {
-			return !h.sshRead.IsZero() && strings.Contains(h.out.String(), "Note: somebody has changed the files of the SSH server after it has read them. The setup leaves that as it is. If you are sure")
+			return !h.sshRead.IsZero() && strings.Contains(h.out.String(), "Note: somebody has changed the files of the SSH server after it has read them. The setup leaves that as it is. With these files, SSH accepts passwords")
 		})},
 		"a file of tomorrow": {func(h *host) {
 			h.sshRead = time.Now().Add(-time.Hour)

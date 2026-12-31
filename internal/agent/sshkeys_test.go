@@ -327,6 +327,13 @@ func (s *server) mustRemove(path string) {
 	}
 }
 
+func (s *server) mustRemoveAll(path string) {
+	s.t.Helper()
+	if err := os.RemoveAll(s.at(path)); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
 func (s *server) has(path string) bool {
 	s.t.Helper()
 	ok, err := s.exists(path)
@@ -572,6 +579,14 @@ func wantReported(t *testing.T, err error, wants ...string) {
 	}
 }
 
+// closedBy has a file of the owner turn passwords off, which sshd has read. Whatever is written afterwards is later.
+func (s *sshServer) closedBy(path string) {
+	s.t.Helper()
+	s.write(path, "PasswordAuthentication no\nKbdInteractiveAuthentication no\n")
+	s.readSSH()
+	s.laterThanSSH()
+}
+
 // What nobody has told the running server yet must not take effect because of a
 // site: it could lock the administrator out.
 func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
@@ -588,7 +603,7 @@ func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
 			if err := os.Chtimes(s.at("/etc/ssh/sshd_config.d/60-users.conf"), late, late); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"/etc/ssh/sshd_config.d/60-users.conf", "systemctl reload ssh"}},
+		}, []string{"/etc/ssh/sshd_config.d/60-users.conf", "sudo simple-panel setup", "sudo systemctl reload ssh"}},
 		"a removed file": {func(s *sshServer) {
 			if err := os.Remove(s.at("/etc/ssh/sshd_config.d/50-provider.conf")); err != nil {
 				t.Fatal(err)
@@ -597,7 +612,26 @@ func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
 			if err := os.Chtimes(s.at("/etc/ssh/sshd_config.d"), late, late); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"/etc/ssh/sshd_config.d", "systemctl reload ssh"}},
+		}, []string{"/etc/ssh/sshd_config.d", "sudo simple-panel setup", "sudo systemctl reload ssh"}},
+		"an emptied file": {func(s *sshServer) {
+			s.closedBy("/etc/ssh/sshd_config.d/40-own.conf")
+			s.write("/etc/ssh/sshd_config.d/40-own.conf", "")
+		}, []string{"/etc/ssh/sshd_config.d/40-own.conf was changed", "sudo simple-panel setup"}},
+		"a link that leads elsewhere now, above what another Include names": {func(s *sshServer) {
+			for _, dir := range []string{"/etc/ssh/a/x", "/etc/ssh/b/x"} {
+				if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.link("a", "/etc/ssh/own")
+			s.write("/etc/ssh/sshd_config", "Include own/x/*.conf\n"+s.read("/etc/ssh/sshd_config"))
+			s.closedBy("/etc/ssh/own/x/a.conf")
+			s.link("b", "/etc/ssh/own")
+		}, []string{`/etc/ssh/sshd_config has the line "Include own/x/*.conf"`, sshd.DropInDir, "sudo simple-panel setup"}},
+		"the directory is gone": {func(s *sshServer) {
+			s.closedBy("/etc/ssh/sshd_config.d/00-simple-panel.conf")
+			s.mustRemoveAll(sshd.DropInDir)
+		}, []string{sshd.DropInDir + " is gone or a link", "sudo simple-panel setup"}},
 		"not running": {func(s *sshServer) {
 			s.write("/proc/net/tcp", "")
 		}, []string{"no SSH server is running"}},
@@ -1349,7 +1383,8 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 // The ports of all SSH servers together are those of the files, but that of the panel would get a new one.
 func TestAFileThatWasNotReadWithASecondServer(t *testing.T) {
 	const other = "/etc/ssh/sshd_config.d/50-provider.conf"
-	for content, want := range map[string]string{"X11Forwarding no\n": "simple-panel setup", "Port 22\nPort 2222\n": "simple-panel setup"} {
+	const want = "sudo simple-panel setup"
+	for _, content := range []string{"X11Forwarding no\n", "Port 22\nPort 2222\n"} {
 		s := newSSHServer(t)
 		spec := staticSite(t, "a.test")
 		s.apply(spec)
@@ -1360,7 +1395,7 @@ func TestAFileThatWasNotReadWithASecondServer(t *testing.T) {
 		s.laterThanSSH()
 		s.write(other, content)
 		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla))
-		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "reload ssh") {
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", content, err)
 		}
 	}

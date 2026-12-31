@@ -88,7 +88,7 @@ func TestExceptionsOfSSHAreReported(t *testing.T) {
 	ssh = api.SSHStatus{Unclear: true}
 	wantText(t, "unclear", p.get("/jobs"), unclear)
 	ssh = api.SSHStatus{Stale: true}
-	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "sudo systemctl reload ssh", "keep that session open", "in a second terminal")
+	wantText(t, "stale", p.get("/jobs"), "it has not read them since", "Do not have it read them yet", "they may let in more people", "sudo simple-panel setup")
 	// The firewall may not let anybody in at the new port, so nobody is told to have it read the files.
 	ssh = api.SSHStatus{Stale: true, OtherPort: true}
 	page := p.get("/jobs")
