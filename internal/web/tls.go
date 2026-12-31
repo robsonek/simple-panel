@@ -301,7 +301,7 @@ func (s *server) askTLS(ctx context.Context, site store.Site, tab *tlsTab) {
 	if state.Error != "" { // it waits for up to a day then, and says until when only as long as that is ahead
 		pause += day
 	}
-	// It only looks while a name is missing, so after a change of the site it can have been long ago.
+	// It only looks while a name is missing or something was wrong with one at the last look, so after a change of the site it can have been long ago.
 	changing := site.Status() == store.SiteWorking || s.now().Sub(site.Job.FinishedAt) < checksPause
 	tab.Stalled = !changing && state.Next.IsZero() && !state.Checked.IsZero() && s.now().Sub(state.Checked) > pause
 	switch {
