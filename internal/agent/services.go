@@ -198,7 +198,7 @@ func (a *Agent) restartSitePHP(ctx context.Context, ref api.SiteRef, p rpc.Progr
 		return struct{}{}, err
 	}
 	if !runsPHP(spec) {
-		return struct{}{}, rpc.Conflict(ref.Domain.String() + " runs no PHP")
+		return struct{}{}, rpc.Conflict(spec.Name().String() + " runs no PHP")
 	}
 	defer a.begin(ref.Domain)()
 	p("Testing the configuration of PHP")

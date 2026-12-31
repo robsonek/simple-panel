@@ -432,7 +432,7 @@ func (a *Agent) checkSite(ctx context.Context, domain ident.Domain) error {
 		return err
 	}
 	if acct, ok := accts.Users[ident.DeriveSiteUser(domain).String()]; !ok || acct.Domain != domain {
-		return rpc.Conflict(fmt.Sprintf("the site %s does not exist on this server", domain))
+		return rpc.Conflict(fmt.Sprintf("the site %s does not exist on this server", a.called(domain)))
 	}
 	kind, err := a.unfinished(domain.String())
 	if err != nil {
@@ -515,7 +515,7 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	name := req.Name.String()
 	switch db, ok := dbs.Databases[name]; {
 	case !ok || db.Site != req.Site:
-		return none, noDatabase(req.Site, req.Name)
+		return none, a.noDatabase(req.Site, req.Name)
 	case db.ID != req.ID:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this page was opened, so its password was not changed; load the page again", name))
 	case db.Passwords != req.Passwords:
@@ -528,8 +528,8 @@ func withoutID(name ident.DBName) error {
 	return rpc.Invalid(fmt.Sprintf("the ID is missing that says which database %s is meant, so nothing was changed", name))
 }
 
-func noDatabase(site ident.Domain, name ident.DBName) error {
-	return rpc.Conflict(fmt.Sprintf("the site %s has no database %s", site, name))
+func (a *Agent) noDatabase(site ident.Domain, name ident.DBName) error {
+	return rpc.Conflict(fmt.Sprintf("the site %s has no database %s", a.called(site), name))
 }
 
 // dropDatabase implements api.OpDBDrop.
@@ -556,11 +556,11 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 			return none, rpc.Failed("cannot ask MariaDB, so nothing was deleted", err)
 		}
 		if there != "" {
-			return none, noDatabase(req.Site, req.Name) // somebody else has made it
+			return none, a.noDatabase(req.Site, req.Name) // somebody else has made it
 		}
 		return none, nil // gone already
 	case db.Site != req.Site:
-		return none, noDatabase(req.Site, req.Name)
+		return none, a.noDatabase(req.Site, req.Name)
 	case db.ID != req.ID:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this deletion was asked for, so nothing was deleted", req.Name))
 	}

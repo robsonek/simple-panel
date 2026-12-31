@@ -468,8 +468,7 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 	} else if waits != nil {
 		return nil, false, s.renderDatabases(w, r, http.StatusConflict, site, waits, databasesTab{})
 	}
-	domain := site.Spec.Domain
-	what := texts.Of("sites_databases.ask_delete_unlisted", "name", name, "site", domain)
+	what := texts.Of("sites_databases.ask_delete_unlisted", "name", name, "site", site.Spec.Name())
 	// Without the list, the agent still refuses what is not the site's.
 	if list, err := s.databasesOf(r.Context(), site); err == nil {
 		i := slices.IndexFunc(list.Databases, func(db api.Database) bool { return db.Name == parsed })
@@ -479,7 +478,7 @@ func (s *server) prepareDatabaseDeletion(w http.ResponseWriter, r *http.Request)
 		case list.Databases[i].ID != id:
 			return refuse(texts.Of("sites_databases.created_again"))
 		}
-		what = texts.Of("sites_databases.ask_delete", "name", name, "site", domain, "user", list.Databases[i].User)
+		what = texts.Of("sites_databases.ask_delete", "name", name, "site", site.Spec.Name(), "user", list.Databases[i].User)
 	}
 	if !strings.EqualFold(strings.TrimSpace(r.PostForm.Get("confirm_name")), name) {
 		return refuse(texts.Of("sites_databases.enter_name", "name", name))

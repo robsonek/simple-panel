@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -340,4 +342,48 @@ func TestWhatCannotBeHidden(t *testing.T) {
 	if page := p.get("/"); len(shownOn(page)) != 1 || len(hiddenIn(p.serverReport())) > 0 {
 		t.Errorf("it is hidden, although nobody can tell: %s", page.text())
 	}
+}
+
+// What is hidden belongs to the site and not to its name: it goes on with the site, and not with whoever has the name then.
+func TestHiddenForASiteThatGetsAnotherName(t *testing.T) {
+	p := newCalmSite(t)
+	p.state.Attention, p.tls.Names = "", nil
+	d := p.site.Spec.Domain
+	before := p.agent
+	of := d // whose files are gone
+	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
+		answer, err := before(op, req, progress)
+		if check, ok := answer.(api.SiteCheck); ok {
+			check.Sites = slices.Clone(check.Sites)
+			for i := range check.Sites {
+				if check.Sites[i].Domain == of {
+					check.Sites[i].State = api.SiteNoFiles
+				}
+			}
+			return check, err
+		}
+		return answer, err
+	})
+	if res := p.confirm(p.hide(firstName)); !res.redirectsTo("/") {
+		t.Fatalf("%d %s", res.StatusCode, res.text())
+	}
+	hidden := func(when string, want ...string) {
+		t.Helper()
+		if err := p.forgetHidden(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if keys := hiddenIn(p.serverReport()); !slices.Equal(keys, want) {
+			t.Errorf("%s: %q is hidden, want %q", when, keys, want)
+		}
+	}
+	hidden("before", "site-damaged")
+	p.isCalledOtherwise()
+	hidden("with another name", "site-damaged")
+	// The other site gets the name, and the same trouble. That of the first one is over.
+	if _, err := p.Store.UpdateSite(t.Context(), p.other.ID, p.latest(p.other.ID).Version(), func(spec *api.SiteSpec) { spec.Main = d }, "Change", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+	of = p.other.Spec.Domain
+	hidden("another site with the first name")
 }

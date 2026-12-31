@@ -741,7 +741,7 @@ func (a *Agent) listFiles(ctx context.Context, _ struct{}, _ rpc.Progress) (api.
 	}
 	for _, domain := range slices.SortedFunc(maps.Keys(last.Sites), func(x, y ident.Domain) int { return strings.Compare(x.String(), y.String()) }) {
 		if due, err := a.staleSite(domain); err != nil || due {
-			list.Problems = append(list.Problems, domain.String()+": "+last.Sites[domain])
+			list.Problems = append(list.Problems, a.called(domain)+": "+last.Sites[domain])
 		}
 	}
 	for _, part := range slices.Sorted(maps.Keys(stale)) {

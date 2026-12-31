@@ -294,10 +294,10 @@ func (a *Agent) restartVersion(ctx context.Context, version ident.PHPVersion, do
 		if outcome.busy {
 			rest = sites[i:]
 		} else if outcome.reason != "" {
-			left = append(left, "- "+name+": "+outcome.reason)
+			left = append(left, "- "+a.called(domain)+": "+outcome.reason)
 		}
 		if outcome.others != "" && len(rest) > 0 {
-			left = append(left, "- "+listSites(rest)+": not restarted, because "+outcome.others)
+			left = append(left, "- "+listSites(a.calledAll(rest))+": not restarted, because "+outcome.others)
 			break
 		}
 	}
@@ -361,11 +361,11 @@ func (a *Agent) restartWithVersion(ctx context.Context, domain ident.Domain, ver
 	if err := a.testPool(ctx, spec, uid); err != nil {
 		return problem(err)
 	}
-	p("Restarting the PHP of " + domain.String())
+	p("Restarting the PHP of " + a.called(domain))
 	if err := a.restartUnit(ctx, unit, restartLimit, func(string) {}); err != nil {
 		outcome := problem(err)
 		// It may be the extension. What runs is better than what does not come back.
-		outcome.others = domain.String() + " did not come back"
+		outcome.others = a.called(domain) + " did not come back"
 		return outcome
 	}
 	return programs()
@@ -420,6 +420,9 @@ func (a *Agent) withoutExtensions(ctx context.Context, installed map[string][]st
 				outdated[name] = append(outdated[name], site)
 			}
 		}
+	}
+	for name, sites := range outdated {
+		outdated[name] = a.calledAll(sites) // only for people
 	}
 	return outdated, nil
 }

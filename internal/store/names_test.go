@@ -129,4 +129,31 @@ func TestTheNamesOfASiteAfterItsJob(t *testing.T) {
 	change(func(spec *api.SiteSpec) { spec.Enabled = true })
 	finish(t, s, JobFailed)
 	wants("a later change that has failed", after)
+
+// While a site is being restored, its present name is kept for it, and nobody creates one with its first name. Otherwise that is free.
+func TestTheNamesOfASiteThatIsBeingRestored(t *testing.T) {
+	s := openTemp(t)
+	first, called := domain(t, "shop.example"), domain(t, "old.example")
+	if _, err := s.RestoreUnlisted(t.Context(), api.SiteRestore{Site: first, Place: api.BackupLocal, Snapshot: "x"}, called, "Restore", 0, testTime); err != nil {
+		t.Fatal(err)
+	}
+	for what, tt := range map[string]struct {
+		spec  api.SiteSpec
+		taken ident.Domain
+	}{
+		"a new site with its present name": {api.SiteSpec{Domain: called}, called},
+		"a new site with its first name":   {api.SiteSpec{Domain: first}, first},
+		"its present name as an alias":     {api.SiteSpec{Domain: domain(t, "x.example"), Aliases: []ident.Domain{called}}, called},
+		"its first name as an alias":       {api.SiteSpec{Domain: domain(t, "x.example"), Aliases: []ident.Domain{first}}, ident.Domain{}},
+	} {
+		err := s.CheckNames(t.Context(), 0, tt.spec)
+		var taken *ErrDomainTaken
+		if tt.taken == (ident.Domain{}) && err != nil || tt.taken != (ident.Domain{}) && (!errors.As(err, &taken) || !taken.Restoring || taken.Name != tt.taken) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	var taken *ErrDomainTaken
+	if _, err := s.RestoreUnlisted(t.Context(), api.SiteRestore{Site: first, Place: api.BackupLocal, Snapshot: "y"}, first, "Restore", 0, testTime); !errors.As(err, &taken) || !taken.Restoring {
+		t.Errorf("the same site from another backup: %v", err)
+	}
 }

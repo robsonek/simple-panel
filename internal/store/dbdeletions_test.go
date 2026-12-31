@@ -59,22 +59,27 @@ func TestAFailedDeletionStaysUntilItIsRepaired(t *testing.T) {
 			callIt(t, s.Store, s.site, "called.example")
 			audit(s, api.OpDBResetPassword, "called.example shop", "ok", later)
 		}, false},
-		"one that failed":               {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "failed", later) }, true},
-		"one from before":               {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "ok", drop-1) }, true},
-		"one of another database":       {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop_2", "ok", later) }, true},
-		"one of another site":           {func(s fixture) { audit(s, api.OpDBResetPassword, "b.example shop", "ok", later) }, true},
-		"created again":                 {func(s fixture) { audit(s, api.OpDBCreate, "a.example shop", "ok", later) }, false},
-		"something else in the log":     {func(s fixture) { audit(s, api.OpDBDrop, "a.example shop", "ok", later) }, true},
-		"deleted after all":             {func(s fixture) { deletion(s, "a.example", "shop", "first", JobSucceeded, later) }, false},
-		"deleted with another ID":       {func(s fixture) { deletion(s, "a.example", "shop", "x", JobSucceeded, later) }, false},
-		"another one with this name":    {func(s fixture) { deletion(s, "a.example", "shop", "x", JobFailed, later) }, true},
-		"another one with this ID":      {func(s fixture) { deletion(s, "a.example", "blog", "first", JobSucceeded, later) }, true},
-		"the same names, another site":  {func(s fixture) { deletion(s, "b.example", "shop", "first", JobSucceeded, later) }, true},
-		"failed once more":              {func(s fixture) { deletion(s, "a.example", "shop", "first", JobInterrupted, later) }, false}, // that one stays
-		"the site was deleted":          {func(s fixture) { job(s, api.OpSiteDelete, `{"Domain":"a.example"}`, JobSucceeded, later) }, false},
-		"the site was not deleted":      {func(s fixture) { job(s, api.OpSiteDelete, `{"Domain":"a.example"}`, JobFailed, later) }, true},
-		"another site was deleted":      {func(s fixture) { job(s, api.OpSiteDelete, `{"Domain":"b.example"}`, JobSucceeded, later) }, true},
-		"the panel has no site of that": {func(s fixture) { s.mustExec(t, "UPDATE sites SET domain = 'c.example'") }, false},
+		"a new password, and then a third name": {func(s fixture) {
+			site := callIt(t, s.Store, s.site, "called.example")
+			audit(s, api.OpDBResetPassword, "called.example shop", "ok", later)
+			callIt(t, s.Store, site, "third.example")
+		}, false},
+		"one that failed":                      {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "failed", later) }, true},
+		"one from before":                      {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop", "ok", drop-1) }, true},
+		"one of another database":              {func(s fixture) { audit(s, api.OpDBResetPassword, "a.example shop_2", "ok", later) }, true},
+		"the name is that of another site now": {func(s fixture) { audit(s, api.OpDBResetPassword, "b.example shop", "ok", later) }, false}, // so the database is gone
+		"created again":                        {func(s fixture) { audit(s, api.OpDBCreate, "a.example shop", "ok", later) }, false},
+		"something else in the log":            {func(s fixture) { audit(s, api.OpDBDrop, "a.example shop", "ok", later) }, true},
+		"deleted after all":                    {func(s fixture) { deletion(s, "a.example", "shop", "first", JobSucceeded, later) }, false},
+		"deleted with another ID":              {func(s fixture) { deletion(s, "a.example", "shop", "x", JobSucceeded, later) }, false},
+		"another one with this name":           {func(s fixture) { deletion(s, "a.example", "shop", "x", JobFailed, later) }, true},
+		"another one with this ID":             {func(s fixture) { deletion(s, "a.example", "blog", "first", JobSucceeded, later) }, true},
+		"the same names, another site":         {func(s fixture) { deletion(s, "b.example", "shop", "first", JobSucceeded, later) }, true},
+		"failed once more":                     {func(s fixture) { deletion(s, "a.example", "shop", "first", JobInterrupted, later) }, false}, // that one stays
+		"the site was deleted":                 {func(s fixture) { job(s, api.OpSiteDelete, `{"Domain":"a.example"}`, JobSucceeded, later) }, false},
+		"the site was not deleted":             {func(s fixture) { job(s, api.OpSiteDelete, `{"Domain":"a.example"}`, JobFailed, later) }, true},
+		"another site was deleted":             {func(s fixture) { job(s, api.OpSiteDelete, `{"Domain":"b.example"}`, JobSucceeded, later) }, true},
+		"the panel has no site of that":        {func(s fixture) { s.mustExec(t, "UPDATE sites SET domain = 'c.example'") }, false},
 	} {
 		s := fixture{Store: openTemp(t)}
 		var err error
@@ -166,16 +171,18 @@ func (s *Store) planOf(t *testing.T, query string, args ...any) (plan string) {
 // one if the query has the condition of the index, word for word.
 func TestTheDeletionsAreFoundByIndexes(t *testing.T) {
 	s := openTemp(t)
+	// All of that one, because the site can have had any name then. It has nothing but new databases and passwords.
+	const inAudit = "SCAN audit USING INDEX database_repairs"
 	for first, plan := range map[string]string{
 		"SEARCH jobs USING INDEX database_deletions": s.planOf(t, deletionsOfSite, "a.example"),
 		"SEARCH jobs USING INDEX jobs_by_status":     s.planOf(t, failedDeletions),
 	} {
-		for _, want := range []string{first, "SEARCH later USING INDEX database_deletions", "SEARCH gone USING INDEX site_deletions", "SEARCH audit USING INDEX database_repairs"} {
+		for _, want := range []string{first, "SEARCH later USING INDEX database_deletions", "SEARCH gone USING INDEX site_deletions", inAudit} {
 			if !strings.Contains(plan, want) {
 				t.Errorf("no %q in\n%s", want, plan)
 			}
 		}
-		if strings.Contains(plan, "SCAN") {
+		if strings.Contains(strings.ReplaceAll(plan, inAudit, ""), "SCAN") {
 			t.Errorf("something is read from beginning to end:\n%s", plan)
 		}
 	}

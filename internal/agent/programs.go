@@ -827,7 +827,7 @@ func (a *Agent) setPrograms(ctx context.Context, req api.ProgramsApply, p rpc.Pr
 			return nil, rpc.Conflict(fmt.Sprintf("the server has the program %s of %s already, which the panel did not know. Nothing was changed. The tab Programs shows how it is there", program.Name, a.called(req.Site)))
 		}
 	}
-	p("Setting up the programs of " + req.Site.String())
+	p("Setting up the programs of " + a.called(req.Site))
 	others := slices.DeleteFunc(slices.Clone(present), func(program api.Program) bool {
 		return slices.Contains(req.Remove, program.Name) || slices.ContainsFunc(req.Programs, func(known api.Program) bool { return known.Name == program.Name })
 	})

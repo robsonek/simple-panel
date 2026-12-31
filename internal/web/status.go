@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -142,6 +143,7 @@ func (s *server) agentState(ctx context.Context, h *health) string {
 
 // addTo adds the warnings and what is not known, for the server as on the dashboard: with SSH, which is on every page.
 func (h *health) addTo(r *status.Report) {
+	r.FirstNames = h.firstNames()
 	warnings := h.Warnings
 	if r.About == status.AboutServer {
 		warnings = append(h.sshTroubles(), warnings...)
@@ -509,6 +511,12 @@ func (f *siteFacts) cronJob(id int64) *api.CronJobStatus {
 // ErrNotListed means that the panel has no such site.
 var ErrNotListed = errors.New("the panel does not list this site. If it has just come to the server, for example from a backup, the panel takes it over once somebody opens the page Sites")
 
+// calledOtherwise is ErrNotListed for a first name.
+type calledOtherwise string
+
+func (e calledOtherwise) Error() string        { return string(e) }
+func (e calledOtherwise) Is(target error) bool { return target == ErrNotListed }
+
 // SiteReport says how one site is: what the dashboard warns about, what the overview of the site does, and how its cron
 // jobs and backups went. If owner is set, the user of the site reads it, who must not learn anything about the server or
 // other sites from it.
@@ -525,6 +533,13 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 	site, err := find(ctx, domain)
 	if err != nil {
 		return status.Report{}, err
+	}
+	if site == nil && !owner {
+		if other, err := s.siteNamed(ctx, domain); err != nil {
+			return status.Report{}, err
+		} else if other != nil {
+			return status.Report{}, calledOtherwise(fmt.Sprintf("%s is called %s now, so say that name", domain, other.Spec.Name()))
+		}
 	}
 	if site == nil {
 		return status.Report{}, ErrNotListed

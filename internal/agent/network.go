@@ -1299,7 +1299,7 @@ func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
 	if len(sites.all) > 0 {
 		var names []string
 		for _, site := range sites.all {
-			names = append(names, site.spec.Domain.String())
+			names = append(names, site.spec.Name().String())
 		}
 		return "What these sites reach in the network stays as it is, also after a restart of the server: " + strings.Join(names, ", ") + ". The rules for that stay with them, in " + networkRules + " and " + networkUnit + ".\n" +
 			"To change it, install SimplePanel again. To let all of them reach everything without it, run as root what follows. A new installation closes them again.\n" + openAll, nil

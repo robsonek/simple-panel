@@ -89,7 +89,7 @@
   "any_certificate": "`{target}`, with any certificate",
   "public_dir": "Public directory",
   "more": "Directory, logs and system user",
-  "first_name": "Inside of the server, the site keeps its first name, so nothing in it stops working.",
+  "first_name": "Inside the server, the site keeps its first name, so nothing in it stops working.",
   "dir": "Directory",
   "logs": "Logs",
   "user": "System user"

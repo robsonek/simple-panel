@@ -202,7 +202,7 @@ func (a *Agent) remoteObjects(ctx context.Context, name string) (string, error) 
 func (a *Agent) remoteOf(dbs databases, site ident.Domain, name ident.DBName, id string) (database, error) {
 	switch db, ok := dbs.Databases[name.String()]; {
 	case !ok || db.Site != site:
-		return db, noDatabase(site, name)
+		return db, a.noDatabase(site, name)
 	case db.ID != id:
 		return db, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this was asked for, so nothing was changed; load the page again", name))
 	default:
