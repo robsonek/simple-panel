@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -21,13 +22,19 @@ func TestUpgradeFromVersion080(t *testing.T) {
 	b := setUpWith(t, "/tmp/simple-panel_released.deb", "0.8.0")
 	shop, static := phpSpec(t, "shop.test", setupPHP), phpSpec(t, "static.test", setupPHP)
 	b.jobSucceeds(t, "shop.test", b.post(t, "/sites", url.Values{"domain": {"shop.test"}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
-	b.jobSucceeds(t, "static.test", b.post(t, "/sites", url.Values{"domain": {"static.test"}, "kind": {"static"}, "public_dir": {"public"}}))
+	b.jobSucceeds(t, "static.test", b.post(t, "/sites", url.Values{"domain": {"static.test"}, "aliases": {"www.static.test"}, "kind": {"static"}, "public_dir": {"public"}}))
 	put(t, shop, "public/index.php", page)
 	put(t, shop, "version", "of the backup")
 	put(t, static, "public/index.html", "static")
 	site := siteOnPage(t, b, "shop.test")
 	access := url.Values{"version": {b.fieldOf(t, site+"/access", "version")}, "redirects": {"/old /new"}, "http3": {"on"}}
 	b.jobSucceeds(t, "the access settings", b.confirm(t, site+"/access", b.post(t, site+"/access", access), "/old"))
+	other := siteOnPage(t, b, "static.test") + "/access"
+	saved := b.post(t, other, url.Values{"version": {b.fieldOf(t, other, "version")}, "main_domain_only": {"on"}})
+	if strings.Contains(saved.body, `name="confirm_code"`) {
+		saved = b.confirm(t, other, saved, "static.test")
+	}
+	b.jobSucceeds(t, "only the main domain", saved)
 	cert, key := newIssuer(t).issue(t, "shop.test")
 	upload := url.Values{"version": {b.fieldOf(t, site+"/tls", "version")}, "certificate": {cert}, "key": {key}, "confirm_code": {b.freshCode(t)}}
 	b.jobSucceeds(t, "a certificate", b.post(t, site+"/tls/upload", upload))
@@ -88,8 +95,22 @@ func TestUpgradeFromVersion080(t *testing.T) {
 	if now := sent("shop.test"); now != before {
 		t.Errorf("shop.test sends other headers: %s\nand has sent: %s", now, before)
 	}
+	// But for one: browsers no longer keep the redirect to the main domain for good, because that can change.
+	const keeps, forgets = "        return 301 $scheme://static.test$request_uri;\n", "        rewrite ^ /.simple-panel-main-domain last;\n"
+	eventually(t, "the redirect to the main domain ends by itself", func() bool {
+		x, err := request("http://www.static.test/x?y=z", nil)
+		return err == nil && x.status == 301 && x.header.Get("Location") == "http://static.test/x?y=z" && x.header.Get("Cache-Control") == "max-age=3600"
+	})
+	location := regexp.MustCompile(`(?s)\n\n    # Browsers may keep this only for a while, because the site can get another main domain\..*?\n    }`)
 	for name, was := range hosts {
-		if now := string(readOptional(vhostOf(name))); now != was {
+		now := string(readOptional(vhostOf(name)))
+		if name == "static.test" {
+			if !strings.Contains(was, keeps) || !strings.Contains(now, forgets) {
+				t.Errorf("the redirect to the main domain: %s\nand before: %s", now, was)
+			}
+			now = strings.Replace(location.ReplaceAllString(now, ""), forgets, keeps, 1)
+		}
+		if now != was {
 			t.Errorf("the virtual host of %s has changed: %s", name, now)
 		}
 	}

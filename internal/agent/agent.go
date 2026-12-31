@@ -163,6 +163,7 @@ type Agent struct {
 	started int          // number of operations so far
 	// deletions are the sites whose last backup is made, or that wait to be deleted after it.
 	deletions map[ident.Domain]bool
+	naming    ident.Domain // the site that is about to get another name, see prepareName
 
 	remoteTrouble string // why the last look at the databases for other addresses has not managed everything, or ""
 	remoteLooks   remoteLooks

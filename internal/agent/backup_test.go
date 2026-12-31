@@ -1396,7 +1396,7 @@ func TestASiteCreatedByHandLeavesTheBackupsOfTheLostOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Join(said, "\n")
-	if strings.Count(text, newest) != 2 || strings.Count(text, "sudo simple-panel backup list --site shop.test") != 2 {
+	if strings.Count(text, newest) != 2 || strings.Count(text, "sudo simple-panel backup list --first-name shop.test") != 2 {
 		t.Errorf("not twice: %s\n\n%s", newest, text)
 	}
 	if err := s.DeleteSite(t.Context(), shop.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {

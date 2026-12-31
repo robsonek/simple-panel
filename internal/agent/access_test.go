@@ -47,6 +47,7 @@ func TestVhostWithAccessGolden(t *testing.T) {
 	php.Aliases = []ident.Domain{domain(t, "www.php.test")}
 	static, disabled, plain := staticSite(t, "static.test"), staticSite(t, "disabled.test"), staticSite(t, "plain.test")
 	plain.Aliases = []ident.Domain{domain(t, "www.plain.test")}
+	static.Aliases = []ident.Domain{domain(t, "www.static.test")}
 	disabled.Enabled = false
 	for name, spec := range map[string]api.SiteSpec{
 		"access-php": php, "access-static": static, "access-disabled": disabled, "access-plain": plain,
@@ -93,6 +94,15 @@ func leadsTo(t *testing.T, conf, scheme, host string) (status int, location stri
 				holds = false
 			case holds && strings.HasPrefix(line, "set "):
 				values[words[1]] = put.Replace(words[2])
+			case holds && strings.HasPrefix(line, "rewrite "): // to a location that only has this
+				_, there, _ := strings.Cut(server, "location = "+words[2]+" {")
+				if !strings.Contains(there[:strings.Index(there, "}")], "expires 1h;") {
+					t.Errorf("browsers keep this for good, and the site can get another name:\n%s", there)
+				}
+				_, there, _ = strings.Cut(there, "return ")
+				words = strings.Fields(there[:strings.Index(there, ";")])
+				status, _ := strconv.Atoi(words[0])
+				return status, put.Replace(words[1])
 			case holds && strings.HasPrefix(line, "return "):
 				status, _ := strconv.Atoi(words[1])
 				return status, put.Replace(words[2])

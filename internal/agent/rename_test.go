@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"context"
+	"fmt"
 	"io/fs"
 	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -76,7 +79,7 @@ func TestAnotherNameChangesOnlyWhatVisitorsSee(t *testing.T) {
 	before := s.everyFile()
 	s.reset()
 	log := s.applied(called(t, spec, "new.test", "old.test"))
-	s.wantOrders("another name", "old.test new.test")
+	s.wantOrders("another name", "new.test old.test")
 	for _, path := range differing(before, s.everyFile()) {
 		if !slices.Contains([]string{specPath(spec.Domain), vhostPath(spec.Domain), certificatePath(spec.Domain), letsencryptPath(spec.Domain), recordPath(spec.Domain)}, path) && !strings.HasPrefix(path, letsencryptDir+"/") {
 			t.Errorf("%s has changed", path)
@@ -87,7 +90,7 @@ func TestAnotherNameChangesOnlyWhatVisitorsSee(t *testing.T) {
 			t.Errorf("PHP or the user is touched: %s", line)
 		}
 	}
-	if !strings.Contains(log, "The site answers for new.test as well, until there is a certificate for it") {
+	if !strings.Contains(log, "Ordering a certificate from Let's Encrypt for new.test, old.test") {
 		t.Errorf("progress:\n%s", log)
 	}
 	conf := s.read(vhostPath(spec.Domain))
@@ -160,30 +163,362 @@ func TestAnotherNameThatIsRefusedAtTheEnd(t *testing.T) {
 	}
 	_, err := s.applyCertified(t.Context(), renamed, quiet)
 	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
-	if s.read(vhostPath(spec.Domain)) != conf || s.read(specPath(spec.Domain)) != record {
-		t.Errorf("the site is not as before:\n%s", s.read(vhostPath(spec.Domain)))
+	asBefore := func(what string) {
+		t.Helper()
+		if s.read(vhostPath(spec.Domain)) != conf || s.read(specPath(spec.Domain)) != record {
+			t.Errorf("%s: the site is not as before:\n%s", what, s.read(vhostPath(spec.Domain)))
+		}
+		if there, err := s.exists(namesPath(spec.Domain)); err != nil || there {
+			t.Errorf("%s: nginx goes on answering for the name: %v %v", what, there, err)
+		}
+		s.uses(what, spec, api.TLSLetsEncrypt, true, "old.test")
 	}
-	s.uses("refused at the end", spec, api.TLSLetsEncrypt, true, "old.test")
+	asBefore("refused at the end")
+	// certbot has one for new.test alone by now. The site does not take it.
+	s.reset()
+	s.tendCertificates(t.Context())
+	if err := s.CertRenewed(t.Context(), "/etc/letsencrypt/live/sp-old.test"); err != nil {
+		t.Error(err)
+	}
+	s.wantOrders("the loop")
+	asBefore("after the loop")
 
 	// What can be known before is said before anything happens.
-	s.reset()
 	_, err = s.applyCertified(t.Context(), renamed, quiet)
 	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
+	php := phpSite(t, "old.test")
+	version, err := ident.ParsePHPVersion("8.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	php.PHP.Version = version
+	renamed = called(t, spec, "new.test")
+	renamed.Kind, renamed.PHP = php.Kind, php.PHP
+	_, err = s.applyCertified(t.Context(), renamed, quiet)
+	wantError(t, err, rpc.CodeConflict, "PHP 8.1")
 	s.wantOrders("refused at once")
+	asBefore("refused at once")
 }
 
-// Somebody has changed the DNS first, so the present name leads nowhere.
+// The present name is served all the time as it was, until nginx gets the new one together with its certificate. Meanwhile, nginx
+// answers the challenges for the new names, over https as well: a proxy such as Cloudflare can send Let's Encrypt there.
+func TestTheSiteStaysAsItIsWhileANameIsCertified(t *testing.T) {
+	s := newTLS(t)
+	for _, name := range []string{"old.test", "www.old.test", "new.test", "www.new.test"} {
+		s.records[name] = ownAddress
+	}
+	spec := leSite(t, "old.test", "www.old.test")
+	s.apply(spec)
+	to := called(t, spec, "new.test", "old.test", "www.old.test")
+	to.Aliases = []ident.Domain{domain(t, "www.new.test")}
+	before := s.everyFile()
+	s.reset()
+	s.during = func() {
+		if left := slices.DeleteFunc(differing(before, s.everyFile()), func(path string) bool {
+			return path == recordPath(spec.Domain) || strings.HasPrefix(path, "/var/lib/simple-panel/written")
+		}); !slices.Equal(left, []string{namesPath(spec.Domain)}) {
+			t.Errorf("changed while the certificate is ordered: %q", left)
+		}
+		golden(t, "names.conf", []byte(s.read(namesPath(spec.Domain))))
+		s.tendLeftNames()
+		if there, _ := s.exists(namesPath(spec.Domain)); !there {
+			t.Error("the loop has taken the file away from the order")
+		}
+	}
+	s.apply(to)
+	s.wantOrders("a name with www", "new.test www.new.test old.test www.old.test")
+	if there, _ := s.exists(namesPath(spec.Domain)); there {
+		t.Error("the file for the challenges is still there")
+	}
+	s.uses("the new name", to, api.TLSLetsEncrypt, true, "new.test", "www.new.test", "old.test", "www.old.test")
+}
+
+func (s *tlsServer) tendLeftNames() {
+	s.t.Helper()
+	if err := s.forgetLeftNames(s.t.Context()); err != nil {
+		s.t.Error(err)
+	}
+}
+
+// Neither a present name whose DNS is gone nor an alias that Let's Encrypt refuses keeps a site from another name.
 func TestAnotherNameWhileThePresentOneIsGone(t *testing.T) {
 	for _, records := range []string{"", "error", "203.0.113.5"} {
 		s := newTLS(t)
-		s.records["old.test"], s.records["www.old.test"], s.records["new.test"] = ownAddress, ownAddress, ownAddress
+		s.records["old.test"], s.records["www.old.test"], s.records["new.test"], s.answers["203.0.113.5"] = ownAddress, ownAddress, ownAddress, "hello"
 		spec := leSite(t, "old.test", "www.old.test")
 		s.apply(spec)
 		s.reset()
 		s.records["old.test"] = records
-		s.apply(called(t, spec, "new.test"))
-		s.wantOrders(records, "www.old.test new.test")
-		s.uses(records, called(t, spec, "new.test"), api.TLSLetsEncrypt, true, "www.old.test", "new.test")
+		s.during = func() { s.uses("meanwhile", spec, api.TLSLetsEncrypt, true, "old.test", "www.old.test") }
+		renamed := called(t, spec, "new.test", "old.test")
+		s.apply(renamed)
+		s.wantOrders(records, "new.test www.old.test")
+		s.uses(records, renamed, api.TLSLetsEncrypt, true, "new.test", "www.old.test")
+		if state := s.tls(spec); state.Names[2].Name != "old.test" || state.Names[2].Covered || state.Names[2].Problem == "" {
+			t.Errorf("the page does not say what is wrong with the earlier name: %+v", state.Names)
+		}
+	}
+}
+
+func TestAnotherNameWithAnAliasThatIsRefused(t *testing.T) {
+	const caa = "  Domain: www.old.test\n  Type:   caa\n  Detail: x\n"
+	for _, known := range []bool{false, true} {
+		s := newTLS(t)
+		s.records["old.test"], s.records["www.old.test"], s.records["new.test"] = ownAddress, ownAddress, ownAddress
+		spec := leSite(t, "old.test", "www.old.test")
+		if known {
+			s.refuse = caa
+		}
+		s.apply(spec)
+		s.refuse = ""
+		s.time = s.time.Add(time.Hour)
+		s.tendCertificates(t.Context())
+		s.during = func() {
+			calls := s.Calls()
+			s.refuse = ""
+			if slices.Contains(calls[len(calls)-1].Args, "www.old.test") {
+				s.refuse = caa
+			}
+		}
+		s.reset()
+		renamed := called(t, spec, "new.test", "old.test")
+		s.apply(renamed)
+		want := []string{"new.test www.old.test old.test", "new.test old.test"}
+		if known {
+			want = want[1:]
+		}
+		s.wantOrders("with a refused alias", want...)
+		s.uses("with a refused alias", renamed, api.TLSLetsEncrypt, true, "new.test", "old.test")
+	}
+}
+
+// The panel stops while certbot works. The change goes on: the site has the new name afterwards, or just what it had.
+func TestTheClientLeavesWhileANameIsCertified(t *testing.T) {
+	for _, refuse := range []string{"", "  Domain: new.test\n  Type:   caa\n  Detail: x\n"} {
+		s := newTLS(t)
+		s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+		spec := leSite(t, "old.test")
+		s.apply(spec)
+		before := s.everyFile()
+		client, leave := context.WithCancel(t.Context())
+		s.during = func() { leave(); s.refuse = refuse }
+		renamed := called(t, spec, "new.test")
+		_, err := s.applyCertified(rpc.Attached(t.Context(), client), renamed, quiet)
+		if refuse == "" {
+			if err != nil {
+				t.Error(err)
+			}
+			s.uses("the client has left", renamed, api.TLSLetsEncrypt, true, "new.test")
+			continue
+		}
+		wantError(t, err, rpc.CodeConflict, "the site keeps the name old.test")
+		if left := differing(before, s.everyFile()); !slices.Equal(left, []string{recordPath(spec.Domain)}) {
+			t.Errorf("changed: %q", left)
+		}
+	}
+	// Nothing begins for a client that has left before.
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := leSite(t, "old.test")
+	s.apply(spec)
+	s.reset()
+	client, leave := context.WithCancel(t.Context())
+	leave()
+	if _, err := s.applyCertified(rpc.Attached(t.Context(), client), called(t, spec, "new.test"), quiet); err == nil {
+		t.Error("it began")
+	}
+	s.wantOrders("for nobody")
+}
+
+// An agent that is killed during the order leaves the site as it was, and a file that only answers challenges.
+func TestTheAgentIsKilledWhileANameIsCertified(t *testing.T) {
+	for _, again := range []string{"", "  Domain: new.test\n  Type:   caa\n  Detail: x\n"} {
+		s := newTLS(t)
+		s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+		spec := leSite(t, "old.test")
+		s.apply(spec)
+		conf := s.read(vhostPath(spec.Domain))
+		renamed := called(t, spec, "new.test")
+		s.during = func() { panic("killed") }
+		func() {
+			defer func() { _ = recover() }()
+			s.apply(renamed)
+		}()
+		s.during = nil
+		if there, _ := s.exists(namesPath(spec.Domain)); !there || s.read(vhostPath(spec.Domain)) != conf {
+			t.Errorf("after the kill: %v\n%s", there, s.read(vhostPath(spec.Domain)))
+		}
+		if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
+			t.Errorf("after the kill: %+v", state)
+		}
+		s.refuse = again
+		if again == "" {
+			s.apply(renamed)
+			s.uses("asked again", renamed, api.TLSLetsEncrypt, true, "new.test")
+		} else {
+			s.naming = ident.Domain{} // the next agent knows nothing of it
+			s.reset()
+			s.tendCertificates(t.Context())
+			s.wantOrders("the loop")
+			_, err := s.applyCertified(t.Context(), renamed, quiet)
+			wantError(t, err, rpc.CodeConflict, "the site keeps the name old.test")
+			// So the name is free.
+			other := staticSite(t, "other.test")
+			other.Aliases = []ident.Domain{domain(t, "new.test")}
+			s.apply(other)
+			s.uses("refused later", spec, api.TLSLetsEncrypt, true, "old.test")
+		}
+		if there, _ := s.exists(namesPath(spec.Domain)); there {
+			t.Error("the file for the challenges is still there")
+		}
+	}
+}
+
+// What Let's Encrypt has said about its limits counts for the names that the site has kept, too.
+func TestALimitDuringAChangeOfTheName(t *testing.T) {
+	s := newTLS(t)
+	s.records["old.test"], s.records["www.old.test"], s.records["new.test"] = ownAddress, "", ownAddress
+	spec := leSite(t, "old.test", "www.old.test")
+	s.apply(spec)
+	s.records["www.old.test"] = ownAddress
+	s.refuse = limitWordsOf(s.time.Add(48 * time.Hour))
+	_, err := s.applyCertified(t.Context(), called(t, spec, "new.test", "old.test"), quiet)
+	wantError(t, err, rpc.CodeConflict, "Let's Encrypt itself refuses this for now")
+	s.reset()
+	for range 8 {
+		s.time = s.time.Add(5 * time.Hour)
+		s.tendCertificates(t.Context())
+	}
+	s.wantOrders("before the time that Let's Encrypt has said")
+	s.time, s.refuse = s.time.Add(9*time.Hour), ""
+	s.tendCertificates(t.Context())
+	s.wantOrders("after it", "old.test www.old.test")
+}
+
+func TestAnotherNameWithManyAliases(t *testing.T) {
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := leSite(t, "old.test")
+	for i := range api.MaxAliases {
+		name := fmt.Sprintf("a%d.old.test", i)
+		s.records[name] = ownAddress
+		spec.Aliases = append(spec.Aliases, domain(t, name))
+	}
+	s.apply(spec)
+	_, err := s.applyCertified(t.Context(), called(t, spec, "new.test", "old.test"), quiet)
+	wantError(t, err, rpc.CodeInvalid, "at most 50 aliases and earlier names together, and this would be 51")
+	s.apply(called(t, spec, "new.test"))
+}
+
+// Certificates go by the first name of a site and by the domain of the panel, so these are never the same, whatever the site is called.
+func TestThePanelAndAFirstName(t *testing.T) {
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := leSite(t, "old.test")
+	s.apply(spec)
+	s.apply(called(t, spec, "new.test"))
+	for name, want := range map[string]string{"old.test": "new.test, which had it first", "new.test": "new.test", "free.test": ""} {
+		if owner, err := s.nameOwner(domain(t, name)); err != nil || owner != want {
+			t.Errorf("the panel asks for %s: %q %v, want %q", name, owner, err, want)
+		}
+	}
+	// The other way round, also for a site that a backup brings along.
+	s.write(SetupPath, `{"Finished": true, "Domain": "panel.test"}`)
+	hidden := called(t, leSite(t, "panel.test"), "other.test")
+	for _, isNew := range []bool{false, true} {
+		_, err := s.applyRequested(t.Context(), api.SiteApply{SiteSpec: hidden, New: isNew}, quiet)
+		wantError(t, err, rpc.CodeConflict, "by its first name panel.test, which is the address of the panel")
+	}
+}
+
+// Whatever is left of a creation that was cut off, nobody creates a site over the one that had the name first.
+func TestANewSiteOverAnInterruptedOne(t *testing.T) {
+	s := newServer(t)
+	spec := staticSite(t, "a.test")
+	s.apply(spec)
+	s.apply(called(t, spec, "b.test"))
+	if err := s.mark("a.test", markApply); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec, New: true}, quiet)
+	wantError(t, err, rpc.CodeConflict, "a.test was the first name of the site b.test")
+}
+
+// A command to copy never means the site that has the name by now.
+func TestCommandsAboutASiteWhoseNameAnotherOneHas(t *testing.T) {
+	s := newServer(t)
+	a, b := staticSite(t, "shop.test"), staticSite(t, "new.shop.test")
+	s.apply(a)
+	s.apply(b)
+	s.apply(called(t, a, "old.shop.test"))
+	s.apply(called(t, b, "shop.test"))
+	for _, tt := range []struct {
+		site api.SiteSpec
+		want string
+	}{{a, "--site old.shop.test"}, {b, "--site shop.test"}} {
+		if got := s.commandFor("backup list", tt.site.Domain); got != "sudo simple-panel backup list "+tt.want {
+			t.Errorf("%s: %s", tt.site.Domain, got)
+		}
+	}
+	if got := s.commandFor(deletesSite, a.Domain, "--without-backup"); got != "sudo simple-panel site delete old.shop.test --without-backup" {
+		t.Error(got)
+	}
+	s.write(specPath(a.Domain), "{")
+	if got := s.commandFor(deletesSite, a.Domain); got != "sudo simple-panel site delete --first-name shop.test" {
+		t.Errorf("with damaged settings: %s", got)
+	}
+	if err := s.remove(specPath(a.Domain)); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.commandFor("backup restore", a.Domain, "", "--files"); got != "sudo simple-panel backup restore --first-name shop.test --files" {
+		t.Errorf("after the deletion: %s", got)
+	}
+}
+
+// No other place makes such a command, or it could mean another site.
+func TestWhoPrintsCommandsAboutASite(t *testing.T) {
+	written := regexp.MustCompile(`simple-panel (?:site delete|backup \w+ --(?:site|first-name)) (?:%|"|\w)`)
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	for _, path := range files {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if found := written.FindString(string(data)); found != "" {
+			t.Errorf("%s: %q does not come from commandFor", path, found)
+		}
+	}
+}
+
+// Nothing of what a site runs stops or starts for another name.
+func TestAnotherNameOfASiteThatWorks(t *testing.T) {
+	s := newTLS(t)
+	s.write("/proc/meminfo", "MemTotal: 2000000 kB\n")
+	s.withRedisPackages()
+	s.write("/etc/cron.d/.placeholder", "")
+	s.running["cron.service"] = true
+	if err := os.Symlink("/usr/share/zoneinfo/UTC", s.at("/etc/localtime")); err != nil {
+		t.Fatal(err)
+	}
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := phpSite(t, "old.test")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	s.apply(spec)
+	s.mustApplyCron(spec, cronJob(t, 4, "@daily", "true", true))
+	s.mustSetRedis(spec, []string{"main 64"})
+	s.mustSetPrograms(spec, []string{"queue 1 php artisan queue:work"})
+	s.reset()
+	s.apply(called(t, spec, "new.test", "old.test"))
+	for _, line := range s.lines() {
+		if strings.Contains(line, "systemctl") && !strings.Contains(line, " show ") && !strings.Contains(line, "nginx") && !strings.HasSuffix(line, " daemon-reload") {
+			t.Errorf("a change of the name does %s", line)
+		}
 	}
 }
 

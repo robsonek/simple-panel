@@ -239,7 +239,7 @@ func (s *tlsServer) uses(what string, spec api.SiteSpec, source string, redirect
 		s.t.Errorf("%s: redirect is not %v in nginx:\n%s", what, redirect, conf)
 	}
 	for _, name := range state.Names {
-		if redirect && strings.Contains(conf, "if ($host = "+name.Name+") {") == name.Covered {
+		if redirect && slices.Contains(servedNames(spec), name.Name) && strings.Contains(conf, "if ($host = "+name.Name+") {") == name.Covered {
 			s.t.Errorf("%s: %s is in the certificate: %v, and nginx has it stay on http all the same, or not:\n%s", what, name.Name, name.Covered, conf)
 		}
 	}

@@ -9,6 +9,10 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -51,6 +56,50 @@ func opensAllTheTime(roots *x509.CertPool, name string) (stop func() map[string]
 		}
 	})
 	return func() map[string]int { close(end); all.Wait(); return got }
+}
+
+// cloudflareFor is Cloudflare for a name: it sends everybody from http to https, asks this server over https as well, and believes any
+// certificate. Its address is one of theirs, and leads here.
+func cloudflareFor(t *testing.T, name string) {
+	t.Helper()
+	const address = "104.16.0.10"
+	self, err := agent.SelfSigned([]string{name}, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := filepath.Join(t.TempDir(), "edge.pem")
+	if err := os.WriteFile(both, self, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(&url.URL{Scheme: "https", Host: publicIP + ":443"})
+			r.Out.Host = name
+		},
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: name, InsecureSkipVerify: true}},
+	}
+	plain := &http.Server{Addr: "127.0.0.1:18080", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+	})}
+	edge := &http.Server{Addr: "127.0.0.1:18443", Handler: proxy}
+	go func() { _ = plain.ListenAndServe() }()
+	go func() { _ = edge.ListenAndServeTLS(both, both) }()
+	output(t, "/usr/sbin/nft", "add table ip sp_test_edge; add chain ip sp_test_edge out { type nat hook output priority -100; }; "+
+		"add rule ip sp_test_edge out ip daddr "+address+" tcp dport 80 redirect to :18080; add rule ip sp_test_edge out ip daddr "+address+" tcp dport 443 redirect to :18443")
+	t.Cleanup(func() {
+		plain.Close()
+		edge.Close()
+		output(t, "/usr/sbin/nft", "delete table ip sp_test_edge")
+	})
+	points(t, name, address)
+	eventually(t, "Cloudflare sends everybody to https", func() bool {
+		x, err := http.DefaultTransport.RoundTrip(&http.Request{Method: "GET", URL: &url.URL{Scheme: "http", Host: address, Path: "/"}, Host: name})
+		if err != nil {
+			return false
+		}
+		x.Body.Close()
+		return x.Header.Get("Location") == "https://"+name+"/"
+	})
 }
 
 // A site gets another name while people visit it. Whoever comes by the present one notices nothing, whatever happens to the agent.
@@ -140,9 +189,18 @@ func TestTLSAnotherName(t *testing.T) {
 		t.Errorf("after a restore: %d %q", x.status, x.body)
 	}
 
+	// Let's Encrypt follows Cloudflare to https at a name that has no certificate yet.
+	cloudflareFor(t, "cdn.test")
+	if err := apply(called(spec, "cdn.test", "old.test")); err != nil {
+		t.Fatalf("behind Cloudflare: %v\n%s", err, a.logged())
+	}
+	if !trusts(roots, "cdn.test", "443") {
+		t.Error("the name behind Cloudflare is not trusted")
+	}
+
 	// The present name has gone from the DNS, and the agent is killed on the way.
-	points(t, "new.test")
-	present := "new.test"
+	points(t, "cdn.test")
+	present := "cdn.test"
 	for i, wait := range []time.Duration{100 * time.Millisecond, time.Second, 2500 * time.Millisecond} {
 		to := fmt.Sprintf("n%d.test", i)
 		points(t, to, publicIP)
@@ -159,14 +217,16 @@ func TestTLSAnotherName(t *testing.T) {
 		got := stop()
 		t.Logf("killed after %s (%v): %v", wait, err, got)
 		for answer := range got {
-			// The name that goes is not in the new certificate any more, for the moment until the site has the other one.
-			if !slices.Contains([]string{"308 https://" + present + "/", "308 http://" + present + "/", "308 https://" + to + "/"}, answer) {
+			if !slices.Contains([]string{"308 https://" + present + "/", "308 https://" + to + "/"}, answer) {
 				t.Errorf("killed after %s: %q", wait, answer)
 			}
 		}
 		present = to
 		if !trusts(roots, to, "443") {
 			t.Errorf("killed after %s: %s is not trusted", wait, to)
+		}
+		if left, _ := filepath.Glob("/etc/simple-panel/nginx/sites/new~*"); len(left) > 0 {
+			t.Errorf("killed after %s: nginx goes on answering for names that nobody has: %q", wait, left)
 		}
 		checkHealthy(t, spec)
 	}
@@ -186,11 +246,17 @@ func TestTLSAnotherName(t *testing.T) {
 	if x := get(t, "https://n2.test/"); x.body != "n2.test /var/www/old.test/public" {
 		t.Errorf("the first site: %q", x.body)
 	}
-	mustRun(t, "site", "delete", "old.test", "--yes")
-	if exists("/var/www/other.test")() || !exists("/var/www/old.test")() {
+	mustRun(t, "site", "delete", "--first-name", "old.test", "--yes") // which is not the one that is called so
+	if exists("/var/www/old.test")() || !exists("/var/www/other.test")() {
 		t.Error("the wrong site was deleted")
 	}
-	mustDelete(t, spec)
+	if list := string(mustRun(t, "backup", "list", "--first-name", "old.test")); !strings.Contains(list, "before its deletion, called n2.test") {
+		t.Errorf("the backups of the deleted site: %s", list)
+	}
+	mustRun(t, "site", "delete", "old.test", "--yes")
+	if exists("/var/www/other.test")() {
+		t.Error("the site that is called old.test is still there")
+	}
 	if left, _ := simplePanel("backup", "list", "--site", "n2.test"); !strings.Contains(left, "There is no backup") && !strings.Contains(left, "called n2.test") {
 		t.Errorf("after the deletion: %s", left)
 	}

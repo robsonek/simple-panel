@@ -1134,7 +1134,7 @@ func TestTheNextCommandOfARestoreForgetsNothing(t *testing.T) {
 	at := func(days int) time.Time { return s.now().AddDate(0, 0, -days) }
 	r.repos[localAddress].snapshots = []fakeSnapshot{madeAt("a.test", "", at(6)), madeAt("a.test", api.BackupBeforeDeletion, at(5)), madeAt("gone.test", api.BackupBeforeDeletion, at(5))}
 	r.repos[remote].snapshots = []fakeSnapshot{madeAt("gone.test", api.BackupBeforeDeletion, at(1))} // the newer one
-	for place, want := range map[string]string{"": "restore --site gone.test", api.BackupLocal: "restore --site gone.test --from local", api.BackupRemote: "restore --site gone.test --from remote"} {
+	for place, want := range map[string]string{"": "restore --first-name gone.test", api.BackupLocal: "restore --first-name gone.test --from local", api.BackupRemote: "restore --first-name gone.test --from remote"} {
 		var said []string
 		_, _ = s.RestoreAll(t.Context(), place, func(line string) { said = append(said, line) }) // an error where no other site is
 		if !slices.ContainsFunc(said, func(line string) bool { return strings.HasSuffix(line, want) }) {
