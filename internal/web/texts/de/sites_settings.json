@@ -72,6 +72,7 @@
   "ask_name_www": "**Mit www:** Die Website antwortet auch unter {names}.",
   "ask_name_stays": "**Es bleiben:** die Dateien in {dir}, der SSH-Benutzer, Datenbanken, Cronjobs, Programme, Redis und Backups.",
   "ask_name_wordpress": "**WordPress:** hat seine alte Adresse in der Datenbank, und das Panel zeigt danach die Befehle, die sie ändern.",
+  "ask_name_wordpress_www": "**WordPress:** schickt alle zum alten Namen zurück, bis Sie die Befehle ausgeführt haben, die das Panel danach zeigt, bis dahin kommt also niemand hinein.",
   "ask_apply": "Das bringt alle Einstellungen von {site} im Panel auf den Server, auch die ihres Netzwerks.",
   "ask_recreate": "Das erstellt {site} auf dem Server neu, mit den Einstellungen, die das Panel hat, und ohne Dateien oder Datenbanken. Was das Panel noch aufführt ({listed}), kommt zurück, sobald Sie es auf dem jeweiligen Tab erneut einrichten.",
   "ask_recreate_network": "Sie bekommt das Netzwerk, das im Panel für sie eingestellt ist: {network}",

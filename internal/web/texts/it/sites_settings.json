@@ -72,6 +72,7 @@
   "ask_name_www": "**Con www:** il sito risponde anche a {names}.",
   "ask_name_stays": "**Restano:** i file in {dir}, l’utente SSH, i database, i cron job, i programmi, Redis e i backup.",
   "ask_name_wordpress": "**WordPress:** ha il vecchio indirizzo nel database, e poi il pannello mostra i comandi che lo cambiano.",
+  "ask_name_wordpress_www": "**WordPress:** rimanda tutti al vecchio nome finché non esegui i comandi che il pannello mostra dopo, quindi fino ad allora nessuno entra.",
   "ask_apply": "Sul server verranno applicate tutte le impostazioni che il sito {site} ha nel pannello, anche quelle della sua rete.",
   "ask_recreate": "Il sito {site} verrà creato di nuovo sul server, con le impostazioni del pannello e senza alcun file o database. Quello che il pannello elenca ancora ({listed}) torna quando lo applichi nelle rispettive schede.",
   "ask_recreate_network": "Riceve la rete che il pannello ha per questo sito: {network}",

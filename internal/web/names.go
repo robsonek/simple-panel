@@ -177,7 +177,10 @@ func (s *server) prepareName(w http.ResponseWriter, r *http.Request) (descriptio
 	name := spec.Name()
 	lines := []texts.Text{texts.Of("sites_settings.ask_name", "site", site.Spec.Name(), "name", name)}
 	point := func(text texts.Text) { lines = append(lines, texts.Point(text)) }
-	point(texts.Of("sites_settings.ask_name_runs"))
+	circle := knowsAddress(spec) && onlyWWW(site.Spec.Name(), name)
+	if !circle {
+		point(texts.Of("sites_settings.ask_name_runs"))
+	}
 	if unsure {
 		point(texts.Of("sites_settings.ask_name_unknown", "name", name))
 	}
@@ -190,7 +193,10 @@ func (s *server) prepareName(w http.ResponseWriter, r *http.Request) (descriptio
 		point(texts.Of("sites_settings.ask_name_www", "names", also))
 	}
 	point(texts.Of("sites_settings.ask_name_stays", "dir", path.Join(api.WebDir, spec.Domain.String())))
-	if knowsAddress(spec) {
+	switch {
+	case circle:
+		point(texts.Of("sites_settings.ask_name_wordpress_www"))
+	case knowsAddress(spec):
 		point(texts.Of("sites_settings.ask_name_wordpress"))
 	}
 	return s.askedAboutNames(r, site, spec, lines), true, nil
@@ -274,6 +280,12 @@ func (s *server) renderNameForm(w http.ResponseWriter, r *http.Request, status i
 // knowsAddress reports whether the application has its address in its database, for which the panel shows the commands.
 func knowsAddress(spec api.SiteSpec) bool {
 	return spec.PHP != nil && spec.PHP.Preset == api.PresetWordPress
+}
+
+// onlyWWW reports whether one of two names is the other one with www. in front of it. WordPress leads from each of them to the one that it
+// knows, and from no other name, so it goes round in a circle with the redirect of the server until it knows the new one.
+func onlyWWW(x, y ident.Domain) bool {
+	return "www."+x.String() == y.String() || "www."+y.String() == x.String()
 }
 
 // nameStep is what is left to do once a site has another name.

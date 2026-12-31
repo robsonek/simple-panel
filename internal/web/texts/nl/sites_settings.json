@@ -72,6 +72,7 @@
   "ask_name_www": "**Met www:** de website antwoordt ook op {names}.",
   "ask_name_stays": "**Blijven:** de bestanden in {dir}, de SSH-gebruiker, databases, cronjobs, programma's, Redis en back-ups.",
   "ask_name_wordpress": "**WordPress:** heeft het oude adres in de database, en daarna toont het paneel de opdrachten die het wijzigen.",
+  "ask_name_wordpress_www": "**WordPress:** stuurt iedereen terug naar de oude naam totdat je de opdrachten hebt uitgevoerd die het paneel daarna toont, dus tot dan komt niemand binnen.",
   "ask_apply": "Hiermee worden alle instellingen die {site} in het paneel heeft, op de server toegepast, ook die van het netwerk.",
   "ask_recreate": "Hiermee wordt {site} opnieuw aangemaakt op de server, met de instellingen die het paneel heeft en zonder bestanden of databases. Wat het paneel nog in zijn lijsten heeft ({listed}), komt terug zodra je het op het bijbehorende tabblad toepast.",
   "ask_recreate_network": "De website krijgt het netwerk dat het paneel ervoor heeft: {network}",

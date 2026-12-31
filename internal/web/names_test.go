@@ -242,6 +242,22 @@ func TestAnEarlierNameGoes(t *testing.T) {
 	p.wantNames("as another name", "new.example", "www.new.example shop.example", "")
 }
 
+// WordPress leads from www. to the name that it knows, and back, so there is a break then.
+func TestTheQuestionAboutWWWOfWordPress(t *testing.T) {
+	const back, usual = "sends everybody back to the old name until you have run the commands", "has its old address in the database"
+	p := newNamePanel(t)
+	if _, err := p.Store.UpdateSite(t.Context(), p.site.ID, p.latest(p.site.ID).Version(), func(spec *api.SiteSpec) { spec.PHP.Preset = api.PresetWordPress }, "Change", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+	for name, www := range map[string]bool{"www.shop.example": true, "new.example": false} {
+		text := p.rename(name).text()
+		if strings.Contains(text, back) != www || strings.Contains(text, usual) == www || strings.Contains(text, "Without a break") == www {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+}
+
 // WordPress has its address in the database. The commands are those of the documentation.
 func TestWhatIsLeftToDoAfterAnotherName(t *testing.T) {
 	public, err := ident.ParsePublicDir("public")
