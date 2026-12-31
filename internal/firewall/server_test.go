@@ -134,7 +134,15 @@ func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 		"disable":                                                  {},
 		"lost":                                                     {on: true},
 		"left at 3306":                                             {on: true, unsure: true},
-		"left at 25":                                               {on: true, open: true},
+		"allow 3306":                                               {on: true, unsure: true},
+		"allow 3306/udp":                                           {on: true, open: true},
+		"allow from 203.0.113.0/24 to any port 3306 proto tcp": {on: true, unsure: true},
+		"allow from 10.0.0.0/8":                                {on: true, unsure: true},
+		"allow 3000:4000/tcp":                                  {on: true, unsure: true},
+		"allow 'Nginx Full'":                                   {on: true, open: true},
+		"allow 8000:9000/tcp":                                  {on: true, open: true},
+		"allow from 203.0.113.9":                               {on: true, open: true},
+		"left at 25":                                           {on: true, open: true},
 	} {
 		h, networks := newHost(t), []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32")}
 		s := h.server()

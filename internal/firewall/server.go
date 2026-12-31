@@ -177,8 +177,8 @@ func (s Server) OpenDatabases(ctx context.Context, networks []netip.Prefix, ssh 
 var ErrNoIPv6 = errors.New("the firewall has no rules for IPv6")
 
 // LetsIntoDatabases reports whether the firewall is on and refuses whatever no rule lets in, and whether these get in at the port of MariaDB.
-// If a rule of somebody else could keep one of them out, or the kernel still has one about that port that is gone from the files, that is
-// not known. With ErrNoIPv6, those of IPv4 get in.
+// If a rule of somebody else could keep one of them out or let in others, or the kernel still has one about that port that is gone from the
+// files, that is not known. With ErrNoIPv6, those of IPv4 get in.
 func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) (on, open bool, err error) {
 	if on, err = s.Closes(ctx); err != nil || !on {
 		return false, false, err
@@ -193,9 +193,10 @@ func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) 
 	}
 	for _, l := range f.lines {
 		from, unread := ident.ParseNetwork(l.from)
-		if l.closes() && l.mayBeAbout(api.MariaDBPort) && (l.from == "" || unread != nil || slices.ContainsFunc(networks, from.Overlaps)) {
-			return on, false, fmt.Errorf("a rule can keep them out: %s", l)
+		if !l.mayBeAbout(api.MariaDBPort) || unread == nil && (l.closes() && !slices.ContainsFunc(networks, from.Overlaps) || !l.closes() && ident.Covers(networks, from)) {
+			continue
 		}
+		return on, false, fmt.Errorf("a rule can keep them out or let in others: %s", l)
 	}
 	lost, left := compare(f.lines, kernel)
 	if i := slices.IndexFunc(left, func(l line) bool { return l.mayBeAbout(api.MariaDBPort) }); i >= 0 {
@@ -212,8 +213,11 @@ func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) 
 	return on, true, nil
 }
 
-// HasDatabases reports whether the firewall has a rule for that.
+// HasDatabases reports whether the firewall has a rule for that, or is to have one.
 func (s Server) HasDatabases() (bool, error) {
+	if want, _, err := s.Read(); err != nil || len(want.Databases) > 0 {
+		return true, err
+	}
 	f, err := readFiles(s.Root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil // there is no ufw

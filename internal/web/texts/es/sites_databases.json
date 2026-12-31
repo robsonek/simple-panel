@@ -55,7 +55,7 @@
   "direct_no_ipv6": "El firewall de este servidor no tiene reglas para IPv6, así que nadie entra desde una dirección IPv6. Escribe en su lugar una dirección IPv4.",
   "direct_locked": "El panel no deja entrar a nadie en este momento. Vuelve a comprobarlo cada minuto.",
   "direct_locked_why": "El panel no deja entrar a nadie hasta que se resuelva esto: {problem}",
-  "direct_unknown": "No es seguro que el firewall deje entrar a estas direcciones. [Ir a Firewall](firewall)",
+  "direct_unknown": "No es seguro a quién deja entrar el firewall. [Ir a Firewall](firewall)",
   "direct_turn_on": "Activar",
   "direct_turn_off": "Desactivar",
   "direct_change": "Cambiar",

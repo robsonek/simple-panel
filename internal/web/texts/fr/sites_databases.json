@@ -60,7 +60,7 @@
   "direct_no_ipv6": "Le pare-feu de ce serveur n’a pas de règles pour IPv6, donc personne n’entre depuis une adresse IPv6. Saisissez plutôt une adresse IPv4.",
   "direct_locked": "Le panneau ne laisse entrer personne pour le moment. Il vérifie de nouveau chaque minute.",
   "direct_locked_why": "Le panneau ne laisse entrer personne tant que ceci n’est pas résolu : {problem}",
-  "direct_unknown": "Il n’est pas certain que le pare-feu laisse entrer ces adresses. [Aller à la page Pare-feu](firewall)",
+  "direct_unknown": "On ne sait pas avec certitude qui le pare-feu laisse entrer. [Aller à la page Pare-feu](firewall)",
   "direct_turn_on": "Activer",
   "direct_turn_off": "Désactiver",
   "direct_change": "Modifier",

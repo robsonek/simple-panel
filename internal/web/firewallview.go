@@ -164,6 +164,15 @@ func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back boo
 		isForDatabases := port.Purpose == api.DatabasesPurpose
 		if isForDatabases {
 			row.Facts[1], row.Sites = whoGetsIn(state.Databases), sites
+			is := func(kind func(netip.Addr) bool) bool {
+				return slices.ContainsFunc(state.Databases, func(network netip.Prefix) bool { return kind(network.Addr()) })
+			}
+			if isFirewallOn(state) && !state.IPv6 && is(netip.Addr.Is6) { // as on the tab
+				row.Says = []texts.Text{texts.Of("sites_databases.direct_no_ipv6")}
+				if !is(netip.Addr.Is4) {
+					row.State = statusLabel{texts.Of("sites_databases.direct_closed"), "status-orange"}
+				}
+			}
 		}
 		if isFirewallOn(state) && !row.State.isUsual() && row.State != portWaits {
 			unusual++

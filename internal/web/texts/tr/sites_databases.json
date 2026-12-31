@@ -60,7 +60,7 @@
   "direct_no_ipv6": "Bu sunucunun güvenlik duvarında IPv6 için kural yok, bu yüzden bir IPv6 adresinden kimse giremez. Bunun yerine bir IPv4 adresi girin.",
   "direct_locked": "Panel şu anda kimseyi içeri almıyor. Her dakika yeniden bakar.",
   "direct_locked_why": "Panel şu sorun çözülene kadar kimseyi içeri almaz: {problem}",
-  "direct_unknown": "Güvenlik duvarının bu adresleri içeri aldığı kesin değil. [Güvenlik duvarı sayfasına git](firewall)",
+  "direct_unknown": "Güvenlik duvarının kimi içeri aldığı kesin değil. [Güvenlik duvarı sayfasına git](firewall)",
   "direct_turn_on": "Aç",
   "direct_turn_off": "Kapat",
   "direct_change": "Değiştir",

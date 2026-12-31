@@ -676,6 +676,13 @@ func TestTheRowOfTheDatabases(t *testing.T) {
 	if strings.Contains(page.text(), "Change : 3306/tcp") || strings.Contains(page.text(), "other.example") {
 		t.Errorf("%s", page.text())
 	}
+	// The page says the same as the tab.
+	const noIPv6 = "The firewall of this server has no rules for IPv6, so nobody gets in from an IPv6 address. Enter an IPv4 address instead."
+	p.state.IPv6 = false
+	wantText(t, "without rules for IPv6", p.get("/firewall"), "3306/tcp Open Databases , Only 192.0.2.7 and 2001:db8::/32 "+noIPv6)
+	p.state.Databases = p.state.Databases[1:]
+	wantText(t, "only IPv6", p.get("/firewall"), "3306/tcp Closed Databases , Only 2001:db8::/32 "+noIPv6, "1 of the ports of the server is not plainly open.")
+	p.state.IPv6 = true
 	p.state.Fixed[len(p.state.Fixed)-1].Open = false
 	page = p.get("/firewall")
 	wantText(t, "without its rule", page, "3306/tcp Not on the server Databases", "1 of the ports of the server is not plainly open.")

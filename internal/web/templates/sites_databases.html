@@ -133,7 +133,13 @@
     <ul class="rows">
       {{range . -}}
       <li>
-        {{if .Waits}}<div class="row-line">{{template "direct-line" .}}</div>
+        {{if .Waits}}<div class="row-line">{{template "direct-line" .}}
+          {{- if .From}}
+          <form method="post" action="/sites/{{$site.ID}}/databases/direct/off">
+            {{template "direct-of" (args "row" . "site" $site)}}
+            <button class="btn btn-sm"{{if $disabled}} disabled{{end}}>{{text "sites_databases.direct_turn_off"}}<span class="visually-hidden">: {{.Name}}</span></button>
+          </form>
+          {{- end}}</div>
         {{- else -}}
         <details class="fold-row"{{if .Open}} open{{end}}>
           <summary><span class="row-line">{{template "direct-line" .}} <span class="btn btn-sm">{{if .On}}{{text "sites_databases.direct_change"}}{{else}}{{text "sites_databases.direct_turn_on"}}{{end}}</span></span></summary>
@@ -204,10 +210,18 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
 {{/* How direct access to a database is. Argument: a directRow. */}}
 {{define "direct-line" -}}
 <span class="copyable">{{.Name}}</span> <span class="fact">{{template "status-label" .State}}
-  {{- with .From}} <span>{{text "sites_databases.direct_only" "from" (networkNames .)}}</span>{{end}}
-  {{- if .OnlyReads}}{{template "dot"}}<span>{{text "sites_databases.direct_reads"}}</span>{{end}}
+  {{- with .Only}} <span>{{text "sites_databases.direct_only" "from" (networkNames .)}}</span>{{end}}
+  {{- if .OnlyReads}}{{if .Only}}{{template "dot"}}{{else}} {{end}}<span>{{text "sites_databases.direct_reads"}}</span>{{end}}
   {{- with .Waits}} <a href="/jobs/{{.ID}}">{{text "common.show_progress"}}<span class="visually-hidden">: {{$.Name}}</span></a>{{end}}
   {{- if not .Waits}}{{with .Trouble}} <span class="d-block">{{say .}}</span>{{end}}{{with .Failed}} <span class="d-block">{{text "sites_databases.direct_failed" "job" (printf "/jobs/%d" .ID)}}</span>{{end}}{{end}}</span>
+{{- end}}
+
+{{/* Which access a form is about, and since when. row: a directRow, site */}}
+{{define "direct-of" -}}
+{{template "site-version" .site}}
+<input type="hidden" name="name" value="{{.row.Name}}">
+<input type="hidden" name="id" value="{{.row.ID}}">
+<input type="hidden" name="passwords" value="{{.row.Passwords}}">
 {{- end}}
 
 {{/* To whom a database is open. row: a directRow, site, disabled, address: of the user, server: its name */}}
@@ -224,10 +238,7 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
 {{- end}}
 <form method="post" action="{{$path}}{{if $row.On}}/change{{end}}">
   <fieldset{{if .disabled}} disabled{{end}}>
-    {{template "site-version" .site}}
-    <input type="hidden" name="name" value="{{$row.Name}}">
-    <input type="hidden" name="id" value="{{$row.ID}}">
-    <input type="hidden" name="passwords" value="{{$row.Passwords}}">
+    {{template "direct-of" .}}
     {{template "addresses" (args "name" "addresses" "id" $row.FieldID "label" (text "sites_databases.direct_addresses") "value" $row.Form.Addresses "address" .address "error" $row.Form.Error)}}
     <fieldset class="mb-3 choices">
       <legend class="form-label">{{text "sites_databases.direct_rights"}}</legend>

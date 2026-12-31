@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -71,9 +72,18 @@ func (l line) isOurs() bool {
 	return l.comment == sshComment || l.comment == webComment || l.comment == dbComment || l.comment == ownComment || strings.HasPrefix(l.comment, ownComment+": ")
 }
 
-// mayBeAbout reports whether a rule can be about a TCP port. Nobody looks into an application, a list or a range.
+// mayBeAbout reports whether a rule can be about a TCP port. What nobody can read is about each one.
 func (l line) mayBeAbout(port string) bool {
-	return l.proto != "udp" && (l.port == "" || l.port == port || strings.ContainsAny(l.port, ",:"))
+	at, _ := strconv.Atoi(port)
+	return l.proto != "udp" && (l.port == "" || slices.ContainsFunc(strings.Split(l.port, ","), func(part string) bool {
+		from, to, isRange := strings.Cut(part, ":")
+		if !isRange {
+			to = from
+		}
+		first, err := strconv.Atoi(from)
+		last, err2 := strconv.Atoi(to)
+		return err != nil || err2 != nil || first <= at && at <= last
+	}))
 }
 
 func (l line) closes() bool { return l.action == "deny" || l.action == "reject" }

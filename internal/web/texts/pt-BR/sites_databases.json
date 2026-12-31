@@ -76,7 +76,7 @@
   "direct_no_ipv6": "O firewall deste servidor não tem regras para IPv6, por isso ninguém entra a partir de um endereço IPv6. Digite um endereço IPv4 no lugar dele.",
   "direct_locked": "No momento, o painel não deixa ninguém entrar. Ele verifica novamente a cada minuto.",
   "direct_locked_why": "O painel não deixa ninguém entrar até que isto seja resolvido: {problem}",
-  "direct_unknown": "Não é certo que o firewall deixe entrar estes endereços. [Ir para Firewall](firewall)",
+  "direct_unknown": "Não é certo quem o firewall deixa entrar. [Ir para Firewall](firewall)",
   "direct_turn_on": "Ativar",
   "direct_turn_off": "Desativar",
   "direct_change": "Alterar",

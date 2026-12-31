@@ -60,7 +60,7 @@
   "direct_no_ipv6": "The firewall of this server has no rules for IPv6, so nobody gets in from an IPv6 address. Enter an IPv4 address instead.",
   "direct_locked": "The panel keeps everybody out at the moment. It looks again every minute.",
   "direct_locked_why": "The panel keeps everybody out until this is solved: {problem}",
-  "direct_unknown": "It is not certain that the firewall lets these addresses in. [Go to Firewall](firewall)",
+  "direct_unknown": "It is not certain whom the firewall lets in. [Go to Firewall](firewall)",
   "direct_turn_on": "Turn on",
   "direct_turn_off": "Turn off",
   "direct_change": "Change",

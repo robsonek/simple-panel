@@ -60,7 +60,7 @@
   "direct_no_ipv6": "Zapora tego serwera nie ma reguł dla IPv6, więc z adresu IPv6 nikt się nie połączy. Wpisz zamiast niego adres IPv4.",
   "direct_locked": "Panel nikogo teraz nie wpuszcza. Sprawdza to ponownie co minutę.",
   "direct_locked_why": "Panel nikogo nie wpuszcza, dopóki nie zostanie rozwiązany ten problem: {problem}",
-  "direct_unknown": "Nie ma pewności, czy zapora wpuszcza te adresy. [Przejdź do strony Zapora](firewall)",
+  "direct_unknown": "Nie ma pewności, kogo wpuszcza zapora. [Przejdź do strony Zapora](firewall)",
   "direct_turn_on": "Włącz",
   "direct_turn_off": "Wyłącz",
   "direct_change": "Zmień",

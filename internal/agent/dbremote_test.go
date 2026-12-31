@@ -38,9 +38,10 @@ type outsideMaria struct {
 	objects  map[string][]string        // what was made with them, by database: "trigger spy"
 	others   string                     // accounts of somebody else
 	kills    int
-	slipped  bool   // somebody who was connected had all rights for a moment, although he is to have less
-	ignores  string // it does nothing for a statement that has this, and says no word
-	cut      int    // MariaDB is gone at the statement with this number, or never
+	visitors map[string][]string // by user, the addresses from which somebody is connected until his connection is ended
+	slipped  bool                // somebody who was connected had all rights for a moment, although he is to have less
+	ignores  string              // it does nothing for a statement that has this, and says no word
+	cut      int                 // MariaDB is gone at the statement with this number, or never
 
 	bound              string // where it listens, or "" if it does not run
 	taken              bool   // another program has the port at another address, and nobody sees it before
@@ -78,7 +79,7 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	old := testDelay
 	testDelay = 0
 	t.Cleanup(func() { testDelay = old })
-	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, firewall: "active"}
+	m := &outsideMaria{s: s, rest: rest, accounts: map[string]*outsideAccount{}, objects: map[string][]string{}, visitors: map[string][]string{}, firewall: "active"}
 	s.mariadb = m.run
 	m.fw = withFirewall(t, s).fw
 	ufw := s.ufw
@@ -131,6 +132,7 @@ func (m *outsideMaria) start() {
 
 func (m *outsideMaria) listen(bind string) {
 	m.bound = bind
+	clear(m.visitors)
 	m.s.running[mariadbService] = bind != ""
 	if bind == "" {
 		m.s.states[mariadbService] = "failed failed"
@@ -202,8 +204,9 @@ func (m *outsideMaria) one(statement string) (string, error) {
 		return m.rest(statement + ";\n")
 	case strings.HasPrefix(statement, "KILL CONNECTION USER "):
 		m.kills++
-		if account := m.accounts[strings.Trim(strings.TrimPrefix(statement, "KILL CONNECTION USER "), "`")]; account != nil {
-			account.connected = false
+		user := strings.Trim(strings.TrimPrefix(statement, "KILL CONNECTION USER "), "`")
+		if delete(m.visitors, user); m.accounts[user] != nil {
+			m.accounts[user].connected = false
 		}
 		return "", nil
 	case strings.HasPrefix(statement, "SELECT COALESCE(JSON_VALUE(Priv, '$.account_locked')"):
@@ -282,6 +285,15 @@ func (m *outsideMaria) comesIn(database, password string, ssl bool) string {
 	}
 	slices.Sort(can)
 	return cmp.Or(strings.Join(can, ", "), "nothing")
+}
+
+// visit has somebody with the password connect to a database from each of these addresses from which that is possible.
+func (m *outsideMaria) visit(database, password string, from ...string) {
+	for _, address := range from {
+		if user := database + "-remote"; m.comesIn(database, password, true) != "" && m.fw.LetsIn(address, 3306, "tcp") && !slices.Contains(m.visitors[user], address) {
+			m.visitors[user] = append(m.visitors[user], address)
+		}
+	}
 }
 
 func theseNetworks(texts ...string) (all []netip.Prefix) {
@@ -412,6 +424,126 @@ func TestADatabaseForOtherAddresses(t *testing.T) {
 	}
 	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "a_b"), quiet); err != nil || m.accounts["a_b-remote"] != nil {
 		t.Errorf("deleted: %v, %+v", err, m.accounts)
+	}
+}
+
+// ufw leaves open connections alone, so whoever is taken off a list has to be thrown out, wherever the operation breaks off.
+func TestWhoeverIsTakenOffTheListIsThrownOut(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		for cut := range 25 { // MariaDB gives no answer from this statement on
+			s, m := remoteServer(t)
+			password := s.mustOpen("shop", "203.0.113.9", "198.51.100.7")
+			m.visit("shop", password, "203.0.113.9", "198.51.100.7")
+			if len(m.visitors["shop-remote"]) != 2 {
+				t.Fatal("nobody is connected")
+			}
+			stays := []string{"198.51.100.7"}
+			if off {
+				stays = nil
+			}
+			m.cut = cut
+			err := s.openTo("shop", false, stays...)
+			m.cut = 0
+			if off && len(s.databasesOf(t, "a.test")[0].Remote.From) > 0 {
+				t.Errorf("cut at %d: to turn it off always works: %v", cut, err)
+			}
+			if err := s.look(); err != nil {
+				t.Fatal(err)
+			}
+			_, now := s.remoteOfNow("shop")
+			if gone := !slices.Contains(now.From, netip.MustParsePrefix("203.0.113.9/32")); gone && slices.Contains(m.visitors["shop-remote"], "203.0.113.9") || !gone && err == nil {
+				t.Errorf("off %t, cut at %d: %v, open to %v, and connected are %q", off, cut, err, now.From, m.visitors["shop-remote"])
+			}
+		}
+	}
+}
+
+// Only the look opens an account, once it is certain of the port. A new password does not.
+func TestANewPasswordOpensNothingByItself(t *testing.T) {
+	s, m := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9", "198.51.100.7")
+	m.fw.Disturb = func([]string) error { return errors.New("busy") }
+	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || !m.fw.LetsIn("198.51.100.7", 3306, "tcp") {
+		t.Fatalf("ufw is not busy: %v", err)
+	}
+	password, err := s.remotePassword("shop")
+	if err != nil || m.comesIn("shop", password, true) != "" || s.trouble("shop") != api.RemoteLocked {
+		t.Errorf("%v, he %q, trouble %q", err, m.comesIn("shop", password, true), s.trouble("shop"))
+	}
+	m.fw.Disturb = nil
+	if err := s.look(); err != nil || m.comesIn("shop", password, true) != "shop: changes" {
+		t.Errorf("a minute later: %v, he %q", err, m.comesIn("shop", password, true))
+	}
+	if files, err := filepath.Glob("*.go"); err != nil {
+		t.Error(err)
+	} else {
+		var unlock []string
+		for _, name := range files {
+			if text, err := os.ReadFile(name); err != nil {
+				t.Error(err)
+			} else if !strings.HasSuffix(name, "_test.go") && strings.Contains(string(text), "ACCOUNT UNLOCK") {
+				unlock = append(unlock, name+": "+strconv.Itoa(strings.Count(string(text), "ACCOUNT UNLOCK")))
+			}
+		}
+		if !slices.Equal(unlock, []string{"dbremote.go: 1"}) {
+			t.Errorf("accounts are opened in %q", unlock)
+		}
+	}
+}
+
+// The firewall has one list for all databases, so together they must not open the port to everybody, nor without any limit.
+func TestTheAddressesOfAllDatabasesTogether(t *testing.T) {
+	s, m := remoteServer(t)
+	names := []string{"shop", "blog", "wiki", "news"}
+	for i, name := range names {
+		if i > 0 {
+			s.createDB(t, "a.test", name, name)
+		}
+		if _, err := s.remotePassword(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.openTo("shop", false, "0.0.0.0/1"); err != nil {
+		t.Fatal(err)
+	}
+	record := s.read(databasesPath)
+	wantCode(t, "two halves", s.openTo("blog", false, "128.0.0.0/1"), rpc.CodeConflict, "this lets in everybody, so nothing was changed")
+	if s.read(databasesPath) != record || m.fw.LetsIn("203.0.113.9", 3306, "tcp") {
+		t.Error("something was changed")
+	}
+	many := func(from int) (all []string) {
+		for i := range api.MaxRemoteAddresses {
+			all = append(all, fmt.Sprintf("203.0.113.%d", from+i))
+		}
+		return all
+	}
+	for i, name := range names[:3] {
+		if err := s.openTo(name, false, many(i*40)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantCode(t, "too many", s.openTo("news", false, many(120)...), rpc.CodeConflict, "at most 100 addresses and networks, and with these there are 128")
+	if err := s.openTo("news", false, many(0)...); err != nil { // the same ones count once
+		t.Error(err)
+	}
+}
+
+// Nobody gets in to a database that is gone, also if the firewall has refused to open it before.
+func TestADeletionTakesTheAddressesAlong(t *testing.T) {
+	s, m := remoteServer(t)
+	m.fw.Disturb = func([]string) error { return errors.New("busy") }
+	if _, err := s.remotePassword("shop"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || !strings.Contains(s.read(firewall.Path), "203.0.113.9") {
+		t.Fatalf("ufw is not busy: %v", err)
+	}
+	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
+		t.Fatal(err)
+	}
+	m.fw.Disturb = nil
+	if err := s.look(); err != nil || strings.Contains(s.read(firewall.Path), "203.0.113.9") || m.fw.LetsIn("203.0.113.9", 3306, "tcp") {
+		t.Errorf("%v, %s", err, s.read(firewall.Path))
 	}
 }
 
@@ -1123,6 +1255,8 @@ func TestRandomRemoteAccess(t *testing.T) {
 			}
 			if left.Store(0); what == "restore" { // several processes at once, none of which ends the agent
 				m.cut = random.IntN(120) - 60
+			} else if random.IntN(6) == 0 { // MariaDB gives no answer
+				m.cut = 1 + random.IntN(25)
 			} else if random.IntN(3) == 0 && what != "firewall" && what != "port" && what != "restart" && what != "hand" {
 				left.Store(int64(1 + random.IntN(50)))
 			}
@@ -1173,6 +1307,13 @@ func TestRandomRemoteAccess(t *testing.T) {
 			if there[name] = there[name] || what == "restore"; what == "restore" && err == nil && !ended {
 				there["shop"], there["blog"] = true, true
 			}
+			for _, name := range names { // before a new password throws out everybody
+				for _, from := range m.visitors[name+"-remote"] {
+					if db := dbs.Databases[name]; !db.Remote.on() || m.firewall != "active" || !slices.ContainsFunc(dbs.networks(), func(n netip.Prefix) bool { return n.Contains(netip.MustParseAddr(from)) }) {
+						t.Fatalf("%s: somebody is still connected to %s from %s: %+v", at, name, from, db.Remote)
+					}
+				}
+			}
 			for _, name := range names {
 				if _, ok := dbs.Databases[name]; !ok {
 					if there[name] = false; m.accounts[name+"-remote"] != nil {
@@ -1197,6 +1338,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 				if got := m.comesIn(name, passwords[name], true); got != want || m.comesIn(name, passwords[name], false) != "" {
 					t.Fatalf("%s: whoever has the password of %s: %q, want %q: %+v", at, name, got, want, r)
 				}
+				m.visit(name, passwords[name], "203.0.113.9", "198.51.100.7", "2001:db8::7", "192.0.2.1")
 			}
 			if _, r := s.remoteOfNow(name); err == nil && !ended && (what == "on" && (!r.on() || r.ReadOnly != readOnly || !slices.Equal(r.From, theseNetworks(from...))) || what == "off" && r.on()) {
 				t.Fatalf("%s: it is %+v", at, r)

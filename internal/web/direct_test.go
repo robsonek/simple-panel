@@ -101,12 +101,12 @@ func TestTurnOnDirectAccess(t *testing.T) {
 	}
 	p.noSecret()
 
-	// While that waits, nobody changes it again, and nothing of the page offers that.
+	// While that waits, nobody changes it again, and the page only offers to turn it off.
 	page = p.get(path)
-	if strings.Contains(page.body, dbPassword) || strings.Contains(page.body, "/databases/direct") {
-		t.Error("the page has the password, or a form for what waits")
+	if strings.Contains(page.body, dbPassword) || strings.Count(page.body, "/databases/direct") != 1 || page.form(path+"/direct/off").Get("name") != "shop" {
+		t.Error("the page has the password, or another form for what waits")
 	}
-	for _, action := range []string{"", "/change", "/password", "/off"} {
+	for _, action := range []string{"", "/change", "/password"} {
 		form := url.Values{"version": {p.version()}, "name": {"shop"}, "id": {"id-shop"}, "passwords": {"0"}, "addresses": {"203.0.113.9"}}
 		if res := p.submit(path+"/direct"+action, form); res.StatusCode != 409 || !strings.Contains(res.text(), "Direct access to shop is being changed already") {
 			t.Errorf("%q while a job waits: %d %s", action, res.StatusCode, res.text())
@@ -118,6 +118,58 @@ func TestTurnOnDirectAccess(t *testing.T) {
 	p.finish(store.JobSucceeded, "")
 	if text := p.get(path).text(); strings.Contains(text, "The last change") {
 		t.Errorf("the failure of before is still there: %s", text)
+	}
+}
+
+// Whoever closes something must not wait for a job that opens it. The jobs of a site run in their order, so the last one counts.
+func TestTurnOffDirectAccessWhileAJobWaits(t *testing.T) {
+	for _, before := range [][]string{nil, {"203.0.113.9"}} {
+		p, path := directPanel(t, before...)
+		if res := p.confirm(p.wants(path, "192.0.2.7")); res.StatusCode >= 400 {
+			t.Fatal(res.StatusCode, res.text())
+		}
+		page := p.get(path)
+		form := page.form(path + "/direct/off")
+		if len(before) == 0 {
+			form.Set("passwords", "0")
+		}
+		if res := p.submit(path+"/direct/off", form); res.StatusCode != 303 || p.lastRequest() != `db.remote {"Site":"a.example","Name":"shop","ID":"id-shop","Off":true}` {
+			t.Errorf("%q: %d %s, %s", before, res.StatusCode, res.text(), p.lastRequest())
+		}
+		page = p.get(path)
+		if wantText(t, "being turned off", page, "shop Being turned off Show progress"); strings.Contains(page.body, "/direct/off") {
+			t.Errorf("%q: it can be turned off twice", before)
+		}
+		jobs := p.jobs()
+		if res := p.submit(path+"/direct/off", form); res.StatusCode != 409 || p.jobs() != jobs {
+			t.Errorf("%q: twice: %d", before, res.StatusCode)
+		}
+	}
+}
+
+// The look of the agent finishes what a job has begun, so its failure is only said until then.
+func TestAFailureThatTheLookHasFinished(t *testing.T) {
+	const failed = "The last change failed or was interrupted."
+	p, path := directPanel(t, "203.0.113.9")
+	p.confirm(p.wants(path, "192.0.2.7", "rights", "read"))
+	p.finish(store.JobFailed, "")
+	for step, change := range []func(*api.RemoteAccess){
+		func(*api.RemoteAccess) {},
+		func(r *api.RemoteAccess) { r.From = networks("192.0.2.7") },
+		func(r *api.RemoteAccess) { r.ReadOnly, r.Trouble = true, api.RemoteNoRule },
+		func(r *api.RemoteAccess) { r.Trouble = "" },
+	} {
+		p.change(func(db *api.Database) { change(db.Remote) })
+		if says := strings.Contains(p.get(path).text(), failed); says != (step < 3) {
+			t.Errorf("step %d: it says that the change has failed: %t", step, says)
+		}
+	}
+	p.submit(path+"/direct/off", p.get(path).form(path+"/direct/change"))
+	p.finish(store.JobInterrupted, "")
+	wantText(t, "still on", p.get(path), failed)
+	p.change(func(db *api.Database) { db.Remote.From = nil })
+	if text := p.get(path).text(); strings.Contains(text, failed) {
+		t.Errorf("off: %s", text)
 	}
 }
 
@@ -191,13 +243,13 @@ func TestTheQuestionBeforeDirectAccess(t *testing.T) {
 		rights   string
 		says     []string // none if it is done without a question
 	}{
-		"another address":        {before: []string{"203.0.113.9"}, wants: "203.0.113.9 203.0.113.10", says: []string{lets, "203.0.113.9 and 203.0.113.10", code}},
+		"another address":        {before: []string{"203.0.113.9"}, wants: "203.0.113.9 203.0.113.10", says: []string{lets, "203.0.113.9 and 203.0.113.10. New: 203.0.113.10.", code}},
 		"a wider one":            {before: []string{"203.0.113.9"}, wants: "203.0.113.0/24", says: []string{lets, code}},
 		"a wider one, the same":  {before: []string{"203.0.113.0"}, wants: "203.0.113.0/24", says: []string{lets, code}},
 		"the same":               {before: []string{"203.0.113.9"}, wants: "203.0.113.9"},
 		"one less":               {before: []string{"203.0.113.9", "203.0.113.10"}, wants: "203.0.113.9", says: []string{"This takes 203.0.113.10 " + off}},
 		"a narrower one":         {before: []string{"203.0.113.0/24"}, wants: "203.0.113.9", says: []string{"This takes 203.0.113.0/24 " + off}},
-		"another one instead":    {before: []string{"203.0.113.9"}, wants: "192.0.2.7", says: []string{lets, "This takes 203.0.113.9 " + off, code}},
+		"another one instead":    {before: []string{"203.0.113.9"}, wants: "192.0.2.7", says: []string{lets, "New: 192.0.2.7.", "This takes 203.0.113.9 " + off, code}},
 		"only read":              {before: []string{"203.0.113.9"}, wants: "203.0.113.9", rights: "read"},
 		"no longer only read":    {before: []string{"203.0.113.9"}, readOnly: true, wants: "203.0.113.9", rights: "write", says: []string{"read and change everything in it", code}},
 		"only read from more":    {before: []string{"203.0.113.9"}, readOnly: true, wants: "203.0.113.0/24", says: []string{"and read everything in it", code}},
@@ -223,6 +275,9 @@ func TestTheQuestionBeforeDirectAccess(t *testing.T) {
 		}
 		wantText(t, name, res, tt.says...)
 		for _, never := range []string{restart, off, code, "admin@%"} {
+			if len(tt.before) == 0 && strings.Contains(res.text(), "New: ") {
+				t.Errorf("%s: all of them are new: %s", name, res.text())
+			}
 			if strings.Contains(res.text(), never) != strings.Contains(strings.Join(tt.says, " "), never) {
 				t.Errorf("%s: %q in %s", name, never, res.text())
 			}
@@ -311,8 +366,8 @@ func TestDirectAccessWithTrouble(t *testing.T) {
 		api.RemoteNoRule: "The firewall does not let these addresses in yet. The panel tries it again every minute. Go to Firewall",
 		api.RemoteNoIPv6: "The firewall of this server has no rules for IPv6, so nobody gets in from an IPv6 address. Enter an IPv4 address instead.",
 		api.RemoteLocked: "The panel keeps everybody out at the moment. It looks again every minute.", api.RemoteLocked + " because": "The panel keeps everybody out until this is solved: Line 3 of sshd_config is wrong.",
-		api.RemoteNotListening: "MariaDB has not been restarted for direct access, so nobody gets in.", api.RemoteUnknown: "It is not certain that the firewall lets these addresses in. Go to Firewall",
-		"something new": "It is not certain that the firewall lets these addresses in. Go to Firewall",
+		api.RemoteNotListening: "MariaDB has not been restarted for direct access, so nobody gets in.", api.RemoteUnknown: "It is not certain whom the firewall lets in. Go to Firewall",
+		"something new": "It is not certain whom the firewall lets in. Go to Firewall",
 	} {
 		p, path := directPanel(t, "203.0.113.9")
 		kind, because := strings.CutSuffix(trouble, " because")
@@ -323,7 +378,11 @@ func TestDirectAccessWithTrouble(t *testing.T) {
 		})
 		page, overview := p.get(path), p.get(strings.TrimSuffix(path, "/databases")+"?now=1")
 		state := map[string]string{"": "On", api.RemoteNoFirewall: "Closed", api.RemoteNoRule: "Closed", api.RemoteNotListening: "Closed", api.RemoteLocked: "Closed", api.RemoteNoIPv6: "On"}[kind]
-		wantText(t, trouble, page, cmp.Or(state, "Not known")+" Only 203.0.113.9 "+says)
+		only := " Only 203.0.113.9 "
+		if state == "" { // others may get in as well
+			only = " "
+		}
+		wantText(t, trouble, page, cmp.Or(state, "Not known")+only+says)
 		wantText(t, trouble, overview, says)
 		if orange := strings.Contains(page.body, "status-orange"); orange != (says != "") {
 			t.Errorf("%q: orange is %v", trouble, orange)

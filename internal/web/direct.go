@@ -24,7 +24,7 @@ type directRow struct {
 	databaseRow
 	Waits  *store.Job     // that is about to change this access, or nil
 	Failed *store.Job     // the last one that was to change it, if it has not succeeded, or nil
-	From   []netip.Prefix // who gets in, or will once that job is done
+	From   []netip.Prefix // who is to get in, or will once that job is done
 	Form   directForm
 	Open   bool // the form has a mistake in it
 
@@ -43,6 +43,17 @@ type directForm struct {
 func (r directRow) On() bool { return isOpen(r.Database) }
 
 func isOpen(db api.Database) bool { return db.Remote != nil && len(db.Remote.From) > 0 }
+
+// directNotKnown is the state of an access of which nobody knows whom it lets in.
+var directNotKnown = statusLabel{texts.Of("common.site_unknown"), "status-orange"}
+
+// Only is who gets in and nobody else, or nil if that is not certain.
+func (r directRow) Only() []netip.Prefix {
+	if r.State() == directNotKnown {
+		return nil
+	}
+	return r.From
+}
 
 // OnlyReads reports whether whoever gets in, now or once a job is done, can change nothing.
 func (r directRow) OnlyReads() bool { return len(r.From) > 0 && r.readOnly }
@@ -104,7 +115,7 @@ func (r directRow) State() statusLabel {
 	case r.On() && slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening, api.RemoteNoIPv6, api.RemoteLocked}, r.Remote.Trouble):
 		return statusLabel{texts.Of("sites_databases.direct_closed"), "status-orange"}
 	case r.On() && r.Remote.Trouble != "":
-		return statusLabel{texts.Of("common.site_unknown"), "status-orange"}
+		return directNotKnown
 	case r.On():
 		return statusLabel{texts.Of("sites_databases.direct_on"), "status-green"}
 	}
@@ -148,7 +159,7 @@ func directRows(usable []databaseRow, changes map[databaseKey]directChange, addr
 		case last.job == nil:
 		case isPending(*last.job):
 			row.Waits, row.From, row.readOnly = last.job, last.req.From, last.req.ReadOnly
-		case last.job.Status != store.JobSucceeded:
+		case last.job.Status != store.JobSucceeded && !hasDirect(db.Database, last.req): // or the look of the agent has finished it
 			row.Failed = last.job
 		}
 		if form.Name == db.Name.String() {
@@ -159,6 +170,14 @@ func directRows(usable []databaseRow, changes map[databaseKey]directChange, addr
 	return rows
 }
 
+// hasDirect reports whether an access is as a job was to make it, and works.
+func hasDirect(db api.Database, req api.DBRemote) bool {
+	if !isOpen(db) {
+		return req.Off
+	}
+	return slices.Equal(db.Remote.From, req.From) && db.Remote.ReadOnly == req.ReadOnly && db.Remote.Trouble == ""
+}
+
 // directRequest is what somebody wants to do with the direct access to a database.
 type directRequest struct {
 	databaseRequest
@@ -167,8 +186,9 @@ type directRequest struct {
 	outside  api.DBOutside // only for a change of who gets in
 }
 
-// directOf reads a form about direct access that fits says is as it has to be. ok is false if it has answered.
-func (s *server) directOf(w http.ResponseWriter, r *http.Request, fits func(api.Database) bool) (req directRequest, ok bool, err error) {
+// directOf reads a form about direct access that fits says is as it has to be. off says that it only closes the access: then a job that waits
+// is no reason to refuse it, because the jobs of a site run in their order. ok is false if it has answered.
+func (s *server) directOf(w http.ResponseWriter, r *http.Request, off bool, fits func(api.Database) bool) (req directRequest, ok bool, err error) {
 	refuse := func(status int, notice texts.Text) (directRequest, bool, error) {
 		return req, false, s.renderDatabases(w, r, status, req.site, notice, databasesTab{})
 	}
@@ -179,8 +199,11 @@ func (s *server) directOf(w http.ResponseWriter, r *http.Request, fits func(api.
 	if err != nil {
 		return req, false, err
 	}
-	if last := changes[keyOf(req.db)].job; last != nil && isPending(*last) {
-		return refuse(http.StatusConflict, texts.Of("sites_databases.direct_waits", "name", req.db.Name, "job", fmt.Sprintf("/jobs/%d", last.ID)))
+	if last := changes[keyOf(req.db)]; last.job != nil && isPending(*last.job) {
+		if off && !last.req.Off {
+			return req, true, nil
+		}
+		return refuse(http.StatusConflict, texts.Of("sites_databases.direct_waits", "name", req.db.Name, "job", fmt.Sprintf("/jobs/%d", last.job.ID)))
 	}
 	if !fits(req.db) {
 		return refuse(http.StatusConflict, texts.Of("sites_databases.direct_other", "name", req.db.Name))
@@ -190,7 +213,7 @@ func (s *server) directOf(w http.ResponseWriter, r *http.Request, fits func(api.
 
 // directChangeOf reads the form that says who gets in.
 func (s *server) directChangeOf(w http.ResponseWriter, r *http.Request, on bool) (req directRequest, ok bool, err error) {
-	if req, ok, err = s.directOf(w, r, func(db api.Database) bool { return isOpen(db) == on }); !ok {
+	if req, ok, err = s.directOf(w, r, false, func(db api.Database) bool { return isOpen(db) == on }); !ok {
 		return req, false, err
 	}
 	form := directForm{Name: req.db.Name.String(), Addresses: r.PostForm.Get("addresses"), ReadOnly: r.PostForm.Get("rights") == "read"}
@@ -232,16 +255,7 @@ func parseVisitors(typed string) (from []netip.Prefix, wrong texts.Text) {
 // opens reports whether somebody gets in who does not now, or can do more.
 func (req directRequest) opens() bool {
 	before := req.db.Remote
-	return !isOpen(req.db) || req.outside.Restart || before.ReadOnly && !req.readOnly ||
-		slices.ContainsFunc(req.from, func(network netip.Prefix) bool { return !ident.Covers(before.From, network) })
-}
-
-// removed returns what is taken off the list, also a network of which only a part stays.
-func (req directRequest) removed() (who []netip.Prefix) {
-	if !isOpen(req.db) {
-		return nil
-	}
-	return slices.DeleteFunc(slices.Clone(req.db.Remote.From), func(network netip.Prefix) bool { return ident.Covers(req.from, network) })
+	return !isOpen(req.db) || req.outside.Restart || before.ReadOnly && !req.readOnly || len(newOnes(before.From, req.from)) > 0
 }
 
 // question says what a change does, or returns nil if nobody has to read or confirm anything.
@@ -252,6 +266,11 @@ func (req directRequest) question() texts.Text {
 			asked = append(asked, texts.Of("sites_databases.ask_direct_read", "name", req.db.Name, "site", req.site.Spec.Domain, "from", from))
 		} else {
 			asked = append(asked, texts.Of("sites_databases.ask_direct", "name", req.db.Name, "site", req.site.Spec.Domain, "from", from))
+		}
+		if isOpen(req.db) {
+			if who := newOnes(req.db.Remote.From, req.from); len(who) > 0 {
+				asked = append(asked, texts.Of("firewall.ask_new", "from", networkTexts(who)))
+			}
 		}
 		if req.outside.Restart { // MariaDB begins to listen for others
 			asked = append(asked, texts.Of("sites_databases.ask_direct_restart"))
@@ -265,8 +284,10 @@ func (req directRequest) question() texts.Text {
 	} else if !isOpen(req.db) {
 		asked = append(asked, texts.Of("sites_databases.ask_direct_same_password"))
 	}
-	if who := req.removed(); len(who) > 0 {
-		asked = append(asked, texts.Of("sites_databases.ask_direct_less", "name", req.db.Name, "from", blockedNames(who)))
+	if isOpen(req.db) { // also a network of which only a part stays
+		if who := newOnes(req.from, req.db.Remote.From); len(who) > 0 {
+			asked = append(asked, texts.Of("sites_databases.ask_direct_less", "name", req.db.Name, "from", blockedNames(who)))
+		}
 	}
 	if len(asked) == 0 {
 		return nil
@@ -334,7 +355,7 @@ func (s *server) changeDirect(w http.ResponseWriter, r *http.Request) error {
 
 // turnOffDirect asks nothing: it takes nobody anything that he cannot have again.
 func (s *server) turnOffDirect(w http.ResponseWriter, r *http.Request) error {
-	req, ok, err := s.directOf(w, r, isOpen)
+	req, ok, err := s.directOf(w, r, true, isOpen)
 	if !ok {
 		return err
 	}
@@ -346,7 +367,7 @@ func hasPassword(db api.Database) bool { return db.Remote != nil }
 
 // prepareDirectPassword checks everything about a new password for direct access except the code.
 func (s *server) prepareDirectPassword(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	req, ok, err := s.directOf(w, r, hasPassword)
+	req, ok, err := s.directOf(w, r, false, hasPassword)
 	if !ok {
 		return nil, false, err
 	}
@@ -359,7 +380,7 @@ func (s *server) prepareDirectPassword(w http.ResponseWriter, r *http.Request) (
 
 // resetDirectPassword runs after prepareDirectPassword and with a valid code.
 func (s *server) resetDirectPassword(w http.ResponseWriter, r *http.Request) error {
-	req, ok, err := s.directOf(w, r, hasPassword)
+	req, ok, err := s.directOf(w, r, false, hasPassword)
 	if !ok {
 		return err
 	}

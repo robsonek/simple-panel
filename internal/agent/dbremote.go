@@ -122,22 +122,27 @@ func (r *remoteAccess) rights(name string) string {
 }
 
 // bringRemote makes the account of a database what the record says, open or locked, and looks whether it is. If anything has to be
-// changed, or throwOut is set, all of its connections are ended.
-func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, open, throwOut bool) error {
+// changed, all of its connections are ended. Those of a locked one are ended each time, because an earlier run can have ended right after
+// it had locked the account. Only settleWithLock may ask for an open one.
+func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, open bool) error {
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // the caller has changeLock
 	defer cancel()
 	db := dbs.Databases[name]
 	most, account := connectionsEach(dbs.users(db.Site)), remoteAccount(name)
+	throwOut := "KILL CONNECTION USER " + quoteName(api.RemoteUser(name))
 	state, err := a.remoteState(ctx, name)
-	if err == nil && state == db.Remote.wanted(name, open, most) && !throwOut {
-		return nil
+	if err == nil && state == db.Remote.wanted(name, open, most) {
+		if !open {
+			_, err = a.runSQL(ctx, dbSetLockWait, throwOut)
+		}
+		return err
 	}
 	// If that is not known, it is locked nevertheless. It stays so until it has exactly what it is to have.
 	identified, wanted := " IDENTIFIED BY PASSWORD "+sqlString(db.Remote.Hash)+" REQUIRE SSL", db.Remote.wanted(name, false, most)
 	statements := []string{
 		"CREATE USER IF NOT EXISTS " + account + identified + " ACCOUNT LOCK",
 		"ALTER USER " + account + identified + " WITH MAX_USER_CONNECTIONS " + strconv.Itoa(most) + " ACCOUNT LOCK",
-		"KILL CONNECTION USER " + quoteName(api.RemoteUser(name)), // before any right, or who only reads could change something meanwhile
+		throwOut, // before any right, or who only reads could change something meanwhile
 	}
 	if rights := db.Remote.rights(name); !strings.HasSuffix(state, "\n"+rights) || strings.Count(state, "\n") != 2 {
 		statements = append(statements, "REVOKE ALL PRIVILEGES, GRANT OPTION FROM "+account, rights)
@@ -206,7 +211,7 @@ func (a *Agent) remoteOf(dbs databases, site ident.Domain, name ident.DBName, id
 	}
 }
 
-// resetRemotePassword implements api.OpDBRemotePassword.
+// resetRemotePassword implements api.OpDBRemotePassword. It locks the account, and whether it opens again is a matter of the regular look.
 func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.Progress) (api.DBSecret, error) {
 	p("Setting a new password")
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
@@ -245,22 +250,15 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 	if err := a.saveDatabases(dbs); err != nil {
 		return none, rpc.Failed("the panel cannot write its record of the databases, so the password was not changed", err)
 	}
-	open := a.mayBeOpen(ctx, db)
-	if open {
-		if open, err = a.firewallOn(ctx); err != nil {
-			slog.Warn("cannot tell whether the firewall is on, so nobody gets in to a database for now", "error", err)
-		}
-	}
-	if err := a.bringRemote(ctx, dbs, name, open, true); err != nil {
+	if err := a.bringRemote(ctx, dbs, name, false); err != nil {
 		return none, rpc.Failed("MariaDB did not finish, so the old password may no longer work, ask for a new one again", err)
 	}
+	if next.on() {
+		if err := a.settleWithLock(ctx, p); err != nil { // the password counts nevertheless, and the row says why nobody gets in
+			slog.Warn("a database with a new password may not be open to other addresses yet", "error", err)
+		}
+	}
 	return api.DBSecret{Password: password}, nil
-}
-
-// mayBeOpen reports whether whoever has the password may come in to a database, if the firewall is on. As long as a restore moves the
-// tables, nobody may.
-func (a *Agent) mayBeOpen(ctx context.Context, db database) bool {
-	return db.Remote.on() && a.checkSite(ctx, db.Site) == nil
 }
 
 // firewallOn reports whether the firewall keeps out whom no rule lets in. With an error it is not known, which counts as no.
@@ -273,8 +271,7 @@ func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 	return a.firewall(nil).Closes(ctx)
 }
 
-// changeRemote implements api.OpDBRemote. Whoever has to go is thrown out at once. The rest, the firewall and who comes in, is that of the
-// regular look.
+// changeRemote implements api.OpDBRemote: it changes the record, and the rest is that of the regular look.
 func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
 	none, err := a.setRemoteRestarting(ctx, req, p)
 	if err != nil {
@@ -347,14 +344,21 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		if err := a.checkRemote(ctx, db, req); err != nil {
 			return none, err
 		}
+	}
+	dbs.Databases[name] = db.openTo(req.From, req.ReadOnly || req.Off && db.Remote.ReadOnly)
+	if !req.Off {
+		// The firewall lets in the addresses of all open databases together.
+		if err := api.CheckFirewallNetworks(dbs.networks()); errors.Is(err, ident.ErrEverybody) {
+			return none, rpc.Conflict("together with the addresses of the other open databases, this lets in everybody, so nothing was changed. Take some off another database first")
+		} else if err != nil {
+			return none, rpc.Conflict(fmt.Sprintf("all open databases together can have at most %d addresses and networks, and with these there are %d, so nothing was changed. Take some off another database first", api.MaxFirewallRules, len(dbs.networks())))
+		}
 		if listens, err := a.listensOutside(req.Restart); err != nil {
 			return none, err
 		} else if !listens {
 			return none, occupied{rpc.Failed("MariaDB listens only for this server again. Try again", nil)}
 		}
 	}
-	before := db.Remote
-	dbs.Databases[name] = db.openTo(req.From, req.ReadOnly || req.Off && before.ReadOnly)
 	if err := a.saveDatabases(dbs); err != nil {
 		return none, rpc.Failed("the panel cannot write its record of the databases, so nothing was changed", err)
 	}
@@ -362,12 +366,6 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		p("Closing the database " + name + " for other addresses")
 	} else {
 		p("Opening the database " + name + " only to the addresses that were asked for")
-	}
-	// Whoever has to go is thrown out, and all others with him: their programs connect again.
-	if slices.ContainsFunc(before.From, func(network netip.Prefix) bool { return !slices.Contains(req.From, network) }) {
-		if err := a.bringRemote(ctx, dbs, name, false, true); err != nil {
-			return none, rpc.Failed(fmt.Sprintf("MariaDB did not finish, so it is not certain who can reach the database %s from other addresses. The panel goes on with it by itself within a minute", name), err)
-		}
 	}
 	a.shareConnections(ctx, dbs, db.Site)
 	return none, a.renewMariaDB(ctx) // for its next start
@@ -440,25 +438,30 @@ func (a *Agent) settleRemote(ctx context.Context, p rpc.Progress) error {
 		return err
 	}
 	defer release()
-	dbs, err := a.loadDatabases() // again, with the lock
+	return a.settleWithLock(ctx, p)
+}
+
+// settleWithLock is settleRemote for whoever has changeLock. Nothing else opens an account.
+func (a *Agent) settleWithLock(ctx context.Context, p rpc.Progress) error {
+	dbs, err := a.loadDatabases()
 	if err != nil {
 		return err
 	}
-	var failed error
-	bring := func(which, open bool) {
+	bring := func(which, open bool) (failed error) {
 		for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
 			if db := dbs.Databases[name]; db.Remote != nil && db.Remote.on() == which {
-				failed = errors.Join(failed, a.bringRemote(ctx, dbs, name, open && a.mayBeOpen(ctx, db), false))
+				// As long as a restore moves the tables, nobody comes in.
+				failed = errors.Join(failed, a.bringRemote(ctx, dbs, name, open && a.checkSite(ctx, db.Site) == nil))
 			}
 		}
+		return failed
 	}
-	bring(false, false)
-	on, err := false, a.databasePort(ctx, dbs, p)
+	failed := bring(false, false)
+	on, err := false, a.databasePort(ctx, dbs, func() error { return bring(true, false) }, p)
 	if err == nil && dbs.open() {
 		on, err = a.firewallOn(ctx)
 	}
-	failed = errors.Join(failed, err)
-	bring(true, on)
+	failed = errors.Join(failed, err, bring(true, on))
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.remoteTrouble = ""; failed != nil {
@@ -467,13 +470,25 @@ func (a *Agent) settleRemote(ctx context.Context, p rpc.Progress) error {
 	return failed
 }
 
-// databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else.
-func (a *Agent) databasePort(ctx context.Context, dbs databases, p rpc.Progress) error {
+// databasePort has the firewall let in whoever a database is open to, at the port of MariaDB, and nobody else. ufw leaves open connections
+// alone, and nobody knows at which database somebody has come in with an address that goes. So throwOut ends all of them first: their programs
+// connect again. Only then it is noted that the address goes, so a run that ends in between is done again.
+func (a *Agent) databasePort(ctx context.Context, dbs databases, throwOut func() error, p rpc.Progress) error {
 	ssh, err := a.sshPorts(ctx)
 	if err != nil {
 		return err
 	}
-	return a.firewall(p).OpenDatabases(ctx, dbs.networks(), ssh)
+	server, networks := a.firewall(p), dbs.networks()
+	before, _, err := server.Read()
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(before.Databases, func(network netip.Prefix) bool { return !slices.Contains(networks, network) }) {
+		if err := throwOut(); err != nil {
+			return err
+		}
+	}
+	return server.OpenDatabases(ctx, networks, ssh)
 }
 
 // whyNobody says why nobody comes in to databases that are open, or returns "". It does not look at their accounts.

@@ -55,7 +55,7 @@
   "direct_no_ipv6": "De firewall van deze server heeft geen regels voor IPv6, dus vanaf een IPv6-adres komt niemand binnen. Voer in plaats daarvan een IPv4-adres in.",
   "direct_locked": "Het paneel laat op dit moment niemand binnen. Het kijkt elke minuut opnieuw.",
   "direct_locked_why": "Het paneel laat niemand binnen tot dit is opgelost: {problem}",
-  "direct_unknown": "Het is niet zeker dat de firewall deze adressen binnenlaat. [Naar Firewall](firewall)",
+  "direct_unknown": "Het is niet zeker wie de firewall binnenlaat. [Naar Firewall](firewall)",
   "direct_turn_on": "Inschakelen",
   "direct_turn_off": "Uitschakelen",
   "direct_change": "Wijzigen",

@@ -55,7 +55,7 @@
   "direct_no_ipv6": "Die Firewall dieses Servers hat keine Regeln für IPv6, von einer IPv6-Adresse kommt also niemand herein. Geben Sie stattdessen eine IPv4-Adresse ein.",
   "direct_locked": "Das Panel lässt im Moment niemanden herein. Es sieht jede Minute wieder nach.",
   "direct_locked_why": "Das Panel lässt niemanden herein, bis das gelöst ist: {problem}",
-  "direct_unknown": "Es steht nicht fest, ob die Firewall diese Adressen hereinlässt. [Zur Seite Firewall](firewall)",
+  "direct_unknown": "Es steht nicht fest, wen die Firewall hereinlässt. [Zur Seite Firewall](firewall)",
   "direct_turn_on": "Einschalten",
   "direct_turn_off": "Ausschalten",
   "direct_change": "Ändern",
