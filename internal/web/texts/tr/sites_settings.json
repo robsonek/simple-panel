@@ -75,6 +75,7 @@
   "ask_name_www": "**www ile:** Site {names} için de yanıt verir.",
   "ask_name_stays": "**Kalanlar:** {dir} içindeki dosyalar, SSH kullanıcısı, veritabanları, cron işleri, programlar, Redis ve yedekler.",
   "ask_name_wordpress": "**WordPress:** Eski adresi veritabanında durur; panel sonra onu değiştiren komutları gösterir.",
+  "ask_name_wordpress_www": "**WordPress:** Panelin sonra gösterdiği komutları çalıştırana kadar herkesi eski ada geri gönderir; o zamana kadar kimse giremez.",
 
   "ask_apply": "{site} sitesinin paneldeki tüm ayarları sunucuya uygulanacak, ağ ayarları da dahil.",
   "ask_recreate": "{site} sitesi sunucuda, paneldeki ayarlarla, dosyalar ve veritabanları olmadan yeni baştan oluşturulacak. Panelde hâlâ listelenen şunlar, kendi sekmelerinden uyguladığınızda geri gelir: {listed}.",

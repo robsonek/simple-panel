@@ -72,6 +72,7 @@
   "ask_name_www": "**S www:** web odpovídá i na {names}.",
   "ask_name_stays": "**Zůstávají:** soubory v {dir}, uživatel SSH, databáze, úlohy cronu, programy, Redis a zálohy.",
   "ask_name_wordpress": "**WordPress:** má starou adresu v databázi a panel pak ukáže příkazy, které ji změní.",
+  "ask_name_wordpress_www": "**WordPress:** posílá všechny zpět na starý název, dokud nespustíte příkazy, které panel pak ukáže, takže se do té doby nikdo nedostane dovnitř.",
   "ask_apply": "Tím se na server přenese celé nastavení webu {site} z panelu, i nastavení jeho sítě.",
   "ask_recreate": "Tím se web {site} na serveru vytvoří znovu, s nastavením, které má panel, a bez jakýchkoli souborů a databází. Co má panel pro něj stále v seznamech ({listed}), se vrátí, až to znovu nastavíte na příslušných kartách.",
   "ask_recreate_network": "Bude mít síť, kterou pro něj má panel: {network}",

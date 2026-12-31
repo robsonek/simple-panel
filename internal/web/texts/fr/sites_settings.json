@@ -75,6 +75,7 @@
   "ask_name_www": "**Avec www :** le site répond aussi à {names}.",
   "ask_name_stays": "**Restent :** les fichiers dans {dir}, l’utilisateur SSH, les bases de données, les tâches cron, les programmes, Redis et les sauvegardes.",
   "ask_name_wordpress": "**WordPress :** a son ancienne adresse dans la base de données, et le panneau montre ensuite les commandes qui la changent.",
+  "ask_name_wordpress_www": "**WordPress :** renvoie tout le monde vers l’ancien nom jusqu’à ce que vous ayez exécuté les commandes que le panneau montre ensuite, donc personne n’entre d’ici là.",
 
   "ask_apply": "Cela met sur le serveur tous les paramètres de {site} dans le panneau, y compris ceux de son réseau.",
   "ask_recreate": "Cela recrée {site} sur le serveur, avec les paramètres que le panneau a et sans aucun fichier ni base de données. Ce qui est encore dans la liste du panneau revient quand vous l’appliquez dans l’onglet concerné : {listed}.",

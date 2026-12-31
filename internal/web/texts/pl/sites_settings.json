@@ -75,6 +75,7 @@
   "ask_name_www": "**Z www:** witryna odpowiada też pod {names}.",
   "ask_name_stays": "**Zostają:** pliki w {dir}, użytkownik SSH, bazy danych, zadania crona, programy, Redis i kopie zapasowe.",
   "ask_name_wordpress": "**WordPress:** ma stary adres w bazie danych, a panel pokaże potem polecenia, które go zmieniają.",
+  "ask_name_wordpress_www": "**WordPress:** odsyła wszystkich z powrotem na starą nazwę, dopóki nie wykonasz poleceń, które panel potem pokaże, więc do tego czasu nikt nie wejdzie.",
 
   "ask_apply": "To przenosi na serwer wszystkie ustawienia witryny {site} z panelu, także ustawienia jej sieci.",
   "ask_recreate": "To tworzy witrynę {site} na serwerze od nowa, z ustawieniami, które ma panel, i bez żadnych plików ani baz danych. To, co panel nadal ma na listach ({listed}), wróci, gdy zastosujesz to na odpowiednich zakładkach.",
