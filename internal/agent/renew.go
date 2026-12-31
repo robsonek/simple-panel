@@ -72,7 +72,7 @@ func partOf(path string) string {
 		return nginxPart
 	case strings.HasPrefix(path, "/etc/fail2ban/"):
 		return jailPart
-	case path == MariaDBConf || path == mariadbDropIn || path == mariadbCertificate:
+	case path == MariaDBConf || path == mariadbDropIn || path == MariaDBCertificate:
 		return mariadbPart
 	case path == SwapPath:
 		return swapPart
@@ -247,7 +247,7 @@ func (a *Agent) renewMariaDB(ctx context.Context) error {
 			return err
 		}
 	}
-	if files[0].path == mariadbCertificate {
+	if files[0].path == MariaDBCertificate {
 		a.refreshMariaDBCertificate(ctx)
 	}
 	return nil
@@ -258,7 +258,10 @@ func (a *Agent) mariadbFiles() ([]file, error) {
 		return nil, err
 	}
 	var files []file
-	if DatabasesListen(a.root) {
+	// It stays when the last database is closed, and MariaDB goes on to read it at each start.
+	if there, err := a.exists(MariaDBCertificate); err != nil {
+		return nil, err
+	} else if there || DatabasesListen(a.root) {
 		certificate, err := a.mariadbCertificateFile()
 		if err != nil {
 			return nil, err

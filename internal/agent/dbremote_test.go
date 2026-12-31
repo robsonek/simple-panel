@@ -128,11 +128,11 @@ func (m *outsideMaria) start() {
 	m.certified = false
 	files, _ := filepath.Glob(m.s.at("/etc/mysql/mariadb.conf.d/*.cnf"))
 	for _, path := range files {
-		if info, err := os.Stat(path); err != nil || path == m.s.at(mariadbCertificate) && info.Mode() != 0o640 {
+		if info, err := os.Stat(path); err != nil || path == m.s.at(MariaDBCertificate) && info.Mode() != 0o640 {
 			continue // it leaves out what it cannot read
 		}
 		data, _ := os.ReadFile(path)
-		m.certified = m.certified || strings.Contains(string(data), "\nssl_cert = "+mariadbCertificate+"\nssl_key = "+mariadbCertificate+"\n")
+		m.certified = m.certified || strings.Contains(string(data), "\nssl_cert = "+MariaDBCertificate+"\n")
 		if found := regexp.MustCompile(`(?m)^bind-address = (\S+)$`).FindSubmatch(data); found != nil {
 			bind = string(found[1])
 		}
@@ -155,11 +155,11 @@ func (m *outsideMaria) readCertificate() error {
 		m.shows = [2]time.Time{now, now.Add(certificateLife)}
 		return nil
 	}
-	info, err := os.Stat(m.s.at(mariadbCertificate))
+	info, err := os.Stat(m.s.at(MariaDBCertificate))
 	if err != nil || info.Mode() != 0o640 {
 		return fmt.Errorf("MariaDB cannot read its certificate: %v, %w", info, err)
 	}
-	pair, err := tls.LoadX509KeyPair(m.s.at(mariadbCertificate), m.s.at(mariadbCertificate))
+	pair, err := tls.LoadX509KeyPair(m.s.at(MariaDBCertificate), m.s.at(MariaDBCertificate))
 	if err == nil {
 		m.shows = [2]time.Time{pair.Leaf.NotBefore, pair.Leaf.NotAfter}
 	}
@@ -228,7 +228,7 @@ func (m *outsideMaria) one(statement string) (string, error) {
 	case statement == "SELECT COALESCE(@@ssl_cert, '')" && m.own != "":
 		return m.own, nil
 	case statement == "SELECT COALESCE(@@ssl_cert, '')":
-		return map[bool]string{true: mariadbCertificate}[m.certified] + "\n", nil
+		return map[bool]string{true: MariaDBCertificate}[m.certified] + "\n", nil
 	case strings.HasPrefix(statement, "SHOW GLOBAL STATUS LIKE 'Ssl_server_not_"): // as 12.3 prints it
 		return fmt.Sprintf("Ssl_server_not_after\t%s\nSsl_server_not_before\t%s\n", m.shows[1].UTC().Format("Jan _2 15:04:05 2006 GMT"), m.shows[0].UTC().Format("Jan _2 15:04:05 2006 GMT")), nil
 	case statement == "FLUSH SSL":

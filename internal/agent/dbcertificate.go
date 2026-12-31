@@ -18,18 +18,20 @@ import (
 // one of the panel, which stays. MariaDB reads the name of the file only at its start. From then on FLUSH SSL has it read the file again,
 // and interrupts nobody. On a MariaDB that was started without the file, FLUSH SSL would only make another certificate of its own.
 
-// mariadbCertificate has the setting, the certificate and its key in one file, for root and MariaDB. MariaDB does not start if a setting names a
+// MariaDBCertificate is the file with the setting, the certificate and its key, for root and MariaDB. MariaDB does not start if a setting names a
 // file that is missing or that it cannot read. This one it leaves out then, with the setting, and makes a certificate itself. The other
 // programs that read the directory do not know its groups, or cannot read it either. It is no part of any backup.
-const mariadbCertificate = "/etc/mysql/mariadb.conf.d/91-simple-panel-certificate.cnf"
+const MariaDBCertificate = "/etc/mysql/mariadb.conf.d/91-simple-panel-certificate.cnf"
 
-// The last group is one that no program reads, and OpenSSL leaves out all that is no certificate or key.
-const mariadbCertified = "# Managed by simple-panel; changes are overwritten.\n# This has a private key: show it to nobody.\n[mariadbd]\nssl_cert = " + mariadbCertificate + "\nssl_key = " + mariadbCertificate + "\n[simple-panel-certificate]\n"
+// MariaDB takes the key from the file of ssl_cert. A line with ssl_key would also count for an owner who has only an ssl_cert of his own, and
+// MariaDB does not start with a key that does not fit. The last group is one that no program reads, and OpenSSL leaves out all that is no
+// certificate or key.
+const mariadbCertified = "# Managed by simple-panel; changes are overwritten.\n# This has a private key: show it to nobody.\n[mariadbd]\nssl_cert = " + MariaDBCertificate + "\n[simple-panel-certificate]\n"
 
 // mariadbCertificateFile returns the present certificate, or a new one if that ends soon or is not for the domain of the panel. That is
 // where programs connect to, and some compare the name. A panel without a domain has the addresses that the server has now.
 func (a *Agent) mariadbCertificateFile() (file, error) {
-	f := file{path: mariadbCertificate, mode: 0o640}
+	f := file{path: MariaDBCertificate, mode: 0o640}
 	groups, err := a.ids("/etc/group")
 	if err != nil {
 		return f, err
@@ -64,6 +66,22 @@ func (a *Agent) mariadbCertificateFile() (file, error) {
 	return f, err
 }
 
+// WantedMariaDBCertificate returns what belongs into MariaDBCertificate below root, and its group, for the setup: MariaDB would not start with a
+// damaged one. It returns nil without such a file, because only the agent makes the first one, and without MariaDB.
+func WantedMariaDBCertificate(root string) (data []byte, gid int, err error) {
+	a := New(nil)
+	a.root = root
+	there, err := a.exists(MariaDBCertificate)
+	if err != nil || !there {
+		return nil, 0, err
+	}
+	if groups, err := a.ids("/etc/group"); err != nil || groups["mysql"] == 0 {
+		return nil, 0, err
+	}
+	f, err := a.mariadbCertificateFile()
+	return f.data, f.gid, err
+}
+
 // onlyPEM leaves out what stands around the certificate and the key.
 func onlyPEM(data []byte) (pair []byte) {
 	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
@@ -94,10 +112,10 @@ func (a *Agent) shownCertificate(ctx context.Context) (public, source string, er
 		return "", "", err
 	}
 	source, status, _ := strings.Cut(out, "\n")
-	if source != mariadbCertificate {
+	if source != MariaDBCertificate {
 		return "", source, nil
 	}
-	pair, err := tls.LoadX509KeyPair(a.at(mariadbCertificate), a.at(mariadbCertificate))
+	pair, err := tls.LoadX509KeyPair(a.at(MariaDBCertificate), a.at(MariaDBCertificate))
 	if err != nil {
 		slog.Warn("the certificate of MariaDB cannot be used, and the next look at the files writes it again", "error", err)
 		return "", source, nil
@@ -118,7 +136,7 @@ func (a *Agent) refreshMariaDBCertificate(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // the caller has changeLock
 	defer cancel()
 	public, source, err := a.shownCertificate(ctx)
-	if err == nil && public == "" && source == mariadbCertificate {
+	if err == nil && public == "" && source == MariaDBCertificate {
 		if _, err = a.runSQL(ctx, dbSetLockWait, "FLUSH SSL"); err == nil {
 			slog.Info("MariaDB shows a new certificate to whoever comes from other addresses")
 		}

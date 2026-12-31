@@ -483,6 +483,24 @@ func TestTheCertificateOfDirectAccess(t *testing.T) {
 		output(t, "/usr/bin/cp", "-a", "/root/kept", file)
 	}
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	// A certificate of the owner counts, also if he has written nothing about its key, which is in the same file.
+	const own, ownFile = "/etc/mysql/mariadb.conf.d/99-own.cnf", "/etc/mysql/own.pem"
+	output(t, "/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=own", "-addext", "subjectAltName=IP:"+serverIP, "-keyout", "/root/own.key", "-out", "/root/own.crt")
+	write(t, ownFile, string(readOptional("/root/own.crt"))+string(readOptional("/root/own.key")))
+	output(t, "/usr/bin/chown", "root:mysql", ownFile)
+	output(t, "/usr/bin/chmod", "0640", ownFile)
+	for _, setting := range []string{"ssl_cert = " + ownFile + "\n", "ssl_cert = " + ownFile + "\nssl_key = " + ownFile + "\n"} {
+		write(t, own, "[mariadbd]\n"+setting)
+		output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+		if with, without := checked("/root/own.crt"), checked(first); with != "1" || !strings.Contains(without, "certificate") || certificate(second) != "" {
+			t.Errorf("with %q of the owner: %q, and with the certificate of the panel: %q", setting, with, without)
+		}
+	}
+	output(t, "/usr/bin/rm", own)
+	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
+	if out := checked(first); out != "1" {
+		t.Errorf("without that of the owner: %q", out)
+	}
 	// Lines that MariaDB does not know keep it from starting, as they could in a later version. The restart in the panel sees that before.
 	good := string(readOptional(file))
 	write(t, file, strings.Replace(good, "[simple-panel-certificate]\n", "", 1)) // which leaves its owner and mode

@@ -750,7 +750,7 @@ func (a *Agent) testMariaDB(ctx context.Context) error {
 	if err := run(nobody); err != nil {
 		return withStderr(err)
 	}
-	if there, err := a.exists(mariadbCertificate); err != nil || !there {
+	if there, err := a.exists(MariaDBCertificate); err != nil || !there {
 		return err
 	}
 	groups, err := a.ids("/etc/group")
@@ -761,7 +761,7 @@ func (a *Agent) testMariaDB(ctx context.Context) error {
 		err = run(group)
 	}
 	if _, refused := errors.AsType[*sysrun.ExitError](err); refused {
-		return errors.New("it does not take " + mariadbCertificate)
+		return errors.New("it does not take " + MariaDBCertificate)
 	}
 	return err
 }

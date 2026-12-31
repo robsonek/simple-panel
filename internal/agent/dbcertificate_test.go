@@ -46,7 +46,7 @@ func (s *server) certificateOf(host string) string {
 
 func TestTheCertificateOfMariaDBStays(t *testing.T) {
 	s, m := remoteServer(t)
-	if _, err := os.Stat(s.at(mariadbCertificate)); !os.IsNotExist(err) || strings.Contains(s.read(MariaDBConf), "ssl_") {
+	if _, err := os.Stat(s.at(MariaDBCertificate)); !os.IsNotExist(err) || strings.Contains(s.read(MariaDBConf), "ssl_") {
 		t.Errorf("without direct access: %v", err)
 	}
 	s.mustOpen("shop", "203.0.113.9")
@@ -54,7 +54,7 @@ func TestTheCertificateOfMariaDBStays(t *testing.T) {
 	if first == "" || m.starts != 1 {
 		t.Fatalf("%q after %d starts", first, m.starts)
 	}
-	if info, err := os.Stat(s.at(mariadbCertificate)); err != nil || info.Mode() != 0o640 {
+	if info, err := os.Stat(s.at(MariaDBCertificate)); err != nil || info.Mode() != 0o640 {
 		t.Errorf("%v, %v", info, err)
 	}
 	m.start()
@@ -104,7 +104,7 @@ func TestTheCertificateOfMariaDBStays(t *testing.T) {
 func TestTheCertificateWaitsForTheNextStart(t *testing.T) {
 	s, m := remoteServer(t)
 	s.mustOpen("shop", "203.0.113.9")
-	s.mustRemove(mariadbCertificate)
+	s.mustRemove(MariaDBCertificate)
 	m.start()
 	starts, shows := m.starts, m.shows
 	s.mustDo(s.renewMariaDB(t.Context()))
@@ -125,11 +125,11 @@ func TestTheCertificateWaitsForTheNextStart(t *testing.T) {
 func TestMariaDBStartsWithoutACertificate(t *testing.T) {
 	s, m := remoteServer(t)
 	s.mustOpen("shop", "203.0.113.9")
-	good := s.read(mariadbCertificate)
+	good := s.read(MariaDBCertificate)
 	for name, broken := range map[string]func() error{
-		"missing":      func() error { return os.Remove(s.at(mariadbCertificate)) },
-		"not readable": func() error { return os.Chmod(s.at(mariadbCertificate), 0o600) },
-		"empty":        func() error { return os.Truncate(s.at(mariadbCertificate), 0) },
+		"missing":      func() error { return os.Remove(s.at(MariaDBCertificate)) },
+		"not readable": func() error { return os.Chmod(s.at(MariaDBCertificate), 0o600) },
+		"empty":        func() error { return os.Truncate(s.at(MariaDBCertificate), 0) },
 	} {
 		s.mustDo(broken())
 		if m.certified && name != "not readable" && s.certificateOf("198.51.100.7") != "" { // which is no "MariaDB does not answer"
@@ -140,27 +140,37 @@ func TestMariaDBStartsWithoutACertificate(t *testing.T) {
 			t.Errorf("%s: it does not start with one of its own", name)
 		}
 		s.mustDo(s.renewMariaDB(t.Context()))
-		if m.start(); m.bound != "*" || s.certificateOf("198.51.100.7") == "" || name == "not readable" && s.read(mariadbCertificate) != good {
+		if m.start(); m.bound != "*" || s.certificateOf("198.51.100.7") == "" || name == "not readable" && s.read(MariaDBCertificate) != good {
 			t.Errorf("%s: the panel does not bring it back", name)
 		}
-		good = s.read(mariadbCertificate)
+		good = s.read(MariaDBCertificate)
 	}
 
 	// What somebody has written into it goes, but the certificate stays. No page shows what is in it.
 	first := s.certificateOf("198.51.100.7")
-	s.write(mariadbCertificate, "[mariadbd]\nport = 3307\n"+strings.Replace(good, "[simple-panel-certificate]\n", "", 1)+"# mine\n")
+	s.write(MariaDBCertificate, "[mariadbd]\nport = 3307\n"+strings.Replace(good, "[simple-panel-certificate]\n", "", 1)+"# mine\n")
 	drift, err := s.compareServer(t.Context())
-	if says := drift[mariadbPart]; err != nil || !strings.HasPrefix(says, mariadbCertificate+" was changed. ") || strings.Contains(says, "KEY") {
+	if says := drift[mariadbPart]; err != nil || !strings.HasPrefix(says, MariaDBCertificate+" was changed. ") || strings.Contains(says, "KEY") {
 		t.Errorf("%v, %v", drift, err)
 	}
 	s.mustDo(s.renewMariaDB(t.Context()))
-	if s.read(mariadbCertificate) != good || s.certificateOf("198.51.100.7") != first {
-		t.Errorf("not as before:\n%s", s.read(mariadbCertificate))
+	if s.read(MariaDBCertificate) != good || s.certificateOf("198.51.100.7") != first {
+		t.Errorf("not as before:\n%s", s.read(MariaDBCertificate))
+	}
+
+	// MariaDB reads the file also while no database is open, so it is looked after as before.
+	s.mustDo(s.openTo("shop", false))
+	s.write(MariaDBCertificate, strings.Replace(good, "[simple-panel-certificate]\n", "", 1))
+	if drift, err := s.compareServer(t.Context()); err != nil || drift[mariadbPart] == "" {
+		t.Errorf("closed: %v, %v", drift, err)
+	}
+	s.mustDo(s.renewMariaDB(t.Context()))
+	if s.read(MariaDBCertificate) != good || strings.Contains(good, "ssl_key") {
+		t.Errorf("closed, it is not as before:\n%s", s.read(MariaDBCertificate))
 	}
 
 	// If there can be none, nothing is opened, and MariaDB is as before.
-	s.mustDo(s.openTo("shop", false))
-	s.mustRemove(mariadbCertificate)
+	s.mustRemove(MariaDBCertificate)
 	s.write("/etc/group", "root:x:0:\n")
 	m.start()
 	if err := s.openTo("shop", false, "203.0.113.9"); err == nil || m.bound != "127.0.0.1" {
@@ -184,7 +194,7 @@ func TestMariaDBIsNotRestartedWithACertificateThatItRefuses(t *testing.T) {
 	}
 	starts := m.starts
 	err := s.restartOf(api.ServiceRef{Name: api.ServiceMariaDB})
-	if wantError(t, err, rpc.CodeFailed, "it would not start again: it does not take "+mariadbCertificate); strings.Contains(fmt.Sprintf("%v %+v", err, errors.Unwrap(err)), "SECRET") {
+	if wantError(t, err, rpc.CodeFailed, "it would not start again: it does not take "+MariaDBCertificate); strings.Contains(fmt.Sprintf("%v %+v", err, errors.Unwrap(err)), "SECRET") {
 		t.Errorf("it says %v", err)
 	}
 	if !slices.Equal(groups, []uint32{nobody, 104}) || m.starts != starts {
