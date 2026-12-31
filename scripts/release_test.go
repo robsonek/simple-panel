@@ -44,6 +44,17 @@ func TestReleaseRefuses(t *testing.T) {
 			c.git("commit", "-qam", "y")
 			c.git("tag", "-f", "v1.2.0")
 		}, []string{"1.2.0"}, "scripts/keyring.sh " + sourceKeyring},
+		"a changed step": {func(c *checkout) {
+			c.write("internal/store/steps/103.sql", "one", 0o644)
+			c.git("add", "-A")
+			c.git("commit", "-qm", "y")
+			c.git("tag", "-f", "v1.2.0")
+			c.write("internal/store/steps/103.sql", "another one", 0o644)
+			c.write("internal/store/steps/104.sql", "the next one", 0o644)
+			c.git("add", "-A")
+			c.git("commit", "-qm", "z")
+			c.git("tag", "v1.3.0")
+		}, []string{"1.3.0"}, "see AGENTS.md:\ninternal/store/steps/103.sql\n"},
 		"no key in the source": {func(c *checkout) {
 			c.git("rm", "-q", sourceKeyring)
 			c.git("commit", "-qm", "y")
@@ -114,6 +125,9 @@ for arg; do case $arg in ARCH=*) a=${arg#*=} ;; VERSION=*) v=${arg#*=} ;; OUT=*)
 	out, err := c.run("release.sh", "--without-github", "1.2.0")
 	if err != nil || !strings.Contains(out, "SP_DOCS_DIR="+filepath.Join(c.dir, "dist/release/1.2.0/docs")+" scripts/upload-docs.sh ") {
 		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(out, "no tag of an earlier version") {
+		t.Errorf("it does not say that it has compared no steps:\n%s", out)
 	}
 	seen, err := os.ReadFile(filepath.Join(c.bin, "seen"))
 	if want := strings.Repeat("the release\n", 7); err != nil || string(seen) != want {

@@ -86,6 +86,14 @@ $how"
 	tagged=$head
 fi
 [ "$tagged" = "$head" ] || die "$tag is another commit than the one that is checked out: $tagged. Tags of others arrive with git pull as well, so find out who has made it before you check it out."
+# Servers that have a step already never run it again, and those files are what earlier versions have made.
+if last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude "$tag" "$head" 2>/dev/null); then
+	changed=$(git diff --no-ext-diff --no-renames --name-only --diff-filter=a "$last" "$head" -- internal/store/steps internal/store/testdata/0.8.0.sql internal/agent/testdata/0.8.0)
+	[ -z "$changed" ] || die "these files are as in $last for ever, and have changed since. Put them back, and add another step for the database, see AGENTS.md:
+$changed"
+else
+	echo "WARNING: this clone has no tag of an earlier version, so nobody has looked whether a step for the database has changed since. If there is one: git fetch --tags" >&2
+fi
 checkout=$PWD
 packages=$checkout/dist/release/$version
 unchecked="WARNING: this release was not compared with a build of GitHub, so nobody can check where its packages come from."

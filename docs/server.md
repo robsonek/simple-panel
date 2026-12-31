@@ -228,6 +228,10 @@ If only you cannot open it, see [Lost access](access.md#lost-access).
 
 The panel keeps its accounts, its lists of sites, cron jobs, keys and open ports, the history of its jobs and the audit log in a file of its own, `/var/lib/simple-panel/panel/panel.db`. If its log says that this database cannot be used, the file is damaged, or another version of the panel has made it. The sites do not need it, and nothing of theirs is lost.
 
+**If the log says that the database could not be changed for this version,** leave the file where it is. It is as it was before the update, and nothing in it is lost. The sites go on. [Report the fault](https://github.com/robsonek/simple-panel/issues) with that line of the log: a new version of the panel repairs it, and the panel starts again with everything that it had.
+
+If a command says that the panel still runs in its version from before the update, leave the file as well, and run the command that it names.
+
 If you have just installed an earlier version, install the later one again, see [above](#going-back-to-an-earlier-version). Otherwise put the file away first:
 
 ```sh
@@ -238,7 +242,7 @@ sudo sh -c 'mv /var/lib/simple-panel/panel/panel.db* /root/panel-database/'
 
 Then there are two ways:
 
-- **Take the file from the last backup of the panel.** Everything is as it was then. That works if the panel had the same version at that time:
+- **Take the file from the last backup of the panel.** Everything is as it was then. That works if the panel had the present version at that time, or an earlier one from 0.8.0 on:
 
   ```sh
   sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup

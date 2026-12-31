@@ -1,0 +1,16 @@
+{
+  "Domain": "panel.example.com",
+  "AdminUser": "admin",
+  "AdminKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGPUXMSOKz6vfnEt3hYZDPUmHmxsRTTFi+/dt6ffZ6lz admin@laptop",
+  "EmergencyPassword": true,
+  "SSHConfirmed": true,
+  "NoGate": true,
+  "Ungated": [
+    "203.0.113.0/24"
+  ],
+  "Finished": true,
+  "Unfinished": [
+    "fail2ban"
+  ],
+  "ShownKey": "0123456789abcdef"
+}

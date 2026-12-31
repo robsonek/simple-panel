@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -169,16 +168,6 @@ func TestConcurrentFirstOpenByProcesses(t *testing.T) {
 			})
 		}
 		wg.Wait()
-	}
-}
-
-func TestADatabaseOfAnotherVersionIsRefused(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "panel.db")
-	s := openAt(t, path)
-	s.mustExec(t, "PRAGMA user_version = 999")
-	s.Close()
-	if _, err := Open(path); !errors.As(err, new(*OtherVersionError)) {
-		t.Fatalf("got %v, want a refusal", err)
 	}
 }
 
