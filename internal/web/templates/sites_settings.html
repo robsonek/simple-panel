@@ -84,7 +84,7 @@
           <form method="post" action="/sites/{{.ID}}/name">
           <fieldset{{if $busy}} disabled{{end}}>
             {{template "site-version" .}}
-            {{template "field" (args "name" "name" "id" "new-name" "label" (text "sites_settings.new_name") "value" $form.Name "autocomplete" "off" "error" $form.Error "hint" (text "sites_settings.new_name_hint"))}}
+            {{template "field" (args "name" "name" "id" "new-name" "label" (text "sites_settings.new_name") "value" $form.Name "autocomplete" "off" "error" $form.Error "hint" (and (not $form.Error) (text "sites_settings.new_name_hint")))}}
             {{with $form.Record -}}
             <div class="alert alert-warning" role="status">
               <p>{{text "sites_settings.name_record" "domain" .Zone}}</p>
