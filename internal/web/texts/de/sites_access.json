@@ -89,6 +89,7 @@
   "has_now": "Bei der Website steht hier jetzt: {entries}",
   "has_on": "Bei der Website ist das jetzt eingeschaltet.",
   "has_off": "Bei der Website ist das jetzt ausgeschaltet.",
+  "user_missing": "Geben Sie einen Benutzernamen ein.",
   "password_missing": "Geben Sie ein Passwort ein.",
   "password_again": "Geben Sie das Passwort noch einmal ein.",
   "read_first": "Es wurde noch nichts gespeichert. Lesen Sie zuerst die Warnung am Ende des Formulars.",

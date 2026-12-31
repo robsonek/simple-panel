@@ -94,6 +94,7 @@
   "has_now": "Sitede şu anda: {entries}",
   "has_on": "Sitede bu şu anda açık.",
   "has_off": "Sitede bu şu anda kapalı.",
+  "user_missing": "Bir kullanıcı adı girin.",
   "password_missing": "Bir parola girin.",
   "password_again": "Parolayı yeniden girin.",
 

@@ -38,12 +38,12 @@ func (v machineView) Access() *api.PanelAccess {
 	return v.Settings.Access
 }
 
-// GateUser is the name that the form begins with.
+// GateUser is the name that the form begins with: the present one, or none. Whatever the panel proposed, everybody could guess.
 func (v machineView) GateUser() string {
-	if access := v.Access(); v.Gate.User == "" && access != nil && len(access.Users) > 0 {
+	if access := v.Access(); !v.Gate.Open && access != nil && len(access.Users) > 0 {
 		return access.Users[0]
 	}
-	return cmp.Or(v.Gate.User, "panel")
+	return v.Gate.User
 }
 
 // GateExcept are the addresses that the form begins with, one in each line.
@@ -67,8 +67,8 @@ func (s *server) newGate(w http.ResponseWriter, r *http.Request) (form gateForm,
 		return form, gate, false, s.renderServer(w, r, http.StatusServiceUnavailable, texts.Of("server.no_answer_nothing_written", "problem", aboutAgent(err)))
 	}
 	form = gateForm{User: strings.TrimSpace(r.PostForm.Get("user")), Except: r.PostForm.Get("except"), Errors: map[string]texts.Text{}}
-	if err := api.CheckSiteUser(form.User); err != nil {
-		form.Errors["user"] = ruleText(err)
+	if problem := userNameProblem(form.User); problem != nil {
+		form.Errors["user"] = problem
 	}
 	except, wrong, err := parseNetworks(form.Except)
 	if errors.Is(err, ident.ErrEverybody) { // the check names its kind

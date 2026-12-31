@@ -94,6 +94,7 @@
   "has_now": "The site has now: {entries}",
   "has_on": "The site has this turned on now.",
   "has_off": "The site has this turned off now.",
+  "user_missing": "Enter a user name.",
   "password_missing": "Enter a password.",
   "password_again": "Enter the password again.",
 

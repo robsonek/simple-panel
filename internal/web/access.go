@@ -500,8 +500,8 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 		return site, tab, "", false, err
 	}
 	tab.PasswordError = map[string]texts.Text{}
-	if err := api.CheckSiteUser(tab.User); err != nil {
-		tab.PasswordError["user"] = ruleText(err)
+	if problem := userNameProblem(tab.User); problem != nil {
+		tab.PasswordError["user"] = problem
 	}
 	switch {
 	case password == "" && site.Spec.Access.BasicAuth != nil:
@@ -523,6 +523,17 @@ func (s *server) newSitePassword(w http.ResponseWriter, r *http.Request) (site s
 }
 
 var passwordAgain = texts.Of("sites_access.password_again")
+
+// userNameProblem says what is wrong with the name that goes with the password of a site or in front of the panel, or returns nil.
+func userNameProblem(user string) texts.Text {
+	if user == "" {
+		return texts.Of("sites_access.user_missing")
+	}
+	if err := api.CheckSiteUser(user); err != nil {
+		return ruleText(err)
+	}
+	return nil
+}
 
 func withAccess(spec api.SiteSpec, access api.AccessSpec) api.SiteSpec {
 	spec.Access = access
