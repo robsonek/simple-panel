@@ -2,6 +2,7 @@
   "agent_could_not_check": "Der Agent des Servers konnte das nicht prüfen. Der Grund steht im Log des Panels.",
   "agent_late": "Der Agent des Servers hat nicht rechtzeitig geantwortet.",
   "agent_not_reached": "Das Panel erreicht seinen Agenten nicht, den Dienst, der diesen Server verwaltet.",
+  "addresses_unseen": "Adressen und Bereiche wie `192.0.2.7`, `198.51.100.0/24` oder `2001:db8::/32`, durch Leerzeichen oder Zeilen getrennt. Ihre Adresse sieht das Panel hier nicht, weil Sie über einen Proxy oder einen Tunnel kommen.",
   "also_opens": "Bisher ist nichts geschehen, denn damit wird noch etwas anderes geöffnet, oder es ist nicht bekannt, ob das so ist. Lesen Sie unten, was das ist.",
   "also_opens_again": "Wenn Sie auch das möchten, füllen Sie die leeren Felder noch einmal aus, mit einem neuen Code.",
   "authentication_code": "Authentifizierungscode",

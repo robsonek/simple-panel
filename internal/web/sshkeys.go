@@ -180,6 +180,7 @@ type sshTab struct {
 	Failed      *store.Job    // the one that applied them last, if it did not succeed
 	Reapply     bool          // applying the keys again would help
 	Wait        string        // to poll while Pending
+	OnlySome    bool          // the firewall lets only some addresses reach SSH
 }
 
 // Unfolded reports whether the form for a key is open: it is the next thing to do, or has something in it.
@@ -207,6 +208,9 @@ func (s *server) renderSSH(w http.ResponseWriter, r *http.Request, status int, s
 		tab.Wait = fmt.Sprintf("/sites/%d/ssh/wait?job=%d", site.ID, tab.Pending.ID)
 	}
 	tab.fill(site, list, s.askSSH(r.Context(), site, list))
+	if state, err := s.firewallState(r); err == nil { // the tab says it already if the agent does not answer
+		tab.OnlySome = len(state.SSH) > 0
+	}
 	return s.renderSite(w, r, status, "sites_ssh", site, notice, tab)
 }
 

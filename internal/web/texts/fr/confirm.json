@@ -7,7 +7,6 @@
   "passkey_refused": "Le panneau n’accepte pas cette clé d’accès ici. Réessayez encore une fois, ou saisissez un code.",
   "wrong_code": "Code incorrect. Chaque code sert une seule fois : si vous venez d’en utiliser un, attendez le suivant.",
   "needs_none": "Quelque chose a changé, et aucune confirmation n’est plus nécessaire. Revenez à la page d’où vous venez et recommencez.",
-
   "do_add_the_ssh_key": "Ajouter la clé SSH",
   "do_add_the_cron_job": "Ajouter la tâche cron",
   "do_add_the_extension": "Ajouter l’extension",
@@ -29,6 +28,8 @@
   "do_change_the_program": "Modifier le programme",
   "do_change_the_schedule_of_the_backups": "Changer la fréquence des sauvegardes",
   "do_change_the_site": "Modifier le site",
+  "do_change_who_reaches_ssh": "Modifier qui peut joindre SSH",
+  "do_change_who_reaches_the_port": "Modifier qui peut joindre le port",
   "do_close_the_port": "Fermer le port",
   "do_create_the_site": "Créer le site",
   "do_create_the_site_anew": "Recréer le site",

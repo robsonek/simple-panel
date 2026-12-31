@@ -12,24 +12,38 @@ Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego
 | 80/tcp i 443/tcp | witryny, a na 443 także panel |
 | 443/udp | witryny przez HTTP/3 |
 
-Są w części **Porty serwera** i panel nie może ich zamknąć. Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi dlaczego i co z tym zrobić.
+Są w części **Porty serwera** i panel nie może ich zamknąć, ale możesz wybrać, [kto łączy się przez SSH](#who-reaches-ssh). Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi dlaczego i co z tym zrobić.
 
 ## Otwieranie portu
 
 Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za [odwrotnym proxy](sites.md#a-reverse-proxy) nie potrzebuje portu, podobnie jak baza danych, z którą [łączysz się przez SSH](databases.md#using-a-database-program-on-your-computer).
 
 1. Wybierz **Otwórz port** na stronie **Zapora** i wpisz port oraz protokół. Większość programów używa TCP.
-2. Jeśli nie każdy ma móc się łączyć, wpisz w polu **Tylko dla (opcjonalnie)** adres albo zakres adresów, na przykład `192.0.2.7`. Jeśli to pole jest puste, połączyć może się każdy w internecie.
+2. W części **Kto może się połączyć** wybierz **Tylko te adresy** i wpisz jeden lub więcej, na przykład `192.0.2.7` albo `198.51.100.0/24`, lub wybierz **Wszyscy w internecie**. Twój adres jest tam jako propozycja.
 3. W polu **Notatka (opcjonalnie)** wpisz, do czego jest ten port.
 4. Wybierz **Dalej** i potwierdź to kodem.
 
-Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone **Otwarty** oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład na serwerze brakuje tej reguły. Czerwony oznacza, że dostęp ma każdy, bo zapora jest wyłączona albo wpuszcza wszystko, czego nie dotyczy żadna reguła.
+Lista mówi potem przy każdym porcie, kto ma dostęp i co tam nasłuchuje. Zielone **Otwarty** oznacza, że jest tak, jak ma być. Pomarańczowy kolor oznacza, że coś jest inaczej, na przykład na serwerze brakuje tej reguły albo reguła z części **Inne reguły** wpuszcza innych lub nie wpuszcza nikogo z całego wpisu. Reguła, która zamyka drogę tylko części, na przykład jednemu atakującemu, niczego tu nie zmienia. Czerwony oznacza, że dostęp ma każdy, bo zapora jest wyłączona albo wpuszcza wszystko, czego nie dotyczy żadna reguła.
 
 Obcy znajdują otwarte porty w ciągu kilku minut. Jeśli połączyć może się każdy, program, który tam działa, musi sam dbać o to, aby nie wpuszczać obcych.
 
-**Usuń** obok portu znów go zamyka. Wcześniej panel mówi, co tam nasłuchuje i kto nadal ma dostęp z powodu innej reguły z Twojej listy. Kto jest już połączony, może działać dalej do końca tego połączenia.
+**Zmień** obok portu wpuszcza innych, więcej albo mniej osób. O kod pyta wtedy, gdy dostęp dostaje ktoś, kto teraz go nie ma, albo gdy na serwerze brakuje czegoś z listy, bo każda zmiana otwiera to ponownie. Kto ma dostęp przed zmianą i po niej, nie traci go ani na chwilę. Jest tam też **Usuń ten port**, co go zamyka. Kto jest już połączony, może działać dalej do końca tego połączenia.
 
-Aby otworzyć port tylko dla swojego VPN, wpisz w polu **Tylko dla (opcjonalnie)** sieć tego VPN, na przykład `10.8.0.0/24`. Port samego VPN też jest jednym z Twoich portów. Jeśli to Twoja jedyna droga do serwera, nie zamykaj go: odetnie Ci to dostęp.
+Aby otworzyć port tylko dla swojego VPN, wpisz w polu **Tylko te adresy** sieć tego VPN, na przykład `10.8.0.0/24`. Port samego VPN też jest jednym z Twoich portów. Jeśli to Twoja jedyna droga do serwera, nie zamykaj go: odetnie Ci to dostęp.
+
+## Kto łączy się przez SSH
+
+Na początku z SSH może się połączyć każdy w internecie, a obcy próbują tam haseł. Jeśli zawsze łączysz się z tych samych adresów, wpuść tylko je:
+
+1. Wybierz **Zmień** obok portu SSH w części **Porty serwera**.
+2. Wybierz **Tylko te adresy**. Twój obecny adres już tam jest. Dodaj pozostałe, z których Ty, inne osoby albo programy korzystacie z SSH lub SFTP.
+3. Wybierz **Dalej** i przeczytaj pytanie. Mówi, czy na liście brakuje Twojego adresu i które witryny mają klucze SSH: kto używa takiego klucza z innego adresu, już nie wejdzie. Usługi takie jak GitHub Actions łączą się z adresów, które ciągle się zmieniają, więc potrzebują opcji **Wszyscy w internecie**.
+
+Lista zawierająca tylko adresy IPv4 nikogo nie wpuszcza przez IPv6: kto łączy się przez nazwę, która ma też adres IPv6, może chwilę poczekać, zanim program spróbuje przez IPv4.
+
+Lista obowiązuje na każdym porcie SSH, także gdy [ustawisz inny](ssh.md#another-port-for-ssh). Kto jest już zalogowany, może działać dalej do końca tego połączenia.
+
+**Jeśli Twój adres się zmieni,** panel nadal działa: otwórz stronę **Zapora** i zmień listę. Jeśli także do panelu mają dostęp tylko niektóre adresy, użyj konsoli swojego dostawcy i zobacz [Utracony dostęp](access.md#lost-access).
 
 ## Gdy z portem nie można się połączyć
 
@@ -45,7 +59,7 @@ Jeśli strona mówi, że serwer nie ma wszystkich Twoich portów, że zmiana jes
 Panel korzysta z `ufw`, a jego reguły należą do panelu. Swoje dodawaj na stronie **Zapora**, a nie poleceniem `ufw`:
 
 - **Dodajesz regułę przez `ufw`.** Działa od razu, ale jest w części **Inne reguły**. Znika przy następnej zmianie na tej stronie, a pytanie przed zmianą ją wymienia. Jeśli potrzebujesz tego, co otwiera, najpierw otwórz ten port w panelu.
-- **Usuwasz regułę panelu przez `ufw`.** Wraca w ciągu sześciu godzin. Użyj **Usuń** na tej stronie.
+- **Usuwasz regułę panelu przez `ufw`.** Wraca w ciągu sześciu godzin. Użyj **Usuń ten port** na tej stronie.
 - **Uruchamiasz ponownie `sudo simple-panel setup`.** Polecenie usuwa wszystko, co nie pochodzi z panelu, i wymienia każdą regułę.
 
 **Usuń te reguły** od razu usuwa wszystko z części **Inne reguły**. Jeśli któraś z nich kogoś nie wpuszcza, panel prosi o kod, bo potem ta osoba ma dostęp.

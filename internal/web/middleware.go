@@ -54,8 +54,8 @@ type visit struct {
 	bringsNetwork bool
 	question      texts.Text // what somebody has confirmed, or nil if he was asked nothing, see confirms
 
-	needsCode bool     // although the route only asks, see networkChange.Opens and askedAbout
-	others    []string // rules of somebody else that the question about the firewall names, or nil if there was none, see askedAbout
+	needsCode bool         // although the route only asks, see networkChange.Opens and askedAbout
+	firewall  *firewallJob // what an answer about the firewall does, or nil if nobody was asked
 }
 
 type visitKey struct{}

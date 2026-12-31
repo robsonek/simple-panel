@@ -192,7 +192,7 @@ func TestTheSetupLocksOutNobodyWhoIsLoggedIn(t *testing.T) {
 		change   func(h *host)
 		says     []string
 	}{
-		"a rule by hand":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody(byHand) }, []string{"admin is logged in over SSH from " + stranger, "Put this address on the list for SSH first", "with whatever runs in it: sudo loginctl terminate-session 3"}},
+		"a rule by hand":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody(byHand) }, []string{"admin is logged in over SSH from " + stranger, "Choose \"Change\" beside the port of SSH on the page Firewall and add this address first", "with whatever runs in it: sudo loginctl terminate-session 3"}},
 		"an open policy":            {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("default allow incoming") }, []string{stranger}},
 		"the firewall is off":       {[]string{"admin " + stranger}, list, func(h *host) { h.somebody("disable") }, []string{stranger}},
 		"one of several":            {[]string{"admin " + office, "", "eve " + stranger, "admin " + office2}, list, func(h *host) { h.somebody(byHand) }, []string{"eve is logged in over SSH from " + stranger}},

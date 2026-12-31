@@ -65,6 +65,7 @@
   "many_redirects": {"one": "Bir sitenin en fazla {n} yönlendirmesi olabilir.", "other": "Bir sitenin en fazla {n} yönlendirmesi olabilir."},
   "redirected_twice": "{path} yolu iki kez yönlendiriliyor.",
   "circle": "Bu bir döngü oluşturuyor: {paths}.",
+  "many_reach_port": {"one": "Bir port en fazla {n} adrese veya ağa açık olabilir.", "other": "Bir port en fazla {n} adrese veya ağa açık olabilir."},
   "many_blocked": {"one": "Bir site en fazla {n} adres veya ağı engelleyebilir.", "other": "Bir site en fazla {n} adres veya ağı engelleyebilir."},
   "many_left_out": {"one": "En fazla {n} adres veya ağ paroladan muaf tutulabilir.", "other": "En fazla {n} adres veya ağ paroladan muaf tutulabilir."},
   "gate_for_nobody": "Bu durumda {kind} adresi olan hiç kimseye parola sorulmaz. Bunun yerine parolayı kaldırın.",

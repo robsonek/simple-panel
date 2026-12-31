@@ -115,7 +115,6 @@
   "firewall.websites_http3_in_text": "What the server needs a port for, in brackets or behind a comma within a sentence.",
   "firewall.websites_and_panel_in_text": "What the server needs a port for, in brackets or behind a comma within a sentence.",
   "firewall.used_by_server": "{purpose} is firewall.websites_in_text or one of those next to it, or SSH.",
-  "firewall.field_source": "For which address or network a port is opened. Empty means everybody.",
   "firewall.port_of_server": "{purpose} is firewall.websites_in_text or one of those next to it, or SSH.",
   "firewall.stays_fixed": "{purpose} is firewall.websites_in_text or one of those next to it, or SSH.",
   "firewall.doubt_failed": "The panel does not know which of the two: an interrupted job can have done all of its work.",
@@ -687,6 +686,8 @@
   "warnings.repository_changed": "{source} is the name of a source of updates such as nginx, or server.panel_in_text.",
   "warnings.key_ends": "{source} is the name of a source of updates such as nginx, or server.panel_in_text.",
   "warnings.repository_unread": "{source} is the name of a source of updates such as nginx, or server.panel_in_text.",
+  "firewall.ask_new": "Addresses that reach a port after the change, but not now.",
+  "firewall.ask_no_longer": "Addresses that reach a port now, but not after the change.",
   "firewall.extra_what": "A remark about one rule.",
   "firewall.keeps_out": "A remark about one rule."
 }

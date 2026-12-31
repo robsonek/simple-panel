@@ -207,6 +207,7 @@ func (v *visitor) convertElement(ctx context.Context, n *html.Node) error {
 			unset(n, "name")
 			unset(n, "form") // which it is a part of from elsewhere on the page
 		}
+		unset(n, "formaction") // then the form answers
 	case atom.Link, atom.Script, atom.Img:
 		for _, key := range []string{"src", "href"} {
 			if address := attr(n, key); address != "" {

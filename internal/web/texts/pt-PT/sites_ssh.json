@@ -7,7 +7,6 @@
   "apply": "Voltar a aplicar as chaves SSH",
   "applying": "As chaves SSH estão a ser alteradas no servidor. Até isso terminar, uma chave que tenha eliminado pode ainda deixar entrar alguém.",
   "disabled": "O site está desativado, mas as suas chaves SSH continuam válidas: permitem entrar, e as sessões abertas e os túneis para o MariaDB continuam. Para acabar com isso, elimine as chaves.",
-
   "connect": "Ligar",
   "needs_key": "Para isto é preciso uma chave. [Adicione uma abaixo](form).",
   "log_in": "Iniciar sessão",
@@ -19,7 +18,6 @@
   "deploy": "Como publicar uma nova versão",
   "guide": "{name} passo a passo",
   "new_tab": "num novo separador",
-
   "keys": "Chaves SSH",
   "nobody": "Este site não tem nenhuma chave SSH, por isso ninguém pode iniciar sessão como o utilizador dele, `{user}`.",
   "no_key": "O painel não tem nenhuma chave SSH deste site.",
@@ -36,21 +34,18 @@
   "no_name": "Sem nome",
   "added": "adicionada em {time}",
   "delete": "Eliminar",
-
   "full": {"one": "Este site tem {n} chave, o máximo que pode ter. Elimine uma para adicionar outra.", "many": "Este site tem {n} de chaves, o máximo que pode ter. Elimine uma para adicionar outra.", "other": "Este site tem {n} chaves, o máximo que pode ter. Elimine uma para adicionar outra."},
   "add": "Adicionar uma chave",
   "public_key": "Chave pública",
   "public_key_hint": "A linha de um ficheiro como `~/.ssh/id_ed25519.pub`, no computador de quem vai ter acesso. [Como criar uma](how)",
   "name": "Nome",
   "name_hint": "De quem é a chave, ou de que computador. Se ficar em branco, é usado o comentário no fim da chave.",
-
   "changed_meanwhile": "As chaves SSH deste site foram entretanto alteradas, por isso nada foi feito. O que escreveu continua no formulário.",
   "no_more": {"one": "Este site tem {n} chave, o máximo que pode ter, por isso nada foi adicionado.", "many": "Este site tem {n} de chaves, o máximo que pode ter, por isso nada foi adicionado.", "other": "Este site tem {n} chaves, o máximo que pode ter, por isso nada foi adicionado."},
   "private_key": "Isto era uma chave privada. Nunca deve sair do seu computador: quem a tiver pode iniciar sessão em seu nome. Cole a chave pública, do ficheiro que termina em .pub.",
   "key_missing": "Cole uma chave pública.",
   "key_twice": "O site já tem esta chave, com o nome {name}.",
   "name_missing": "Introduza um nome. Esta chave não tem um comentário que possa servir de nome.",
-
   "ask_add": "Isto permite à chave SSH {fingerprint} ({kind}) entrar no site {site} como o utilizador {user}. O nome dela é {name}.",
   "ask_add_can": "Quem a tiver pode alterar todos os ficheiros do site, ler as palavras-passe que contêm e executar programas, até a chave ser eliminada aqui.",
   "ask_add_until": "Alterar a palavra-passe do painel não acaba com isso.",
@@ -71,5 +66,6 @@
   },
   "ask_ends": "**Terminam:** todas as sessões SSH abertas do site, porque ele não tem nenhuma chave.",
   "ask_ends_maybe": "**Terminam:** todas as sessões SSH abertas do site, se o servidor não tiver para ele nenhuma chave que o painel não conheça.",
-  "ask_goes_on": "**Sessões SSH abertas:** continuam. Só terminam, e então todas, se ainda estiverem abertas sessões de uma chave removida, ou se não for certo que o servidor mantém os sites separados uns dos outros."
+  "ask_goes_on": "**Sessões SSH abertas:** continuam. Só terminam, e então todas, se ainda estiverem abertas sessões de uma chave removida, ou se não for certo que o servidor mantém os sites separados uns dos outros.",
+  "only_some": "Só alguns endereços acedem ao SSH deste servidor. A página [Firewall](firewall) indica quais."
 }

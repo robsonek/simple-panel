@@ -74,8 +74,9 @@ func newestRefusal(answer *api.SiteNetwork) *api.NetworkNote {
 }
 
 // atMost cuts a long list of names, which says then how many more there are.
-func atMost(names []texts.Text) []texts.Text {
-	const most = 20
+func atMost(names []texts.Text) []texts.Text { return atMostOf(names, 20) }
+
+func atMostOf(names []texts.Text, most int) []texts.Text {
 	if more := len(names) - most; more > 0 {
 		return append(names[:most:most], texts.Of("sites_network.n_more", "n", more))
 	}

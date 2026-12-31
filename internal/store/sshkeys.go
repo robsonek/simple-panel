@@ -34,6 +34,27 @@ type SSHKeyList struct {
 	Applied
 }
 
+// SitesWithSSHKeys returns the sites that have at least one key.
+func (s *Store) SitesWithSSHKeys(ctx context.Context) (sites []ident.Domain, err error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT domain FROM sites WHERE id IN (SELECT site_id FROM ssh_keys) ORDER BY domain")
+	if err != nil {
+		return nil, fmt.Errorf("sites with SSH keys: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, fmt.Errorf("sites with SSH keys: %w", err)
+		}
+		site, err := ident.ParseDomain(name)
+		if err != nil {
+			return nil, fmt.Errorf("sites with SSH keys: %w", err)
+		}
+		sites = append(sites, site)
+	}
+	return sites, rows.Err()
+}
+
 // SSHKeys returns the SSH keys of a site, or ErrNotFound if there is no site.
 func (s *Store) SSHKeys(ctx context.Context, siteID int64) (SSHKeyList, error) {
 	var list SSHKeyList

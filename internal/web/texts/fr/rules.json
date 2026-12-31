@@ -65,6 +65,7 @@
   "many_redirects": {"one": "Un site peut avoir au plus {n} redirection.", "many": "Un site peut avoir au plus {n} de redirections.", "other": "Un site peut avoir au plus {n} redirections."},
   "redirected_twice": "{path} est redirigé deux fois.",
   "circle": "Elle forme une boucle : {paths}.",
+  "many_reach_port": {"one": "Un port peut être ouvert à au plus {n} adresse ou réseau.", "many": "Un port peut être ouvert à au plus {n} d’adresses et réseaux.", "other": "Un port peut être ouvert à au plus {n} adresses et réseaux."},
   "many_blocked": {"one": "Un site peut bloquer au plus {n} adresse ou réseau.", "many": "Un site peut bloquer au plus {n} d’adresses et réseaux.", "other": "Un site peut bloquer au plus {n} adresses et réseaux."},
   "many_left_out": {"one": "Au plus {n} adresse ou réseau peut être dispensé du mot de passe.", "many": "Au plus {n} adresses et réseaux peuvent être dispensés du mot de passe.", "other": "Au plus {n} adresses et réseaux peuvent être dispensés du mot de passe."},
   "gate_for_nobody": "Le mot de passe ne serait demandé à personne ayant une adresse {kind}. Retirez-le plutôt.",
