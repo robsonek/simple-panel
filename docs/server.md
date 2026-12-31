@@ -111,18 +111,6 @@ sudo simple-panel ssh confirm
 
 As long as SSH accepts passwords, whoever can reach it can try to guess one. Log in with your key and run the command in that session: from then on, SSH accepts only keys, and root cannot log in unless root is the administrator. In a session that was opened in another way, it changes nothing and says why, so that you do not lock yourself out. If you need passwords, hide the recommendation. Nothing else warns of them, and nobody gets a mail about it.
 
-### The numbers of accounts
-
-```sh
-sudo simple-panel server user-numbers
-```
-
-Every account of a server has a number, and those from 20000 to 29999 are for sites. `useradd` gives a new account the highest number and one more, so after the first site a person gets one of these. The command sets `UID_MAX` and `GID_MAX` in `/etc/login.defs` to 19999, so new accounts get a number below again. The setup of a new server does the same. On a server that has the panel already, the setup changes nothing about it and names this command. Accounts that are there already keep their number, and nothing is interrupted. `adduser` counts from below and needs nothing.
-
-The file is yours. The command lowers what is higher than 19999, and leaves a lower limit that you have set. If Debian asks what to do with the file when you upgrade it to its next version, keep yours, or run the command again afterwards.
-
-If an account of a person has such a number already, the page names it. It can still do everything that it could before, and you can hide this. An account that has the very number of a site is named as well: it counts as that site. [Accounts for people](own-settings.md#accounts-for-people) says how to give it another number.
-
 ### Notifications by mail
 
 ```sh

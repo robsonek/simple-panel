@@ -166,7 +166,7 @@ func (n *netKernel) forget() {
 	if err != nil {
 		n.t.Fatal(err)
 	}
-	errs := []error{n.remove(networkRules), n.remove(networkPath), n.remove(nftablesDropIn), n.remove(markerPath(networkMarker))}
+	errs := []error{n.remove(networkRules), n.remove(networkPath), n.remove(markerPath(networkMarker))}
 	for _, site := range sites.all {
 		errs = append(errs, n.removeNetworkDropIns(site.spec.User.String(), site.uid))
 	}
@@ -193,7 +193,6 @@ func TestTheRulesOfTheNetwork(t *testing.T) {
 	rules := n.read(networkRules)
 	golden(t, "network.nft", []byte(rules))
 	golden(t, "network.service", []byte(n.read(networkPath)))
-	golden(t, "nftables.service.conf", []byte(n.read(nftablesDropIn)))
 	for _, f := range networkDropIns(a.User.String(), 20001) {
 		name := "network-site.conf"
 		if strings.Contains(f.path, ".socket.d/") {
@@ -246,7 +245,7 @@ func TestSitesWaitForTheRules(t *testing.T) {
 	if err := n.ensureNetwork(t.Context()); err == nil || n.dropIns(a) != 0 {
 		t.Errorf("%v, %d drop-ins", err, n.dropIns(a))
 	}
-	for _, path := range []string{networkPath, nftablesDropIn, networkRules} {
+	for _, path := range []string{networkPath, networkRules} {
 		if ok, _ := n.exists(path); ok {
 			t.Errorf("%s is there although the kernel does not take the rules", path)
 		}
@@ -445,7 +444,6 @@ func TestTheNetworkIsForgotten(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.write(unitDir+"/nftables.service.d/mine.conf", "")
 	n.running[networkUnit] = true
 	said, err := n.forgetNetwork(t.Context())
 	if err != nil || !strings.Contains(said, "a.test") || !strings.Contains(said, "nft delete table inet simple_panel") {
@@ -463,16 +461,13 @@ func TestTheNetworkIsForgotten(t *testing.T) {
 	if table, _ := n.loaded(); table != "" {
 		t.Error("the table is still there")
 	}
-	for _, path := range []string{networkPath, nftablesDropIn, networkRules} {
+	for _, path := range []string{networkPath, networkRules} {
 		if ok, _ := n.exists(path); ok {
 			t.Errorf("%s is still there", path)
 		}
 	}
 	if !slices.ContainsFunc(n.lines(), func(line string) bool { return strings.HasSuffix(line, " stop "+networkUnit) }) {
 		t.Errorf("%q", n.lines())
-	}
-	if ok, _ := n.exists(unitDir + "/nftables.service.d/mine.conf"); !ok {
-		t.Error("a file of the owner is gone")
 	}
 	// A server that never had it.
 	n = newNetKernel(t)
@@ -757,7 +752,6 @@ func TestAWaitingSiteStartsWithTheRulesThatAreThere(t *testing.T) {
 		},
 		"a file of systemd cannot be written": func(n *netKernel) {
 			n.write(networkPath, "of an earlier version")
-			n.write(nftablesDropIn, "x")
 			n.fail["daemon-reload"] = "no"
 		},
 		"the programs of another site are damaged": func(n *netKernel) {
@@ -956,7 +950,7 @@ func TestWhoHasTheRulesMadeAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{networkPath, nftablesDropIn} {
+	for _, path := range []string{networkPath} {
 		if !slices.ContainsFunc(files, func(f file) bool { return f.path == path }) {
 			t.Errorf("%s is not among the files of the server", path)
 		}
@@ -982,7 +976,7 @@ func TestTheFilesOfASiteComeWithTheUnit(t *testing.T) {
 	if files, err := n.networkFilesOf(a, 20000); err != nil || len(files) != 3 || n.dropIns(a) != 3 {
 		t.Errorf("%v, %v", files, err)
 	}
-	paths := []string{networkPath, nftablesDropIn}
+	paths := []string{networkPath}
 	for _, f := range networkDropIns(a.User.String(), 20000) {
 		paths = append(paths, f.path)
 	}

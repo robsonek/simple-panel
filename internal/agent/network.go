@@ -28,13 +28,11 @@ import (
 // own.
 //
 // networkUnit loads it when the server starts, without the panel. Only sites need that unit, by networkDropIns:
-// whatever is wrong with the rules, everything else goes on. nftablesDropIn has nftables.service bring the table back,
-// which removes the rules of all others when it starts and stops.
+// whatever is wrong with the rules, everything else goes on.
 const (
-	networkRules   = configDir + "/network.nft"
-	networkUnit    = "simple-panel-network.service"
-	networkPath    = unitDir + "/" + networkUnit
-	nftablesDropIn = unitDir + "/nftables.service.d/simple-panel.conf"
+	networkRules = configDir + "/network.nft"
+	networkUnit  = "simple-panel-network.service"
+	networkPath  = unitDir + "/" + networkUnit
 
 	nftProgram   = "/usr/sbin/nft"
 	networkTable = "simple_panel" // of the family inet
@@ -63,7 +61,6 @@ type networkData struct {
 	Names map[int]ident.Domain // by user
 
 	FirstUID, LastUID              int
-	People                         []int // the users among them who are no sites
 	FirstPort, LastPort            int
 	Private4, Private6, Translated string // see below
 	Platform                       string // ident.AzurePlatform, of which a site only reaches the name server
@@ -201,10 +198,6 @@ func networkUnitFile() file {
 	return file{path: networkPath, data: render("network.service", networkRules), mode: 0o644}
 }
 
-func nftablesFile() file {
-	return file{path: nftablesDropIn, data: render("nftables.service", networkRules), mode: 0o644}
-}
-
 // networkDropIns make what a site consists of wait for the rules: its slice, the socket of its PHP, for which systemd would
 // otherwise try the service without end while nobody can start it, and the slice of its SSH sessions.
 func networkDropIns(user string, uid int) (files []file) {
@@ -269,7 +262,7 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 	if last == 0 {
 		first, last = 32768, 60999 // what the kernel has if nobody says otherwise
 	}
-	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, People: a.peopleUIDs(), FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated,
+	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated,
 		Platform: ident.AzurePlatform.String(), Secret4: "169.254.0.0/16", Secret6: "fe80::/10"}
 	for _, address := range ident.Metadata {
 		secrets := &data.Secret4
@@ -317,7 +310,6 @@ func (a *Agent) ensureNetwork(ctx context.Context) error { return a.ensureNetwor
 func (a *Agent) ensureNetworkWith(ctx context.Context, with *api.SiteSpec) error {
 	ctx, cancel := context.WithTimeout(ctx, networkRenewal) // the caller has changeLock
 	defer cancel()
-	defer a.rememberPeople()() // the rules are made anew for each new one of them
 	sites, err := a.networkSites(with)
 	if err != nil {
 		sites.incomplete = true
@@ -444,9 +436,6 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 		return nftComment.ReplaceAllString(res.Stdout, ""), withStderr(err)
 	}
 	table, err := list("--terse", "list", "table", "inet", networkTable)
-	if err == nil && table == "" {
-		a.sawRules(table)
-	}
 	if err != nil || table == "" {
 		return "", err
 	}
@@ -469,16 +458,7 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 		slices.Sort(all) // the kernel may keep them in any order
 		table += set[1] + ": " + strings.Join(all, ", ") + "\n"
 	}
-	a.sawRules(table)
 	return table, nil
-}
-
-// sawRules is for lookAtRules: whoever has read the table writes down what the page needs of it.
-func (a *Agent) sawRules(table string) {
-	seen := rulesIn(table)
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.seenRules = seen
 }
 
 // notSeen is why it is not known whether rules are there that nft has loaded. So nothing is wrong with the file.
@@ -543,9 +523,6 @@ func (a *Agent) loadRules(ctx context.Context, content string, load sysrun.Cmd) 
 			}
 			return withStderr(err)
 		}
-		a.mu.Lock()
-		a.rulesGiven = true
-		a.mu.Unlock()
 		table, err := a.listNetwork(ctx)
 		if err == nil && !strings.Contains(table, "hook output") {
 			err = errGoneAgain
@@ -573,27 +550,25 @@ func (a *Agent) networkLoaded(ctx context.Context) (bool, error) {
 	return table == a.networkTable, err
 }
 
-// writeNetworkUnits writes the unit and the drop-in, and enables the unit when it is new: later, that is a decision of the
-// owner. first says that it is. The drop-in comes last, so without it an earlier attempt has not come to its end.
+// writeNetworkUnits writes the unit, and enables it when it is new: later, that is a decision of the owner. first says that it is, also if an
+// earlier attempt has not come to its end.
 func (a *Agent) writeNetworkUnits(ctx context.Context) (first bool, err error) {
-	there, err := a.exists(nftablesDropIn)
+	there, err := a.exists(networkPath)
 	if err != nil {
 		return false, err
 	}
-	first = !there
+	pending, err := a.unfinished(networkMarker)
+	if err != nil {
+		return false, err
+	}
+	first = !there || pending != ""
 	if err := a.writeNetworkUnit(networkUnitFile()); err != nil {
 		return first, err
 	}
-	if first {
-		if err := a.reloadForNetwork(ctx); err != nil {
-			return first, err
-		}
+	if first { // which has systemd read it as well
 		if err := a.systemctl(ctx, "enable", networkUnit); err != nil {
 			return first, err
 		}
-	}
-	if err := a.writeNetworkUnit(nftablesFile()); err != nil {
-		return first, err
 	}
 	return first, a.reloadForNetwork(ctx)
 }
@@ -1193,14 +1168,13 @@ func (a *Agent) networkStays(ctx context.Context) (stays bool, err error) {
 	return known && whole && err == nil && a.networkFacts() == basis, err
 }
 
-// networkFacts is what the rules have from the server and not from the sites, in words: the range of ports and the numbers of
-// people.
+// networkFacts is what the rules have from the server and not from the sites, in words: the range of ports.
 func (a *Agent) networkFacts() string {
 	data, err := os.ReadFile(a.at(portRange))
 	if err != nil {
 		data = nil
 	}
-	return strings.Join(strings.Fields(string(data)), "-") + fmt.Sprint(a.peopleUIDs())
+	return strings.Join(strings.Fields(string(data)), "-")
 }
 
 // errSitesWait: sites were only just started that could not start with the server. The next attempt sees whether
@@ -1313,7 +1287,7 @@ func (a *Agent) watchNetwork(ctx context.Context, changed chan<- struct{}) {
 }
 
 // openAll is for root, once the package is gone. First no site needs the rules any more, and then they go.
-const openAll = "  rm -f " + unitDir + "/*.d/simple-panel-network.conf " + nftablesDropIn + "\n" +
+const openAll = "  rm -f " + unitDir + "/*.d/simple-panel-network.conf\n" +
 	"  systemctl disable " + networkUnit + "\n" +
 	"  rm -f " + networkPath + " " + networkRules + "\n" +
 	"  systemctl daemon-reload\n" +
@@ -1355,7 +1329,7 @@ func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
 			slog.Warn("a unit is not disabled before it is removed", "unit", networkUnit, "error", err)
 		}
 	}
-	errs := []error{a.removeDropIn(nftablesDropIn), a.remove(networkPath), a.remove(networkRules)}
+	errs := []error{a.remove(networkPath), a.remove(networkRules)}
 	// Without its file it can be stopped, and does nothing at that.
 	errs = append(errs, a.systemctl(ctx, "daemon-reload"))
 	if state, err := a.unitState(ctx, networkUnit); err != nil || state.running() || state.failing() {

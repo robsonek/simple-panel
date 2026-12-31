@@ -200,7 +200,19 @@ func (s *Setup) resultAdmin(ctx context.Context) ([]string, error) {
 // sshOpenAgain is for whoever has opened SSH again after ConfirmSSH. The setup leaves it open: he may have lost his key.
 const sshOpenAgain = "SSH accepts passwords or logins of root again, although \"simple-panel ssh confirm\" has turned that off; to turn it off again, log in with your key and run: sudo simple-panel ssh confirm"
 
+// sshFileGone is for what ConfirmSSH has turned off. Nobody can tell from here what sshd accepts from everywhere, so the setup writes the
+// file only after that command.
+const sshFileGone = sshDropIn + " is gone, which had what \"simple-panel ssh confirm\" has turned off, so SSH can accept passwords again after its next start; to prevent that, log in with your key and run: sudo simple-panel ssh confirm"
+
 func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
+	if s.record.SSHConfirmed {
+		if there, err := s.exists(sshDropIn); err != nil {
+			return nil, err
+		} else if !there {
+			problems, err := s.unitProblems(ctx, sshUnit)
+			return append(problems, sshFileGone), err
+		}
+	}
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
 		return nil, err

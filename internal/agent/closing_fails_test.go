@@ -19,7 +19,7 @@ func (n *netKernel) reach(uid int) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	number := fmt.Sprint(uid)
-	if !strings.Contains(n.table, "meta skuid 20000-29999 meta skuid != @people goto site") {
+	if !strings.Contains(n.table, "meta skuid 20000-29999 goto site") {
 		return "open"
 	}
 	allowed := []string{"closed"}

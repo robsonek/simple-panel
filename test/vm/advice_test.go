@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,10 +19,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
-const (
-	owner        = "owner" // of the server, with sudo
-	accountsFile = "/etc/login.defs"
-)
+const owner = "owner" // of the server, with sudo
 
 // advised returns what the page of the server recommends, and the command of each.
 func (b *browser) advised(t *testing.T) (keys []string, commands map[string]string) {
@@ -71,47 +67,6 @@ func (b *browser) hideAdviceAboutMails(t *testing.T) {
 	}
 }
 
-// asOwner runs a command, which has to succeed, and once more, which must not change anything.
-func asOwner(t *testing.T, command string) {
-	t.Helper()
-	if out, err := pasted(t, command); err != nil || strings.Contains(out, "Nothing was changed") {
-		t.Fatalf("%v", err)
-	}
-	before := adviceFiles(t)
-	if out, err := pasted(t, command); err != nil || !strings.Contains(out, "Nothing was changed.") || adviceFiles(t) != before {
-		t.Errorf("the second time: %v, %s", err, adviceFiles(t))
-	}
-}
-
-// failsAsOwner runs a command that has to fail and say that everything is as before.
-func failsAsOwner(t *testing.T, why, command, says string) {
-	t.Helper()
-	out, err := pasted(t, command)
-	if err == nil || !strings.Contains(out, "Nothing was changed") && !strings.Contains(out, "Everything was taken back") || !strings.Contains(out, says) {
-		t.Errorf("%s: %v", why, err)
-	}
-}
-
-// pasted runs a command as somebody does who pastes it, with a umask that hides new files.
-func pasted(t *testing.T, command string) (string, error) {
-	t.Helper()
-	cmd := exec.Command("/usr/bin/sudo", "-i", "-u", owner, "/bin/bash", "-s")
-	cmd.Stdin = strings.NewReader("umask 077\n" + command + "\n")
-	out, err := cmd.CombinedOutput()
-	t.Logf("$ %s\n%s", command, out)
-	return string(out), err
-}
-
-// adviceFiles has all that the commands write.
-func adviceFiles(t *testing.T) string {
-	t.Helper()
-	data, err := os.ReadFile(accountsFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 func write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
@@ -135,41 +90,7 @@ func TestEveryRecommendationCanBeFollowed(t *testing.T) {
 	b := signedInPanel(t)
 	b.hideAdviceAboutMails(t)
 	waitForClock(t)
-	checkNumbersAdvice(t, b)
 	checkClockWarning(t, b)
-}
-
-// checkNumbersAdvice has new accounts stay below the numbers of sites.
-func checkNumbersAdvice(t *testing.T, b *browser) {
-	t.Helper()
-	command := b.wantAdvised(t, "the numbers of Debian", "user-numbers")["user-numbers"]
-	wantPage(t, "dashboard", b.get(t, "/"), "1 recommendation")
-	before := adviceFiles(t)
-	output(t, "/usr/bin/chattr", "+i", accountsFile)
-	failsAsOwner(t, accountsFile+" cannot be written", command, "not permitted")
-	output(t, "/usr/bin/chattr", "-i", accountsFile)
-	if after := adviceFiles(t); after != before {
-		t.Errorf("after a failure: %s", after)
-	}
-	asOwner(t, command)
-	checkNumbersOfAccounts(t)
-	b.wantAdvised(t, "new accounts stay below those of sites")
-	wantPage(t, "audit log", b.get(t, "/server/audit"), "server.user-numbers")
-}
-
-// checkNumbersOfAccounts looks at what useradd and groupadd read.
-func checkNumbersOfAccounts(t *testing.T) {
-	t.Helper()
-	info, err := os.Stat(accountsFile)
-	if err != nil || info.Mode() != 0o644 || info.Sys().(*syscall.Stat_t).Uid != 0 {
-		t.Errorf("%v, %v", info, err)
-	}
-	for _, name := range []string{"UID_MAX", "GID_MAX"} {
-		lines := regexp.MustCompile(`(?m)^`+name+`\s.*$`).FindAllString(string(readOptional(accountsFile)), -1)
-		if len(lines) != 1 || strings.Fields(lines[0])[1] != "19999" {
-			t.Errorf("%s: %q", accountsFile, lines)
-		}
-	}
 }
 
 // checkClockWarning: a clock that nothing sets is a warning, and no recommendation.

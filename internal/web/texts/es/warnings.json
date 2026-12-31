@@ -70,8 +70,6 @@
   "guard_name_text": "Con eso no puede hacer nada más que enterarse. Para terminarlo, desactiva ese sitio en el panel. Sus programas terminan en menos de medio minuto, y justo después el panel ocupa el nombre, así que esta línea desaparece. Después activa el sitio de nuevo. También lo termina un reinicio del servidor.",
   "guard_module": "El kernel tiene un módulo que ningún sitio necesita",
   "guard_module_text": "Desaparece cuando se reinicia el servidor, así que no hay que hacer nada antes del próximo reinicio.",
-  "guard_people": "Puede que a una cuenta se le niegue algo que solo debería negarse a los sitios",
-  "guard_people_text": "No hay nada abierto que no debiera estarlo. Un reinicio del servidor suele corregirlo. La página Servidor nombra las cuentas.",
   "guard_start": "Puede que los sitios no hayan estado aislados de todo lo que debían",
   "guard_start_text": "El panel lo compensa hasta donde puede, pero si un sitio abrió algo antes, sigue abierto hasta que el sitio lo cierre. Un reinicio del servidor lo corrige, si el servicio simple-panel-guard vuelve a funcionar. Para ver cómo está, ejecuta en el servidor:",
   "guard_kernel": "El kernel no aísla los sitios de todo lo que debería",

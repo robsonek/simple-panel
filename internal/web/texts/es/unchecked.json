@@ -29,7 +29,6 @@
   "settings": "los ajustes del servidor",
   "clock": "si el reloj está en hora",
   "clock_soon": "El servidor acaba de arrancar, y el reloj tarda unos minutos en ponerse en hora.",
-  "people": "si la cuenta de alguna persona tiene un número reservado para los sitios",
   "sites": "los sitios",
   "memory_of_sites": "cuánta memoria usan los sitios",
   "memory_of": "cuánta memoria usa {site}",

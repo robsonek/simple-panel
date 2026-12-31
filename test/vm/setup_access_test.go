@@ -269,16 +269,21 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	mustRun(t, "setup", "--non-interactive")
 	checkSSHClosed(t, true)
-	// It is gone, and so passwords would be on again after the next start of sshd.
+	// It is gone, and passwords would be on again after the next start of sshd. The setup says so and leaves SSH alone.
+	time.Sleep(1100 * time.Millisecond) // systemd says when sshd was reloaded in seconds
 	if err := os.Remove(dropIn); err != nil {
 		t.Fatal(err)
 	}
-	mustRun(t, "setup", "--non-interactive")
-	output(t, "/usr/bin/systemctl", "restart", "ssh.service")
-	checkSSHClosed(t, true)
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, dropIn+" is gone") || strings.Contains(out, "reload ssh") || exists(dropIn)() {
+		t.Errorf("the setup without the file of the panel: %v\n%s", err, out)
+	}
 	if out, err := refusedLogin("admin", proof{password: emergency}); err == nil || !strings.Contains(out, "Permission denied (publickey)") {
 		t.Errorf("a password, after the file of the panel was gone: %v %s", err, out)
 	}
+	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err != nil {
+		t.Errorf("confirm without the file of the panel: %v\n%s", err, text)
+	}
+	checkSSHClosed(t, true)
 	// Somebody has let root in again on purpose.
 	if err := os.WriteFile(dropIn, []byte("ExposeAuthInfo yes\nPasswordAuthentication no\n"), 0o644); err != nil {
 		t.Fatal(err)

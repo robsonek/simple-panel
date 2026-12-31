@@ -70,8 +70,6 @@
   "guard_name_text": "Può solo venirlo a sapere, e nient’altro. Per impedirlo, disattiva quel sito nel pannello. I suoi programmi terminano entro mezzo minuto, e subito dopo il pannello occupa il nome, quindi questa riga sparisce. Poi riattiva il sito. Anche un riavvio del server lo risolve.",
   "guard_module": "Il kernel ha un modulo che non serve ad alcun sito",
   "guard_module_text": "Sparisce al riavvio del server, quindi prima del prossimo riavvio non bisogna fare nulla.",
-  "guard_people": "Un account potrebbe avere restrizioni destinate solo ai siti",
-  "guard_people_text": "Non è aperto nulla che non dovrebbe esserlo. Di solito un riavvio del server lo risolve. La pagina Server elenca gli account.",
   "guard_start": "Ai siti potrebbe non essere stato precluso tutto ciò che si doveva",
   "guard_start_text": "Il pannello rimedia per quanto può, ma se un sito ha aperto qualcosa prima, questo rimane finché il sito non lo termina. Un riavvio del server lo risolve, se il servizio simple-panel-guard funziona di nuovo. Per vedere com’è la situazione, esegui sul server:",
   "guard_kernel": "Il kernel non preclude ai siti tutto ciò che dovrebbe",

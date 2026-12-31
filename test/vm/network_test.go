@@ -25,7 +25,6 @@ const neverRuns = never
 const (
 	networkUnit  = "simple-panel-network.service"
 	networkRules = "/etc/simple-panel/network.nft"
-	nftDropIn    = "/etc/systemd/system/nftables.service.d/simple-panel.conf"
 	nft          = "/usr/sbin/nft"
 
 	reachPath  = "/usr/local/lib/sp-test-reach.py"
@@ -99,13 +98,13 @@ func tableLoaded() bool {
 	return exec.Command(nft, "list", "chain", "inet", "simple_panel", "output").Run() == nil
 }
 
-// checkNoNetworkRules makes sure that nothing of the rules is left, and that nftables.service works.
+// checkNoNetworkRules makes sure that nothing of the rules is left.
 func checkNoNetworkRules(t *testing.T) {
 	t.Helper()
 	if _, err := os.Stat(nft); err == nil && tableLoaded() {
 		t.Error("the table is still there")
 	}
-	for _, path := range []string{networkRules, "/etc/systemd/system/" + networkUnit, "/etc/systemd/system/multi-user.target.wants/" + networkUnit, filepath.Dir(nftDropIn)} {
+	for _, path := range []string{networkRules, "/etc/systemd/system/" + networkUnit, "/etc/systemd/system/multi-user.target.wants/" + networkUnit} {
 		if _, err := os.Lstat(path); err == nil {
 			t.Errorf("%s is still there", path)
 		}
@@ -153,7 +152,7 @@ func TestEverybodyElseGoesOnWithTheRules(t *testing.T) {
 	networkScripts(t)
 	output(t, "/usr/sbin/ufw", "allow", "22/tcp")
 	output(t, "/usr/sbin/ufw", "--force", "enable")
-	output(t, "/usr/sbin/useradd", "--uid", "20500", "--no-create-home", "stranger")
+	output(t, "/usr/sbin/useradd", "--uid", "19500", "--no-create-home", "stranger")
 	write(t, "/root/mine.nft", "table inet mine {\n chain output {\n  type filter hook output priority 10; policy accept;\n  tcp dport 3999 counter reject\n }\n}\n")
 	output(t, nft, "-f", "/root/mine.nft")
 	// A computer in the private network.
@@ -172,9 +171,9 @@ func TestEverybodyElseGoesOnWithTheRules(t *testing.T) {
 		"'tcp 127.0.0.1 3306' 'open 127.0.0.1 80' 'open ::1 80' 'open 127.0.0.1 22' 'tcp 127.0.0.1 3999' 'tcp 127.0.0.1 3998'"
 	command := "python3 " + reachPath + " " + ways + "; ping -c1 -W2 127.0.0.1 | grep -o '1 received'; ping -c1 -W2 " + clientIP(3) + " | grep -o '1 received'; curl -s -m9 -o /dev/null -w '%{http_code}' https://deb.debian.org/; echo"
 	everybody := map[string]func() string{
-		"root":                      func() string { return asUser(syscall.Credential{}, command) },
-		"nobody":                    func() string { return asUser(credential(t, "nobody"), command) },
-		"a user with such a number": func() string { return asUser(credential(t, "stranger"), command) },
+		"root":         func() string { return asUser(syscall.Credential{}, command) },
+		"nobody":       func() string { return asUser(credential(t, "nobody"), command) },
+		"another user": func() string { return asUser(credential(t, "stranger"), command) },
 		"from outside": func() string {
 			return output(t, "/usr/sbin/ip", "netns", "exec", outside, "/usr/bin/python3", "-c", `import socket
 for a in "`+serverIP+`", "`+serverIPv6+`":
@@ -292,14 +291,13 @@ func hammered(t *testing.T, path string) (refused, reached int) {
 	return refused, reached
 }
 
-// The server restarts with a site that may reach the application of another one and one that may not, and nftables.service with rules of the owner. A program of
+// The server restarts with a site that may reach the application of another one and one that may not. A program of
 // each site tries that from its first moment on, and through all that can happen to the rules.
 func TestPackageNetworkOfASite(t *testing.T) {
 	allowed := allowing(t, phpSpec(t, "package.test", "8.4"), "3000")
 	closed := phpSpec(t, "closed.test", "8.4")
 	const tries = "/tries.txt"
 	paths := map[string]string{"allowed": "/var/www/package.test" + tries, "closed": "/var/www/closed.test" + tries}
-	const mine = "flush ruleset\ntable inet mine {\n chain input {\n  type filter hook input priority 0; policy accept;\n }\n}\n"
 	if _, err := os.Stat(rebootFile); err != nil {
 		installedSite(t)
 		aptGet(t, "install", "nftables", "ufw", "iputils-ping")
@@ -318,8 +316,6 @@ func TestPackageNetworkOfASite(t *testing.T) {
 		for _, spec := range []api.SiteSpec{allowed, closed} {
 			mustSetPrograms(t, spec, []string{"tries 1 exec python3 " + hammerPath + " /var/www/" + spec.Domain.String() + tries})
 		}
-		write(t, "/etc/nftables.conf", mine)
-		output(t, "/usr/bin/systemctl", "enable", "nftables.service")
 		output(t, "/usr/sbin/ufw", "allow", "22/tcp")
 		write(t, rebootFile, "")
 		return
@@ -330,11 +326,10 @@ func TestPackageNetworkOfASite(t *testing.T) {
 	for which, path := range paths {
 		within(t, time.Minute, "the program of the "+which+" site tries", func() bool { return len(readOptional(path)) > 0 })
 	}
-	known := 0 // how often the closed site was through while nftables.service or somebody had removed all rules
 	never := func(when string) {
 		t.Helper()
 		time.Sleep(2500 * time.Millisecond) // one attempt of the programs can take two seconds
-		if refused, reached := hammered(t, paths["closed"]); reached > known || refused == 0 {
+		if refused, reached := hammered(t, paths["closed"]); reached > 0 || refused == 0 {
 			t.Fatalf("%s: the closed site got through %d times, and not %d times", when, reached, refused)
 		}
 		// ufw drops a packet of others now and then while it is turned on.
@@ -344,9 +339,6 @@ func TestPackageNetworkOfASite(t *testing.T) {
 	}
 	never("after the start of the server")
 	checkNobodyWaitsForTheRules(t)
-	if !strings.Contains(output(t, nft, "list", "tables"), "table inet mine") {
-		t.Error("the rules of the owner are gone")
-	}
 	waitActive(t, agentUnit)
 
 	// What a closed site reaches, from everywhere.
@@ -375,19 +367,11 @@ func TestPackageNetworkOfASite(t *testing.T) {
 		output(t, "/usr/bin/systemctl", "reload", networkUnit)
 	}
 	never("100 loads")
-	for _, args := range [][]string{{"reload", "nftables.service"}, {"restart", "nftables.service"}, {"stop", "nftables.service"}, {"start", "nftables.service"}, {"restart", agentUnit}, {"daemon-reexec"}} {
+	for _, args := range [][]string{{"restart", agentUnit}, {"daemon-reexec"}} {
 		output(t, "/usr/bin/systemctl", args...)
 		if !tableLoaded() {
 			t.Errorf("the table is gone after %v", args)
 		}
-	}
-	// nftables.service begins with "flush ruleset", and our rules come right after that. This is the moment between.
-	time.Sleep(2500 * time.Millisecond) // one attempt of the programs can take two seconds
-	var refused int
-	refused, known = hammered(t, paths["closed"])
-	t.Logf("while nftables.service was started or stopped five times: through %d times, refused %d times", known, refused)
-	if known > refused/10 { // some hundredths of a second each time
-		t.Errorf("that is more than a moment")
 	}
 	output(t, "/usr/sbin/ufw", "--force", "enable")
 	output(t, "/usr/sbin/ufw", "reload")
@@ -489,25 +473,6 @@ func checkRulesThatDoNotLoad(t *testing.T, closed api.SiteSpec, visitor visitorO
 	output(t, "/usr/bin/systemctl", "daemon-reload")
 	output(t, "/usr/bin/systemctl", "stop", networkUnit)
 	output(t, nft, "delete", "table", "inet", "simple_panel")
-	// A load that never ends does not hold up nftables.service, for which the network of a server waits.
-	if err := os.Remove(networkRules); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(networkRules, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, action := range []string{"restart", "reload"} {
-		since := time.Now()
-		output(t, "/usr/bin/systemctl", action, "nftables.service")
-		if took := time.Since(since); took < 8*time.Second || took > 25*time.Second { // once or twice ten seconds
-			t.Errorf("%s nftables with a load that hangs: %s", action, took)
-		}
-	}
-	if err := os.Remove(networkRules); err != nil {
-		t.Fatal(err)
-	}
-	write(t, networkRules, "table inet simple_panel { chain output { nonsense } }\n")
-
 	since := time.Now()
 	program := programUnit(closed, "tries")
 	socket := fpmUnit(closed) + ".socket"
@@ -622,7 +587,6 @@ func checkRemovalWithSites(t *testing.T, closed api.SiteSpec) {
 	if !found || !strings.Contains(said, "What these sites reach in the network stays as it is, also after a restart of the server: closed.test, package.test.") {
 		t.Fatalf("the removal says %s", said)
 	}
-	output(t, "/usr/bin/systemctl", "restart", "nftables.service")
 	reach := func() string { return php(t, closed, "python3 "+reachPath+" 'tcp 127.0.0.1 3000'") }
 	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: refused ECONNREFUSED\nown 127.0.0.1: y\n") {
 		t.Errorf("without the package: %s", out)
@@ -635,9 +599,6 @@ func checkRemovalWithSites(t *testing.T, closed api.SiteSpec) {
 			t.Errorf("%s: %s", line, out)
 		}
 	}
-	if err := os.Remove(filepath.Dir(nftDropIn)); err != nil { // empty, or somebody else has something there
-		t.Error(err)
-	}
 	checkNoNetworkRules(t)
 	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: reached\n") {
 		t.Errorf("opened by hand: %s", out)
@@ -646,7 +607,7 @@ func checkRemovalWithSites(t *testing.T, closed api.SiteSpec) {
 	// For the panel it is closed still, and nobody has deleted the files one by one.
 	installDeb(t, newDeb)
 	within(t, time.Minute, "all of it is back", func() bool {
-		return property(t, networkUnit, "ActiveState") == "active" && exists(nftDropIn)() && strings.Contains(property(t, "sp-site-"+closed.User.String()+".slice", "Requires"), networkUnit) && networkProblem(t) == ""
+		return property(t, networkUnit, "ActiveState") == "active" && strings.Contains(property(t, "sp-site-"+closed.User.String()+".slice", "Requires"), networkUnit) && networkProblem(t) == ""
 	})
 	if out := reach(); !strings.HasPrefix(out, "tcp 127.0.0.1 3000: refused ECONNREFUSED\n") {
 		t.Errorf("with a new installation: %s", out)

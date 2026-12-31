@@ -71,6 +71,44 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("something was repaired:\n%s", out)
 	}
 
+	// The record of the sites, which the first setup has written, and no later one makes up.
+	const sites = "/var/lib/simple-panel/accounts.json"
+	checkOwner(t, sites, 0, 0, 0o600)
+	record := output(t, "/usr/bin/cat", sites)
+	mustRun(t, "backup", "run")
+	if err := os.Remove(sites); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, sites+" is missing or damaged: the sites go on") || exists(sites)() {
+		t.Errorf("without the record of the sites: %v\n%s", err, out)
+	}
+	mustDocumented(t, "sudo env RESTIC_PASSWORD_FILE=/etc/simple-panel/backup/local.key restic -r /var/backups/simple-panel restore latest --host simple-panel --target /root/panel-backup")
+	// A site that was deleted since the backup has left a file, and something of another one runs.
+	left := t.TempDir() + "/left"
+	write(t, left, "x")
+	if err := os.Chown(left, 0, 20777); err != nil {
+		t.Fatal(err)
+	}
+	nextNumber := func() string { // after what find says of files that have just gone
+		lines := strings.Fields(mustDocumented(t, `{ sudo find / \( -path /proc -o -path /sys \) -prune -o -printf '%U\n%G\n'; cut -d: -f3 /etc/passwd /etc/group; ps -eo uid=,ruid=,suid=,gid=; sudo grep -oE '"(Next)?UID": *[0-9]+' /root/panel-backup/panel/accounts.json; } | grep -oE '[0-9]+' | awk '$1 >= 20000 && $1 < 29999 && $1 > n { n = $1 } END { print n ? n + 1 : 20000 }'`))
+		return lines[len(lines)-1]
+	}
+	if next := nextNumber(); next != "20778" {
+		t.Errorf("the next number is %q", next)
+	}
+	// Not with --uid of systemd-run, which wants an account for the number.
+	output(t, "/usr/bin/systemd-run", "--quiet", "--unit=sp-test-number", "/usr/bin/setpriv", "--reuid=20800", "--regid=20800", "--clear-groups", "/usr/bin/sleep", "600")
+	if next := nextNumber(); next != "20801" {
+		t.Errorf("with a process: the next number is %q", next)
+	}
+	ctl("stop", "sp-test-number.service")
+	mustDocumented(t, "sudo install -m 600 /root/panel-backup/panel/accounts.json "+sites)
+	mustDocumented(t, "sudo rm -r /root/panel-backup")
+	if now := output(t, "/usr/bin/cat", sites); now != record {
+		t.Errorf("the copy: %s, and before: %s", now, record)
+	}
+	again("the record of the sites is back")
+
 	// Services and files.
 	ctl("stop", "fail2ban.service", "nginx.service", "mariadb.service", "cron.service", "apt-daily-upgrade.timer", backupTimer)
 	ctl(append([]string{"stop"}, panelUnits...)...)
@@ -118,6 +156,38 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	}
 	if rules = output(t, "/usr/sbin/iptables", "-S", "ufw-user-input"); !strings.Contains(rules, "--dport 80 -j ACCEPT") {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
+	}
+
+	// Somebody turns on nftables.service, which removes all rules when it starts, and would do so when it stops. The second time, ufw and
+	// fail2ban have theirs again before the setup ends it, and it does not take them away.
+	for _, flushed := range []bool{true, false} {
+		output(t, "/usr/bin/fail2ban-client", "set", "sshd", "banip", "203.0.113.99")
+		write(t, "/etc/nftables.conf", "flush ruleset\n")
+		ctl("unmask", "nftables.service")
+		ctl("enable", "--now", "nftables.service")
+		if !flushed {
+			output(t, "/usr/sbin/ufw", "reload")
+			output(t, "/usr/sbin/nft", "add", "table", "inet", "mine")
+			ctl("restart", "fail2ban.service")
+			eventually(t, "the address is banned again", func() bool {
+				return strings.Contains(output(t, "/usr/sbin/nft", "list", "ruleset"), "203.0.113.99")
+			})
+		}
+		out := again("nftables.service is on")
+		if state := property(t, "nftables.service", "LoadState") + " " + property(t, "nftables.service", "ActiveState"); state != "masked inactive" || strings.Count(out, "Masking nftables.service") != 1 {
+			t.Errorf("nftables.service is %s:\n%s", state, out)
+		}
+		if !flushed && !strings.Contains(output(t, "/usr/sbin/nft", "list", "tables"), "table inet mine\n") {
+			t.Error("nftables.service has removed all rules once more when the setup ended it")
+		}
+		if rules := output(t, "/usr/sbin/iptables", "-S"); !strings.Contains(rules, "-P INPUT DROP") || !strings.Contains(rules, "--dport 80 -j ACCEPT") {
+			t.Errorf("the rules of ufw:\n%s", rules)
+		}
+		eventually(t, "everybody has his rules", func() bool {
+			rules := output(t, "/usr/sbin/nft", "list", "ruleset")
+			return strings.Contains(rules, "table inet simple_panel") && strings.Contains(rules, "203.0.113.99")
+		})
+		output(t, "/usr/bin/fail2ban-client", "set", "sshd", "unbanip", "203.0.113.99")
 	}
 
 	// The disk with the backups was replaced by an empty one.

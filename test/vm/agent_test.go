@@ -21,8 +21,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // dialEnv makes the test binary act as a client of the socket it names. This is
@@ -131,16 +133,19 @@ func (a *agentProcess) logged() string {
 	return a.log.String()
 }
 
-// ensurePanelUser creates the user of the web process if there is none.
+// ensurePanelUser creates the user of the web process if there is none, and the record of the sites. The setup does both, which
+// most tests do not have.
 func ensurePanelUser() error {
-	if _, err := user.Lookup(api.PanelUser); err == nil {
-		return nil
+	if _, err := user.Lookup(api.PanelUser); err != nil {
+		out, err := exec.Command("/usr/sbin/useradd", "--system", "--user-group", "--shell", "/usr/sbin/nologin", api.PanelUser).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("useradd: %w\n%s", err, out)
+		}
 	}
-	out, err := exec.Command("/usr/sbin/useradd", "--system", "--user-group", "--shell", "/usr/sbin/nologin", api.PanelUser).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("useradd: %w\n%s", err, out)
+	if err := os.MkdirAll("/var/lib/simple-panel", 0o711); err != nil { // which the package makes
+		return err
 	}
-	return nil
+	return agent.New(sysrun.Exec{}).SetUpAccounts(true)
 }
 
 // startAgent creates the panel user if needed and returns when the agent listens.

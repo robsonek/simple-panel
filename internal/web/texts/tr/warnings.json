@@ -77,8 +77,6 @@
   "guard_name_text": "Bununla öğrenmekten başka hiçbir şey yapamaz. Bunu sona erdirmek için o siteyi panelden kapatın. Programları yarım dakika içinde sona erer ve hemen ardından panel adı alır; o zaman bu satır kaybolur. Sonra siteyi yeniden açın. Sunucunun yeniden başlatılması da bunu sona erdirir.",
   "guard_module": "Çekirdekte hiçbir siteye gerekmeyen bir modül var",
   "guard_module_text": "Sunucu yeniden başlayınca kaybolur, bu yüzden sonraki yeniden başlatmaya kadar bir şey yapmanız gerekmez.",
-  "guard_people": "Bir hesap, yalnızca sitelerin uzak tutulması gereken şeylerden uzak tutuluyor olabilir",
-  "guard_people_text": "Açık olmaması gereken hiçbir şey açık değil. Sunucunun yeniden başlatılması bunu çoğunlukla düzeltir. Hesaplar Sunucu sayfasında yazar.",
   "guard_start": "Siteler, uzak tutulmaları gereken her şeyden uzak tutulmamış olabilir",
   "guard_start_text": "Panel bunu elinden geldiğince telafi eder; ancak bir site bundan önce bir şey açtıysa o, site sona erdirene kadar kalır. simple-panel-guard hizmeti yeniden çalışıyorsa sunucunun yeniden başlatılması bunu düzeltir. Ne durumda olduğunu görmek için sunucuda şunu çalıştırın:",
   "guard_kernel": "Çekirdek, siteleri uzak tutması gereken her şeyden uzak tutmuyor",
