@@ -46,6 +46,7 @@
   "name_let_go": "Si aucune opération de {site} n’est en cours, réappliquez ses paramètres. Rechargez cette page quand cela aura réussi.",
   "name_wait": "Rechargez cette page quand ce sera terminé.",
   "name_taken": "{name} appartient déjà au site {site}",
+  "name_first": "Le site {site} a été créé sous le nom {name}, et le serveur le connaît toujours sous ce nom. Créez le nouveau sous un autre nom, puis changez son nom en {name}",
   "name_given_up": "{name} appartient encore au site {site}, jusqu’à ce qu’une modification qui lui retire ce nom ait réussi",
   "name_being_restored": "{name} est en cours de restauration depuis une sauvegarde, donc aucun autre site ne peut avoir ce nom tant que ce n’est pas terminé",
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/notify"
 	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -32,15 +33,36 @@ func (w warning) problem() status.Problem {
 	return status.Problem{Key: w.Key, Level: w.Kind, Site: w.Site, Names: w.Names, Title: texts.InEnglish(w.Title), Text: texts.InEnglish(w.Text), Command: w.Command}
 }
 
-// entries are those that a warning has in the table, one for each name that a mail tells apart.
-func (w warning) entries() (all []store.HiddenProblem) {
+// entries are those that a warning has in the table, one for each name that a mail tells apart. They have the first name of a site, so what
+// is hidden stays hidden when it gets another name, and does not go over to a site that has its name then.
+func (h *health) entries(w warning) (all []store.HiddenProblem) {
+	names := h.firstNames()
 	if w.Key == "backup-failed" && w.Site != "" { // in the report about one site, which says it of each place. The dashboard says it of the site
-		return []store.HiddenProblem{{Key: w.Key, Name: w.Site, Level: w.Kind}}
+		return []store.HiddenProblem{{Key: w.Key, Name: names.First(w.Site), Level: w.Kind}}
 	}
 	for _, name := range notify.NamesOf(w.problem()) {
-		all = append(all, store.HiddenProblem{Key: w.Key, Site: w.Site, Name: name, Level: w.Kind})
+		all = append(all, store.HiddenProblem{Key: w.Key, Site: names.First(w.Site), Name: names.First(name), Level: w.Kind})
 	}
 	return all
+}
+
+// firstNames are those of the sites that got another name. One that the panel does not list yet is among them.
+func (h *health) firstNames() status.FirstNames {
+	names := status.FirstNames{}
+	add := func(first, called ident.Domain) {
+		if called != first {
+			names[called.String()] = first.String()
+		}
+	}
+	if h.Check != nil {
+		for _, site := range h.Check.Sites {
+			add(site.Domain, h.called(site.Domain))
+		}
+	}
+	for _, site := range h.Sites {
+		add(site.Spec.Domain, site.Spec.Name())
+	}
+	return names
 }
 
 // ID is what a form says in place of a warning. It is another one with another name or level.
@@ -61,7 +83,7 @@ func (w warning) Hide() string {
 
 // hides reports whether somebody has hidden a warning with all of its names, at its level. A new name shows all of it again.
 func (h *health) hides(w warning) bool {
-	return w.canHide() && !slices.ContainsFunc(w.entries(), func(e store.HiddenProblem) bool { return !h.hidden[e] })
+	return w.canHide() && !slices.ContainsFunc(h.entries(w), func(e store.HiddenProblem) bool { return !h.hidden[e] })
 }
 
 func (s *server) loadHidden(ctx context.Context) map[store.HiddenProblem]bool {
@@ -74,22 +96,22 @@ func (s *server) loadHidden(ctx context.Context) map[store.HiddenProblem]bool {
 }
 
 // chosenWarnings returns the warnings that a form is about, as they are now, and which of them are hidden.
-func (s *server) chosenWarnings(r *http.Request, hidden bool) (chosen []warning, err error) {
-	h, err := s.health(r.Context())
+func (s *server) chosenWarnings(r *http.Request, hidden bool) (h *health, chosen []warning, err error) {
+	h, err = s.health(r.Context())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, w := range append(h.sshTroubles(), h.Warnings...) {
 		if w.canHide() && h.hides(w) == hidden && r.PostForm.Get("problem") == w.ID() {
 			chosen = append(chosen, w)
 		}
 	}
-	return chosen, nil
+	return h, chosen, nil
 }
 
 // prepareHiding says what no mail is about any more. If there is nothing of it left, it leads back to the dashboard.
 func (s *server) prepareHiding(w http.ResponseWriter, r *http.Request) (texts.Text, bool, error) {
-	chosen, err := s.chosenWarnings(r, false)
+	_, chosen, err := s.chosenWarnings(r, false)
 	if err != nil {
 		return nil, false, err
 	}
@@ -105,20 +127,20 @@ func (s *server) prepareHiding(w http.ResponseWriter, r *http.Request) (texts.Te
 }
 
 func (s *server) hideWarning(w http.ResponseWriter, r *http.Request) error {
-	return s.changeHiding(w, r, false, "warning.hide", func(one warning) error { return s.Store.HideProblems(r.Context(), one.entries()...) })
+	return s.changeHiding(w, r, false, "warning.hide", func(entries []store.HiddenProblem) error { return s.Store.HideProblems(r.Context(), entries...) })
 }
 
 func (s *server) showWarning(w http.ResponseWriter, r *http.Request) error {
-	return s.changeHiding(w, r, true, "warning.show", func(one warning) error { return s.Store.ShowProblems(r.Context(), one.entries()...) })
+	return s.changeHiding(w, r, true, "warning.show", func(entries []store.HiddenProblem) error { return s.Store.ShowProblems(r.Context(), entries...) })
 }
 
-func (s *server) changeHiding(w http.ResponseWriter, r *http.Request, hidden bool, action string, change func(warning) error) error {
-	chosen, err := s.chosenWarnings(r, hidden)
+func (s *server) changeHiding(w http.ResponseWriter, r *http.Request, hidden bool, action string, change func([]store.HiddenProblem) error) error {
+	h, chosen, err := s.chosenWarnings(r, hidden)
 	if err != nil {
 		return err
 	}
 	for _, one := range chosen {
-		if err := change(one); err != nil {
+		if err := change(h.entries(one)); err != nil {
 			return err
 		}
 		s.audit(r, visitOf(r).session.Login, action, texts.InEnglish(one.Title), resultOK)
@@ -157,13 +179,13 @@ func (s *server) forgetHidden(ctx context.Context) error {
 	h.addTo(&r)
 	for _, p := range r.Problems {
 		for _, name := range notify.NamesOf(p) {
-			there[store.HiddenProblem{Key: p.Key, Site: p.Site, Name: name}] = true
+			there[store.HiddenProblem{Key: p.Key, Site: r.FirstNames.First(p.Site), Name: r.FirstNames.First(name)}] = true
 		}
 	}
 	var over []store.HiddenProblem
 	for e := range hidden {
 		// A warning about backups has the site as a name.
-		if !there[store.HiddenProblem{Key: e.Key, Site: e.Site, Name: e.Name}] && !r.CanHave(e.Key, cmp.Or(e.Site, e.Name)) {
+		if !there[store.HiddenProblem{Key: e.Key, Site: e.Site, Name: e.Name}] && !r.CanHave(e.Key, r.FirstNames.Called(cmp.Or(e.Site, e.Name))) {
 			over = append(over, e)
 		}
 	}

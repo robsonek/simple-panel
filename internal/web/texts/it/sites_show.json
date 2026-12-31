@@ -74,6 +74,7 @@
   "size_not_there": "Non si sa. Il server non ha questo sito, o non ancora.",
   "size_not_known": "{reason} Quindi non si sa quanto spazio occupi il sito.",
   "addresses": "Indirizzi",
+  "leads_here": "{name} porta qui",
   "more_names": {"one": "{n} altro nome", "many": "Altri {n} nomi", "other": "Altri {n} nomi"},
   "details": "Dettagli",
   "requested": "Queste impostazioni sono state richieste. Il server potrebbe usarne ancora di precedenti.",
@@ -84,6 +85,7 @@
   "any_certificate": "`{target}`, con qualsiasi certificato",
   "public_dir": "Cartella pubblica",
   "more": "Cartella, log e utente di sistema",
+  "first_name": "All’interno del server il sito mantiene il suo primo nome, così niente al suo interno smette di funzionare.",
   "dir": "Cartella",
   "logs": "Log",
   "user": "Utente di sistema"

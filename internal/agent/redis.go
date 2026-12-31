@@ -1230,7 +1230,7 @@ func (a *Agent) setRedis(ctx context.Context, req api.RedisApply, work redisWork
 	if err != nil {
 		return err
 	}
-	work.p("Setting up Redis for " + req.Site.String())
+	work.p("Setting up Redis for " + spec.Name().String())
 	// What the panel does not know must not go without a word.
 	unknown := slices.DeleteFunc(present, func(p api.RedisInstance) bool {
 		return slices.Contains(req.Remove, p.Name) || slices.ContainsFunc(req.Instances, func(known api.RedisInstance) bool { return known.Name == p.Name })

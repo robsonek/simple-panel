@@ -145,7 +145,7 @@ func (f *accessForm) fill(spec *api.SiteSpec) bool {
 		f.Errors[api.FieldBlocked] = ruleText(err)
 	}
 	// One field may be wrong in a way that hides nothing of the other.
-	names := append([]ident.Domain{spec.Domain}, spec.Aliases...)
+	names := spec.Names()
 	if err := (api.AccessSpec{Redirects: access.Redirects}).Check(names); err != nil {
 		refuseLine(lines[err.Index], err.Reason)
 	}
@@ -426,7 +426,7 @@ func (s *server) storeAccess(w http.ResponseWriter, r *http.Request, site store.
 		return err
 	}
 	if err == nil {
-		s.audit(r, visitOf(r).session.Login, auditAccess, site.Spec.Domain.String(), accessChanges(site.Spec.Access, changed.Spec.Access))
+		s.audit(r, visitOf(r).session.Login, auditAccess, site.Spec.Name().String(), accessChanges(site.Spec.Access, changed.Spec.Access))
 	}
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
@@ -466,12 +466,12 @@ func (s *server) prepareAccess(w http.ResponseWriter, r *http.Request) (descript
 		return nil, false, s.renderAccess(w, r, http.StatusOK, site, texts.Of("sites_access.read_first"), tab)
 	}
 	before := site.Spec.Access
-	opens := accessOpens(site.Spec.Domain, before, after)
+	opens := accessOpens(site.Spec.Name(), before, after)
 	opens = append(opens, s.opensOnServer(r.Context(), site, withAccess(site.Spec, after), opens)...)
 	if len(opens) == 0 {
 		return nil, true, nil
 	}
-	lines := append([]texts.Text{texts.Of("sites_access.ask_change", "site", site.Spec.Domain)}, opens...)
+	lines := append([]texts.Text{texts.Of("sites_access.ask_change", "site", site.Spec.Name())}, opens...)
 	if rest := accessRest(before, after); len(rest) > 0 {
 		lines = append(append(lines, texts.Of("sites_access.ask_also")), rest...)
 	}
@@ -484,7 +484,7 @@ func (s *server) changeAccess(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	return s.storeAccess(w, r, site, texts.Of("titles.access_change", "site", site.Spec.Domain), tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_change", "site", site.Spec.Name()), tab, false, func(spec *api.SiteSpec) { tab.Form.fill(spec) })
 }
 
 // newSitePassword reads the form for the user name and password. ok is false if it has
@@ -551,7 +551,7 @@ func (tab *accessTab) say(r *http.Request, opens []texts.Text, description texts
 // passwordOpens says what else the job of a new password opens, and with what the form says that this was read.
 func (s *server) passwordOpens(ctx context.Context, site store.Site) (opens []texts.Text, description texts.Text) {
 	opens = s.opensBesidesPassword(ctx, site, site.Spec)
-	return opens, texts.Lines(append([]texts.Text{texts.Of("sites_access.ask_password", "site", site.Spec.Domain)}, opens...)...)
+	return opens, texts.Lines(append([]texts.Text{texts.Of("sites_access.ask_password", "site", site.Spec.Name())}, opens...)...)
 }
 
 // prepareSitePassword checks everything about a new password except the code. The form itself
@@ -604,12 +604,12 @@ func (s *server) setSitePassword(w http.ResponseWriter, r *http.Request) error {
 	if password == "" {
 		auth.Hash = site.Spec.Access.BasicAuth.Hash
 	} else if auth.Hash, err = s.hashSitePassword(r.Context(), password); err != nil {
-		s.Log.Warn("a password of a site was not hashed", "site", site.Spec.Domain.String(), "error", err)
+		s.Log.Warn("a password of a site was not hashed", "site", site.Spec.Name().String(), "error", err)
 		opens, description := s.passwordOpens(r.Context(), site)
 		tab.say(r, opens, description)
 		return s.renderAccess(w, r, http.StatusBadGateway, site, texts.Of("sites_access.not_hashed"), tab)
 	}
-	return s.storeAccess(w, r, site, texts.Of("titles.access_password", "site", site.Spec.Domain), tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_password", "site", site.Spec.Name()), tab, true, func(spec *api.SiteSpec) { spec.Access.BasicAuth = &auth })
 }
 
 func (s *server) hashSitePassword(ctx context.Context, password string) (string, error) {
@@ -649,9 +649,9 @@ func (s *server) preparePasswordRemoval(w http.ResponseWriter, r *http.Request) 
 	}
 	auth, after := site.Spec.Access.BasicAuth, site.Spec
 	after.Access.BasicAuth = nil
-	first := texts.Of("sites_access.ask_remove", "site", site.Spec.Domain, "user", auth.User)
+	first := texts.Of("sites_access.ask_remove", "site", site.Spec.Name(), "user", auth.User)
 	if record, err := s.recordOf(r.Context(), site); err == nil && record != nil && record.Access.BasicAuth != nil && *record.Access.BasicAuth == *auth && record.Enabled {
-		first = texts.Of("sites_access.ask_remove_now", "site", site.Spec.Domain, "user", auth.User)
+		first = texts.Of("sites_access.ask_remove_now", "site", site.Spec.Name(), "user", auth.User)
 	}
 	lines := append([]texts.Text{texts.Sentences(first, texts.Of("sites_access.ask_remove_opens"))}, s.opensBesidesPassword(r.Context(), site, after)...)
 	return texts.Lines(lines...), true, nil
@@ -663,5 +663,5 @@ func (s *server) removeSitePassword(w http.ResponseWriter, r *http.Request) erro
 	if !ok {
 		return err
 	}
-	return s.storeAccess(w, r, site, texts.Of("titles.access_password_remove", "site", site.Spec.Domain), tab, false, func(spec *api.SiteSpec) { spec.Access.BasicAuth = nil })
+	return s.storeAccess(w, r, site, texts.Of("titles.access_password_remove", "site", site.Spec.Name()), tab, false, func(spec *api.SiteSpec) { spec.Access.BasicAuth = nil })
 }

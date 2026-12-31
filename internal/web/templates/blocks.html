@@ -39,7 +39,7 @@
 <div class="mb-3">
   <label class="form-label" for="{{.name}}">{{say .label}}</label>
   <select class="form-select{{if .error}} is-invalid{{end}}" {{template "field-attributes" .}}>
-    {{range .options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{say .Label}}</option>
+    {{range .options}}<option value="{{.Value}}"{{if not .At.IsZero}} data-time="{{machine .At}}"{{end}}{{if .Selected}} selected{{end}}>{{plain .Label}}</option>
     {{end -}}
   </select>
   {{template "field-notes" .}}

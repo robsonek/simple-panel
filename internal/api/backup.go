@@ -100,6 +100,9 @@ type SiteRestore struct {
 	Site     ident.Domain
 	Place    string // BackupLocal or BackupRemote
 	Snapshot string // BackupSnapshot.ID
+	// Called is what the site is called in that backup, if it is not Site, for OpSiteRestore. The panel keeps the name for it
+	// meanwhile.
+	Called ident.Domain `json:",omitzero"`
 }
 
 func (r SiteRestore) Check() error { return checkSnapshot(r.Place, r.Snapshot) }

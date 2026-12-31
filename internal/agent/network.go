@@ -632,6 +632,7 @@ func (a *Agent) startNetworkUnit(ctx context.Context, sites networkSites) (err e
 // waitingSite is a site with those of its units that have not started with the server.
 type waitingSite struct {
 	domain ident.Domain
+	called ident.Domain // for people
 	units  []string
 	never  bool // one of them has not started since the server has, although the site was there
 
@@ -641,7 +642,7 @@ type waitingSite struct {
 func names(sites []waitingSite) string {
 	var all []string
 	for _, site := range sites {
-		all = append(all, site.domain.String())
+		all = append(all, site.called.String())
 	}
 	return strings.Join(all, ", ")
 }
@@ -669,7 +670,7 @@ func (a *Agent) waitingSites(ctx context.Context, all []networkSite, stopped boo
 			}
 		}
 		if len(units) > 0 {
-			sites, names = append(sites, waitingSite{domain: site.spec.Domain, units: units, made: site.made}), append(names, units...)
+			sites, names = append(sites, waitingSite{domain: site.spec.Domain, called: site.spec.Name(), units: units, made: site.made}), append(names, units...)
 		}
 	}
 	if len(names) == 0 {
@@ -698,12 +699,12 @@ func (a *Agent) recordNetworkStart(ctx context.Context, sites []networkSite, wai
 	var found []string
 	for _, site := range waiting {
 		if site.never {
-			found = append(found, site.domain.String())
+			found = append(found, site.called.String())
 		}
 	}
 	for _, site := range sites {
 		if state.failing() && site.spec.Enabled && !runsPHP(site.spec) && site.made {
-			found = append(found, site.spec.Domain.String())
+			found = append(found, site.spec.Name().String())
 		}
 	}
 	if len(found) == 0 {
@@ -1298,7 +1299,7 @@ func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
 	if len(sites.all) > 0 {
 		var names []string
 		for _, site := range sites.all {
-			names = append(names, site.spec.Domain.String())
+			names = append(names, site.spec.Name().String())
 		}
 		return "What these sites reach in the network stays as it is, also after a restart of the server: " + strings.Join(names, ", ") + ". The rules for that stay with them, in " + networkRules + " and " + networkUnit + ".\n" +
 			"To change it, install SimplePanel again. To let all of them reach everything without it, run as root what follows. A new installation closes them again.\n" + openAll, nil

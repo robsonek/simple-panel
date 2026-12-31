@@ -229,7 +229,7 @@ func (a *Agent) lostProxies() ([]string, error) {
 	var sites []string
 	err := a.eachSpec(func(spec api.SiteSpec) {
 		if needsLookup(spec) {
-			sites = append(sites, spec.Domain.String())
+			sites = append(sites, spec.Name().String())
 		}
 	})
 	return sites, err

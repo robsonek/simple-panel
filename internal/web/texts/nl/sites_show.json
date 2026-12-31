@@ -74,6 +74,7 @@
   "size_not_there": "Niet bekend. De server heeft deze website niet, of nog niet.",
   "size_not_known": "{reason} Daarom is niet bekend hoeveel ruimte de website inneemt.",
   "addresses": "Adressen",
+  "leads_here": "{name} leidt hierheen",
   "more_names": {"one": "nog {n} naam", "other": "nog {n} namen"},
   "details": "Details",
   "requested": "Deze instellingen zijn aangevraagd. Mogelijk gebruikt de server nog de vorige.",
@@ -84,6 +85,7 @@
   "any_certificate": "`{target}`, met elk certificaat",
   "public_dir": "Openbare map",
   "more": "Map, logs en systeemgebruiker",
+  "first_name": "Binnen de server houdt de website haar eerste naam, zodat er niets in ophoudt te werken.",
   "dir": "Map",
   "logs": "Logs",
   "user": "Systeemgebruiker"

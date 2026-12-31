@@ -2,7 +2,7 @@
 {{with .Data -}}
 <p class="back"><a href="/backups">{{text "backups_restore.back"}}</a></p>
 <div class="page-head">
-  <h1>{{.Domain}}</h1>
+  <h1>{{.Name}}</h1>
   {{if .Restore}}{{template "status-label" (args "Label" (text "backups_restore.not_on_server") "Class" "status-secondary")}}{{end}}
 </div>
 {{if .Waits}}<div hx-get="{{if .Restore}}{{.Restore.Path}}{{else}}/backups/restore/{{.Domain}}{{end}}/wait" hx-trigger="every 5s" hx-swap="none"></div>{{end}}

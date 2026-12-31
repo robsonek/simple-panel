@@ -289,7 +289,7 @@ func capitalized(text string) string { return strings.ToUpper(text[:1]) + text[1
 // statusClient asks at the socket of a site how the site is.
 type statusClient struct {
 	socket       string
-	about        string // status.AboutServer or a domain
+	about        string // the first name of the site, by which the server knows it
 	limit, pause time.Duration
 }
 
@@ -320,7 +320,7 @@ func (c statusClient) ask(ctx context.Context) (status.Report, error) {
 		case errors.Is(err, fs.ErrPermission):
 			return status.Report{}, fmt.Errorf("the socket %s belongs to somebody else. Apply the settings of the site again in the panel", c.socket)
 		case err == nil:
-			if report, err := readReport(data); err == nil && report.About == c.about {
+			if report, err := readReport(data); err == nil && report.FirstNames.First(report.About) == c.about {
 				return report, nil
 			}
 		}

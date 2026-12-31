@@ -62,8 +62,9 @@ type SiteCheck struct {
 
 type CheckedSite struct {
 	Domain ident.Domain
-	State  string // one of those below
-	Text   string // more about it, for SiteRestoring
+	Name   ident.Domain `json:",omitzero"` // what it is called, if that is not Domain
+	State  string       // one of those below
+	Text   string       // more about it, for SiteRestoring
 	// Programs are the names of its programs that run all the time, those that the panel does not know
 	// included.
 	Programs []ident.ProgramName `json:",omitempty"`

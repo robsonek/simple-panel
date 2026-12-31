@@ -1316,7 +1316,7 @@ func (a *Agent) applySSHKeys(ctx context.Context, req api.SSHKeysApply, p rpc.Pr
 		return struct{}{}, err
 	}
 	user := spec.User.String()
-	p("Setting up SSH for " + req.Site.String())
+	p("Setting up SSH for " + spec.Name().String())
 	unknown, err := a.presentSSHKeys(user)
 	if err != nil {
 		return struct{}{}, err

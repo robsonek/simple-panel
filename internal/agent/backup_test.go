@@ -440,7 +440,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		fmt.Sprintf("%#v", api.BackupSchedule{}): `api.BackupSchedule{Hours:0}`,
 		fmt.Sprintf("%#v", api.SiteRef{}):        `api.SiteRef{Domain:ident.Domain{name:""}}`,
 		fmt.Sprintf("%#v", api.BackupRestore{}):  `api.BackupRestore{Site:ident.Domain{name:""}, Place:"", Snapshot:"", Files:false, Databases:false}`,
-		fmt.Sprintf("%#v", api.SiteRestore{}):    `api.SiteRestore{Site:ident.Domain{name:""}, Place:"", Snapshot:""}`,
+		fmt.Sprintf("%#v", api.SiteRestore{}):    `api.SiteRestore{Site:ident.Domain{name:""}, Place:"", Snapshot:"", Called:ident.Domain{name:""}}`,
 	} {
 		if name != want {
 			t.Errorf("request %s, want %s", name, want)
@@ -1856,7 +1856,7 @@ func TestTheOnlySiteOfAPlace(t *testing.T) {
 		"no room within": {fmt.Errorf("x: %w", &noSpace{path: "/var"}), true},
 	} {
 		run := &placeRun{sites: 1}
-		run.missed(domain(t, "a.test"), tt.err)
+		run.missed("a.test", tt.err)
 		now := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
 		if got := run.result("a.test: x", time.Time{}, now); got.Whole != tt.whole || (got.Error != "") != tt.whole || got.LastSuccess.Equal(now) == tt.whole {
 			t.Errorf("%s: %+v", name, got)
@@ -2142,7 +2142,7 @@ func TestASiteThatIsBeingCreatedIsNoFailure(t *testing.T) {
 func TestWhatCannotBeNotedIsSaid(t *testing.T) {
 	for name, fails := range map[string]error{"a backup that is there": nil, "one that has failed": errors.New("the table orders cannot be read")} {
 		run := &placeRun{sites: 2}
-		run.missed(domain(t, "a.test"), &unrecorded{fails, errors.New("no room for the state")})
+		run.missed("a.test", &unrecorded{fails, errors.New("no room for the state")})
 		got := run.result("x", time.Time{}, time.Now())
 		if got.Whole || !strings.Contains(got.Error, "a.test: ") || !strings.Contains(got.Error, "no room for the state") || fails != nil && !strings.Contains(got.Error, "the table orders") {
 			t.Errorf("%s: %+v", name, got)

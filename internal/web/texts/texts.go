@@ -258,6 +258,9 @@ func (o onlyEnglish) text()          {}
 // the minute, and a browser shows it in its own time zone.
 type Day time.Time
 
+// Exact is a time.Time with the seconds, which tell two of the same minute apart.
+type Exact time.Time
+
 // Lately is a time.Time without the year and the zone, for a list of times of the last days that has to be short because
 // a mail has it. The text says that they are in UTC.
 type Lately time.Time
@@ -345,7 +348,7 @@ func (l *Language) Plain(shown any) (string, error) { return l.write(shown, fals
 func (l *Language) Comma() string { return l.between[comma] }
 
 // Time writes a time as the pages do.
-func (l *Language) Time(t time.Time) (string, error) { return l.date("language.time", t) }
+func (l *Language) Time(t time.Time) (string, error) { return l.date("language.time", t, "15:04") }
 
 // Names returns the names of the values that each text takes, by its key.
 func (l *Language) Names() map[string][]string {
@@ -369,7 +372,7 @@ func (l *Language) write(shown any, html bool) (string, error) {
 	return "", fmt.Errorf("texts: a %T is no text", shown)
 }
 
-func (l *Language) date(key string, t time.Time) (string, error) {
+func (l *Language) date(key string, t time.Time, clock string) (string, error) {
 	t = t.UTC()
 	months, err := l.Plain(Of("language.months"))
 	if err != nil {
@@ -380,7 +383,7 @@ func (l *Language) date(key string, t time.Time) (string, error) {
 		pairs = append(pairs, "year", t.Year())
 	}
 	if key != "language.day" {
-		pairs = append(pairs, "clock", t.Format("15:04"))
+		pairs = append(pairs, "clock", t.Format(clock))
 	}
 	return l.Plain(Of(key, pairs...))
 }
@@ -589,7 +592,7 @@ func (w *writer) marks(of string) (begin, end string) {
 // would be torn into pieces, so it has a direction of its own.
 func (w *writer) apart(name string, value any) error {
 	switch value.(type) {
-	case Text, time.Time, Day, Lately: // which are of the language themselves
+	case Text, time.Time, Exact, Day, Lately: // which are of the language themselves
 		return w.value(name, value)
 	}
 	begin, end := "", ""
@@ -618,12 +621,20 @@ func (w *writer) value(name string, value any) error {
 			w.words(at)
 		}
 		return err
+	case Exact:
+		at, err := w.language.date("language.time", time.Time(v), "15:04:05")
+		if w.html {
+			w.WriteString(`<time datetime="` + time.Time(v).UTC().Format(time.RFC3339) + `" data-seconds>` + template.HTMLEscapeString(at) + `</time>`)
+		} else {
+			w.words(at)
+		}
+		return err
 	case Day:
-		day, err := w.language.date("language.day", time.Time(v))
+		day, err := w.language.date("language.day", time.Time(v), "")
 		w.words(day)
 		return err
 	case Lately:
-		at, err := w.language.date("language.lately", time.Time(v))
+		at, err := w.language.date("language.lately", time.Time(v), "15:04")
 		w.words(at)
 		return err
 	case error, time.Duration, time.Month, time.Weekday, *time.Time:

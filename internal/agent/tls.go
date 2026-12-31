@@ -814,14 +814,14 @@ func (a *Agent) issueTLS(ctx context.Context, ref api.SiteRef, p rpc.Progress) (
 func (a *Agent) prepareOrder(ctx context.Context, ref api.SiteRef, p rpc.Progress) (api.SiteSpec, error) {
 	name := ref.Domain.String()
 	if len(name) > api.MaxSiteDomain {
-		return api.SiteSpec{}, rpc.Conflict("there is no site " + name)
+		return api.SiteSpec{}, rpc.Conflict("there is no site " + a.called(ref.Domain))
 	}
 	spec, err := a.loadSpec(specPath(ref.Domain))
 	switch {
 	case err != nil:
 		return api.SiteSpec{}, err
 	case spec == nil:
-		return api.SiteSpec{}, rpc.Conflict("there is no site " + name)
+		return api.SiteSpec{}, rpc.Conflict("there is no site " + a.called(ref.Domain))
 	case spec.TLS.Mode != api.TLSLetsEncrypt:
 		return api.SiteSpec{}, rpc.Conflict(spec.Name().String() + " does not use Let's Encrypt")
 	}
@@ -845,13 +845,13 @@ func (a *Agent) prepareOrder(ctx context.Context, ref api.SiteRef, p rpc.Progres
 func (a *Agent) readUpload(ctx context.Context, req api.TLSUpload) (spec *api.SiteSpec, up uploaded, res api.TLSUploaded, err error) {
 	name := req.Domain.String()
 	if len(name) > api.MaxSiteDomain {
-		return nil, up, res, rpc.Conflict("there is no site " + name)
+		return nil, up, res, rpc.Conflict("there is no site " + a.called(req.Domain))
 	}
 	if spec, err = a.loadSpec(specPath(req.Domain)); err != nil {
 		return nil, up, res, err
 	}
 	if spec == nil {
-		return nil, up, res, rpc.Conflict("there is no site " + name)
+		return nil, up, res, rpc.Conflict("there is no site " + a.called(req.Domain))
 	}
 	if kind, err := a.unfinished(name); err != nil {
 		return nil, up, res, err

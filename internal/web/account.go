@@ -68,7 +68,7 @@ func (s *server) languageOptions(setting string) []option {
 		if !o.Finished {
 			label = texts.Of("account.unfinished_language", "name", o.Name)
 		}
-		list = append(list, option{o.Tag, label, o.Tag == setting})
+		list = append(list, option{Value: o.Tag, Label: label, Selected: o.Tag == setting})
 	}
 	return list
 }

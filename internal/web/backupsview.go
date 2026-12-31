@@ -192,11 +192,11 @@ func (h *health) troubledSites(now time.Time) (rows []troubledSite) {
 		place := h.stateOf(p, now)
 		sites, _ := h.unsavedIn(p, now)
 		for _, one := range sites {
-			name := one.Domain.String()
+			name := h.called(one.Domain).String()
 			i := slices.IndexFunc(rows, func(row troubledSite) bool { return row.Name == name })
 			label, says := h.siteState(p, place, one, one.Newest, now)
 			if i < 0 {
-				row := troubledSite{Name: name, statusLabel: label, Danger: h.failureKind(name, now) == "danger"}
+				row := troubledSite{Name: name, statusLabel: label, Danger: h.failureKind(one.Domain, now) == "danger"}
 				if row.Danger {
 					row.statusLabel = statusLabel{texts.Of("backups.no_recent"), "status-red"}
 				}
@@ -242,7 +242,7 @@ func keptWhere(list api.BackupList) []keptIn {
 func intervals(now int) []option {
 	var options []option
 	for _, hours := range api.BackupHours {
-		options = append(options, option{strconv.Itoa(hours), intervalName(hours), hours == now})
+		options = append(options, option{Value: strconv.Itoa(hours), Label: intervalName(hours), Selected: hours == now})
 	}
 	return options
 }

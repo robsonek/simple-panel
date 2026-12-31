@@ -375,7 +375,7 @@ func (a *Agent) findSnapshot(ctx context.Context, o RestoreOptions, p rpc.Progre
 	case o.Snapshot != "":
 		return nil, snapshot{}, rpc.Conflict(fmt.Sprintf("there is no backup %s of %s", o.Snapshot, a.called(o.Site)))
 	}
-	return nil, snapshot{}, rpc.Conflict("there is no backup of " + o.Site.String())
+	return nil, snapshot{}, rpc.Conflict("there is no backup of " + a.called(o.Site))
 }
 
 // limitedBuffer refuses more than limit bytes. It has only Write: with the other methods of a
@@ -614,7 +614,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 		return errPresent
 	}
 	if !exists && (o.Files || o.Databases) {
-		return rpc.Conflict(fmt.Sprintf("%s is not on this server, so all of it has to be restored. Leave out --files and --db", o.Site))
+		return rpc.Conflict(fmt.Sprintf("%s is not on this server, so all of it has to be restored. Leave out --files and --db", a.called(o.Site)))
 	}
 	if !o.Files && !o.Databases {
 		o.Files, o.Databases = true, true
@@ -954,7 +954,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		return err
 	}
 	if _, ok := accts.Users[spec.User.String()]; ok {
-		return rpc.Conflict(spec.Domain.String() + " was created in the meantime")
+		return rpc.Conflict(spec.Name().String() + " was created in the meantime")
 	}
 	if err := a.checkState(ctx, spec, accts); err != nil {
 		return err
@@ -1571,6 +1571,15 @@ func (a *Agent) halfRestored(domain ident.Domain) bool {
 	return err == nil && j != nil && j.Created && j.unsettled()
 }
 
+// named is what a site was called in a backup, for one that is not here. The commands and the list of the backups have its first name.
+func named(snap SiteSnapshot) string {
+	first := snap.Site.String()
+	if snap.Name == "" || snap.Name == first {
+		return first
+	}
+	return snap.Name + " (created as " + first + ")"
+}
+
 // RestoreAll restores every site that has a backup in a place and is not on this
 // server, and returns those that are back now, also with an error. Sites that were deleted on
 // purpose stay away.
@@ -1611,19 +1620,19 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 		p("")
 		switch {
 		case slices.Contains(here, domain) && !a.halfRestored(domain):
-			p(host + ": is on this server already and stays as it is")
+			p(a.called(domain) + ": is on this server already and stays as it is")
 			present++
 			continue
 		case last[host].Reason == api.BackupBeforeDeletion:
 			// The deletion may not have come to its end.
-			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: %s", host, last[host].Time.Format("2 Jan 2006"), a.commandFor("backup restore", domain, from)))
+			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: %s", named(last[host]), last[host].Time.Format("2 Jan 2006"), a.commandFor("backup restore", domain, from)))
 			if older := a.beforeDeletion(RestoreOptions{Site: domain}, fromShown(last[host]), all[host]); older != "" {
 				p(older)
 			}
 			deleted++
 			continue
 		}
-		p(host + ":")
+		p(named(last[host]) + ":")
 		if err := a.Restore(ctx, RestoreOptions{Site: domain, Place: last[host].Place, OnlyMissing: true}, p); err != nil {
 			if ctx.Err() != nil {
 				return restored, err
@@ -1634,7 +1643,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 				continue
 			}
 			p("Failed: " + plain(err))
-			failed = append(failed, host)
+			failed = append(failed, named(last[host]))
 			reasons = append(reasons, err)
 			continue
 		}

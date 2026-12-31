@@ -1014,7 +1014,7 @@ func (s *server) prepareNewProgram(w http.ResponseWriter, r *http.Request) (desc
 }
 
 func additionQuestion(site store.Site, program api.Program) texts.Text {
-	return texts.Lines(texts.Sentences(texts.Of("sites_programs.ask_add", "name", program.Name, "site", site.Spec.Domain), runsAndReads(program, site)), programWords(program))
+	return texts.Lines(texts.Sentences(texts.Of("sites_programs.ask_add", "name", program.Name, "site", site.Spec.Name()), runsAndReads(program, site)), programWords(program))
 }
 
 // createProgram runs after prepareNewProgram and with a valid code.
@@ -1026,7 +1026,7 @@ func (s *server) createProgram(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(additionQuestion(all.site, program)) { // since a moment ago
 		return s.renderPrograms(w, r, http.StatusConflict, all, texts.Of("sites_programs.changed_typed"), readProgramForm(r.PostForm))
 	}
-	title := texts.Of("titles.program_add", "name", program.Name, "site", all.site.Spec.Domain)
+	title := texts.Of("titles.program_add", "name", program.Name, "site", all.site.Spec.Name())
 	id, err := s.Store.AddProgram(r.Context(), all.site.ID, all.list.Version(), program, false, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.programsQueued(w, r, auditedProgram(all.site, program, "added"), id, err)
 }
@@ -1055,7 +1055,7 @@ func auditedProgram(site store.Site, program api.Program, did string) string {
 	if program.Apart {
 		did += ", not restarted for new code"
 	}
-	return fmt.Sprintf("%s program %s %s: %s", site.Spec.Domain, program.Name, did, startOf(program.Command))
+	return fmt.Sprintf("%s program %s %s: %s", site.Spec.Name(), program.Name, did, startOf(program.Command))
 }
 
 // audited is auditedProgram for what happens to a program that is there, with what the panel had if that
@@ -1102,7 +1102,7 @@ func (all sitePrograms) applicationQuestion() texts.Text {
 	if len(changes) == 0 {
 		return nil
 	}
-	return texts.Lines(append([]texts.Text{texts.Of("sites_programs.ask_apply", "site", all.site.Spec.Domain, "user", all.site.Spec.User)}, changes...)...)
+	return texts.Lines(append([]texts.Text{texts.Of("sites_programs.ask_apply", "site", all.site.Spec.Name(), "user", all.site.Spec.User)}, changes...)...)
 }
 
 // applyPrograms runs after prepareApplication. It has the agent set up all programs as the panel lists them.
@@ -1117,7 +1117,7 @@ func (s *server) applyPrograms(w http.ResponseWriter, r *http.Request) error {
 	if v := visitOf(r); !v.confirms(all.applicationQuestion()) || s.starting(all) && !v.needsCode { // since a moment ago
 		return s.renderPrograms(w, r, http.StatusConflict, all, programsChanged, newProgramForm())
 	}
-	title := texts.Of("titles.programs_apply", "site", all.site.Spec.Domain)
+	title := texts.Of("titles.programs_apply", "site", all.site.Spec.Name())
 	id, err := s.Store.ApplyPrograms(r.Context(), all.site.ID, all.list.Version(), titled(title), visitOf(r).session.UserID, time.Now())
 	return s.programsQueued(w, r, texts.InEnglish(title), id, err)
 }
@@ -1174,7 +1174,7 @@ func (row programRow) changeQuestion(all sitePrograms, program api.Program) text
 	if !row.needsCode(program, all.site) {
 		return nil
 	}
-	name, domain := program.Name, all.site.Spec.Domain
+	name, domain := program.Name, all.site.Spec.Name()
 	does := texts.Of("sites_programs.ask_change", "name", name, "site", domain)
 	switch {
 	case row.Unlisted:
@@ -1217,11 +1217,11 @@ func (s *server) changeProgram(w http.ResponseWriter, r *http.Request) error {
 	}
 	user := visitOf(r).session.UserID
 	if row.Unlisted {
-		title := texts.Of("titles.program_take_over", "name", program.Name, "site", all.site.Spec.Domain)
+		title := texts.Of("titles.program_take_over", "name", program.Name, "site", all.site.Spec.Name())
 		id, err := s.Store.AddProgram(r.Context(), all.site.ID, all.list.Version(), program, true, titled(title), user, time.Now())
 		return s.programsQueued(w, r, auditedProgram(all.site, program, "taken over"), id, err)
 	}
-	title, did := texts.Of("titles.program_change", "name", program.Name, "site", all.site.Spec.Domain), "changed"
+	title, did := texts.Of("titles.program_change", "name", program.Name, "site", all.site.Spec.Name()), "changed"
 	if program.Enabled != row.Enabled {
 		did = map[bool]string{true: "changed and switched on", false: "changed and switched off"}[program.Enabled]
 	}
@@ -1249,7 +1249,7 @@ func (s *server) prepareProgramRestart(w http.ResponseWriter, r *http.Request) (
 // restartQuestion says what a restart cuts off, or what it starts. It is nil for a program that waits for its next start, or that
 // finishes its work already: that loses nothing by it.
 func (row programRow) restartQuestion(site store.Site) texts.Text {
-	begins, name, domain := row.begins(site), row.Name, site.Spec.Domain
+	begins, name, domain := row.begins(site), row.Name, site.Spec.Name()
 	var sentences []texts.Text // about what is at work now
 	switch row.state() {
 	case api.ProgramRuns, api.ProgramWaits, api.ProgramBroken: // see atWork
@@ -1285,7 +1285,7 @@ func (s *server) restartProgram(w http.ResponseWriter, r *http.Request) error {
 	if v := visitOf(r); !v.confirms(row.restartQuestion(all.site)) || row.begins(all.site) && !v.needsCode { // since a moment ago
 		return s.renderProgram(w, r, http.StatusConflict, all, row, programsChanged, programFormOf(row.Program))
 	}
-	title := texts.Of("titles.program_restart", "name", row.Name, "site", all.site.Spec.Domain)
+	title := texts.Of("titles.program_restart", "name", row.Name, "site", all.site.Spec.Name())
 	id, err := s.Queue.Enqueue(r.Context(), api.OpProgramRestart, api.ProgramRef{Site: all.site.Spec.Domain, Name: row.Name}, titled(title), visitOf(r).session.UserID)
 	return s.listQueued(w, r, api.OpProgramRestart, row.audited(all.site, "restarted"), id, err)
 }
@@ -1300,7 +1300,7 @@ func (s *server) prepareProgramDeletion(w http.ResponseWriter, r *http.Request) 
 }
 
 func (row programRow) deletionQuestion(all sitePrograms) texts.Text {
-	name, domain, grace := row.Name, all.site.Spec.Domain, int(api.ProgramGrace.Seconds())
+	name, domain, grace := row.Name, all.site.Spec.Name(), int(api.ProgramGrace.Seconds())
 	goes := []texts.Text{texts.Of("sites_programs.ask_delete", "name", name, "site", domain)}
 	if row.Unlisted && !row.Going {
 		goes[0] = texts.Of("sites_programs.ask_delete_unlisted", "name", name, "site", domain)
@@ -1342,7 +1342,7 @@ func (s *server) deleteProgram(w http.ResponseWriter, r *http.Request) error {
 	if !visitOf(r).confirms(row.deletionQuestion(all)) { // since a moment ago
 		return s.renderProgram(w, r, http.StatusConflict, all, row, programsChanged, programFormOf(row.Program))
 	}
-	title := texts.Of("titles.program_delete", "name", row.Name, "site", all.site.Spec.Domain)
+	title := texts.Of("titles.program_delete", "name", row.Name, "site", all.site.Spec.Name())
 	id, err := s.Store.DeleteProgram(r.Context(), all.site.ID, all.list.Version(), row.Name, titled(title), visitOf(r).session.UserID, time.Now())
 	return s.programsQueued(w, r, row.audited(all.site, "deleted"), id, err)
 }
@@ -1539,11 +1539,11 @@ func (h *health) aboutPrograms() {
 	for _, all := range h.Programs {
 		asked[all.site.ID] = true
 		if all.silent != nil {
-			h.cannotCheckAt(all.site.Spec.Domain.String(), texts.Of("unchecked.programs_of", "site", all.site.Spec.Domain), noAnswer(all.silent), aboutPrograms...)
+			h.cannotCheckAt(all.site.Spec.Name().String(), texts.Of("unchecked.programs_of", "site", all.site.Spec.Name()), noAnswer(all.silent), aboutPrograms...)
 			continue
 		}
 		for _, name := range all.pausesUnknown() {
-			h.cannotCheckAt(all.site.Spec.Domain.String(), texts.Of("unchecked.program_paused", "name", name, "site", all.site.Spec.Domain), texts.Of("unchecked.program_no_sense"), "program-paused")
+			h.cannotCheckAt(all.site.Spec.Name().String(), texts.Of("unchecked.program_paused", "name", name, "site", all.site.Spec.Name()), texts.Of("unchecked.program_no_sense"), "program-paused")
 		}
 		troubles, differences := all.troubles()
 		if h.lacks(all.site.Spec.Domain) { // which is said anyway
@@ -1565,11 +1565,11 @@ func (h *health) aboutPrograms() {
 			continue
 		}
 		if checked.ProgramsUnknown {
-			h.cannotCheckAt(site.Spec.Domain.String(), texts.Of("unchecked.programs_of", "site", site.Spec.Domain), inAgentLog, aboutPrograms...)
+			h.cannotCheckAt(site.Spec.Name().String(), texts.Of("unchecked.programs_of", "site", site.Spec.Name()), inAgentLog, aboutPrograms...)
 			continue
 		}
 		if !(sitePrograms{site: *site}).settled() {
-			h.skip(site.Spec.Domain.String(), "the programs of "+site.Spec.Domain.String(), notSettled, "program-differs")
+			h.skip(site.Spec.Name().String(), "the programs of "+site.Spec.Name().String(), notSettled, "program-differs")
 			continue
 		}
 		var troubles []programTrouble
@@ -1585,7 +1585,7 @@ const notSettled = "Its last change has not ended yet, or the site was just put 
 
 // skipPrograms notes what troubles leaves out.
 func (h *health) skipPrograms(all sitePrograms, differences []programTrouble) {
-	name := all.site.Spec.Domain.String()
+	name := all.site.Spec.Name().String()
 	for _, one := range all.server {
 		what := "the program " + one.Name.String() + " of " + name
 		if slices.Contains(all.list.Going, one.Name) {
@@ -1629,14 +1629,14 @@ func (h *health) warnOfPrograms(site store.Site, troubles []programTrouble) {
 				names = append(names, one.name)
 			}
 		}
-		w := warning{Key: first.key, Site: site.Spec.Domain.String(), Names: names, Kind: map[bool]string{true: "danger", false: "warning"}[first.serious], Title: first.title(first.name), Text: first.words(),
+		w := warning{Key: first.key, Site: site.Spec.Name().String(), Names: names, Kind: map[bool]string{true: "danger", false: "warning"}[first.serious], Title: first.title(first.name), Text: first.words(),
 			Path: fmt.Sprintf("/sites/%d/programs", site.ID), Link: texts.Of("warnings.go_to_programs")}
 		if len(names) > 1 {
 			w.Title, w.Text = first.titles(len(names)), first.textOfAll(names)
 		} else if first.ofIts {
 			w.Path, w.Link = fmt.Sprintf("/sites/%d/program/%s", site.ID, first.name), texts.Of("warnings.go_to_program")
 		}
-		w.Title = texts.Of("warnings.of_site", "site", site.Spec.Domain, "what", w.Title)
+		w.Title = texts.Of("warnings.of_site", "site", site.Spec.Name(), "what", w.Title)
 		h.warn(w)
 	}
 }

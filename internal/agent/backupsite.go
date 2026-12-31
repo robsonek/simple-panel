@@ -564,7 +564,7 @@ func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome sit
 	}
 	slog.Error("the state of a backup is not recorded", "site", domain.String(), "error", stateErr)
 	missed := &unrecorded{err, stateErr}
-	p("Warning: the panel does not get to know how the backup of " + domain.String() + " went: " + plain(stateErr))
+	p("Warning: the panel does not get to know how the backup of " + a.called(domain) + " went: " + plain(stateErr))
 	return missed
 }
 
@@ -747,7 +747,7 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 		open = append(open, r)
 		p("Saving everything in " + r.title())
 		for _, domain := range a.slowLast(domains, r) {
-			p(domain.String())
+			p(a.called(domain))
 			tried, err := a.backUpListed(ctx, domain, r, p)
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -756,8 +756,8 @@ func (a *Agent) RunBackups(ctx context.Context, p rpc.Progress) error {
 				run.sites++
 			}
 			if err != nil {
-				problems[r.place] = append(problems[r.place], domain.String()+": "+plain(err))
-				run.missed(domain, err)
+				problems[r.place] = append(problems[r.place], a.called(domain)+": "+plain(err))
+				run.missed(a.called(domain), err)
 			}
 		}
 		p("The panel")
@@ -820,9 +820,9 @@ type placeRun struct {
 	full     string   // the first of them that had no room, and why; the others can be smaller
 }
 
-func (r *placeRun) missed(domain ident.Domain, err error) {
+func (r *placeRun) missed(name string, err error) {
 	if lost, ok := errors.AsType[*unrecorded](err); ok { // the panel cannot name the site, so the place has to
-		r.problems = append(r.problems, domain.String()+": "+plain(lost))
+		r.problems = append(r.problems, name+": "+plain(lost))
 		if err = lost.err; err == nil {
 			return
 		}
@@ -833,7 +833,7 @@ func (r *placeRun) missed(domain ident.Domain, err error) {
 	r.failed++
 	_, here := errors.AsType[*noSpace](err)
 	if _, there := errors.AsType[*fullStorage](err); (here || there) && r.full == "" {
-		r.full = domain.String() + ": " + plain(err)
+		r.full = name + ": " + plain(err)
 	}
 }
 

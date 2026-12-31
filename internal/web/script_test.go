@@ -11,7 +11,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -90,6 +92,20 @@ func TestTheScriptHasItsWords(t *testing.T) {
 		code, _, _ := strings.Cut(line, "// ")
 		if m := regexp.MustCompile("[\"'`][A-Z][a-z]+ [a-z]+ [^\"'`]*[\"'`]").FindString(code); m != "" {
 			t.Errorf("the script has a text of its own: %s", m)
+		}
+	}
+}
+
+// The script puts the time of the browser in the place of that in a choice, so it has to write the one of the server as the server does.
+func TestTheScriptFindsTheTimeOfAChoice(t *testing.T) {
+	at := time.Date(2026, 8, 3, 7, 5, 9, 0, time.UTC)
+	for _, offered := range newPanel(t).languages {
+		language := offered.ready().Language
+		words := scriptWords(t, language)
+		want := strings.NewReplacer("%d", "3", "%m", strings.Fields(words["months"])[7], "%y", "2026", "%c", "07:05:09").Replace(words["time"])
+		b := describeBackup(api.BackupSnapshot{ID: "0123abcd", Time: at, Place: api.BackupLocal}, domain("a.test"), "a.test")
+		if got, err := language.Plain(b.label()); err != nil || !strings.HasPrefix(got, want+", ") {
+			t.Errorf("%s: %q does not begin with %q: %v", language.Tag, got, want, err)
 		}
 	}
 }

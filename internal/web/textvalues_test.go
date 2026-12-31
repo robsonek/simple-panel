@@ -52,15 +52,15 @@ type name string
 type two struct{ a, b string }
 func f(err error, d time.Duration, at time.Time, p *time.Time, a netip.Addr, two two, unknown any, l []any) []texts.Text {
 	return []texts.Text{
-		texts.Of("good", "a", "x", "b", name("x"), "c", uint16(1), "d", at, "e", texts.Day(at), "m", texts.Lately(at), "f", a, "g", &a, "h", []name{"x"}, "i", []netip.Addr{a}, "j", texts.Of("x"), "k", []texts.Text{}, "l", l),
+		texts.Of("good", "a", "x", "b", name("x"), "c", uint16(1), "d", at, "e", texts.Day(at), "n", texts.Exact(at), "m", texts.Lately(at), "f", a, "g", &a, "h", []name{"x"}, "i", []netip.Addr{a}, "j", texts.Of("x"), "k", []texts.Text{}, "l", l),
 		texts.Of("bad", "x", err), texts.Of("bad", "x", d), texts.Of("bad", "x", at.Month()), texts.Of("bad", "x", p),
 		texts.Of("bad", "x", 1.5), texts.Of("bad", "x", true), texts.Of("bad", "x", two), texts.Of("bad", "x", []byte("x")),
 		texts.Of("bad", "x", []*time.Time{p}), texts.Of("bad", "x", []error{err}), texts.Of("bad", "x", nil), texts.Of("bad", "x", unknown),
 		texts.Of("link", "to", name("/x")), texts.Of("link", "to", texts.Of("x")),
 	}
 }`}).wrongValues(map[string]bool{"good a": true, "link to": true})
-	if found != 27 || len(wrong) != 14 || slices.ContainsFunc(wrong, func(s string) bool { return strings.Contains(s, "x.go:7:") }) {
-		t.Errorf("%d of %d are wrong, want 14 of 27: %s", len(wrong), found, strings.Join(wrong, "\n"))
+	if found != 28 || len(wrong) != 14 || slices.ContainsFunc(wrong, func(s string) bool { return strings.Contains(s, "x.go:7:") }) {
+		t.Errorf("%d of %d are wrong, want 14 of 28: %s", len(wrong), found, strings.Join(wrong, "\n"))
 	}
 }
 
@@ -285,7 +285,7 @@ type kindsOfValues struct{ text, error *types.Interface }
 // words reports whether package texts writes a value of this type.
 func (k kindsOfValues) words(of types.Type) bool {
 	switch of.String() {
-	case "time.Time", textsPath + ".Day", textsPath + ".Lately":
+	case "time.Time", textsPath + ".Exact", textsPath + ".Day", textsPath + ".Lately":
 		return true
 	case "time.Duration", "time.Month", "time.Weekday", "*time.Time":
 		return false

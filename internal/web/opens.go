@@ -75,7 +75,7 @@ func (s *server) opensForVisitors(ctx context.Context, site store.Site, after ap
 		return lines, !site.Spec.Enabled
 	}
 	known(record)
-	for _, line := range append(siteOpens(*record, after), accessOpens(site.Spec.Domain, record.Access, after.Access)...) {
+	for _, line := range append(siteOpens(*record, after), accessOpens(site.Spec.Name(), record.Access, after.Access)...) {
 		if !isSaid(already, line) {
 			lines = append(lines, line)
 		}
@@ -174,10 +174,10 @@ func (s *server) askAboutSettings(r *http.Request, change func(*api.TLSSpec)) (d
 	change(&after.TLS)
 	var lines []texts.Text
 	if endsHSTS(site.Spec.TLS, after.TLS) {
-		lines = append(lines, texts.Of("sites_tls.ask_hsts_ends", "site", site.Spec.Domain))
+		lines = append(lines, texts.Of("sites_tls.ask_hsts_ends", "site", site.Spec.Name()))
 	}
 	if opens := s.opensOnServer(r.Context(), site, after, nil); len(opens) > 0 {
-		lines = slices.Concat(lines, []texts.Text{texts.Of("sites_settings.ask_apply", "site", site.Spec.Domain)}, opens)
+		lines = slices.Concat(lines, []texts.Text{texts.Of("sites_settings.ask_apply", "site", site.Spec.Name())}, opens)
 	}
 	if len(lines) == 0 {
 		return nil, true, nil

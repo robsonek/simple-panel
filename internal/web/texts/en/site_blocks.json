@@ -46,6 +46,7 @@
   "name_let_go": "If no job of {site} is running, apply its settings again. Load this page again once that has succeeded.",
   "name_wait": "Load this page again once that has ended.",
   "name_taken": "{name} already belongs to the site {site}",
+  "name_first": "The site {site} was created with the name {name}, and the server still knows it by that. Create the new one with another name, and change its name to {name} afterwards",
   "name_given_up": "{name} still belongs to the site {site}, until a change that takes the name away from it has succeeded",
   "name_being_restored": "{name} is being restored from a backup, so no other site can have this name until that has ended",
 

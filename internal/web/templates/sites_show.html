@@ -22,7 +22,7 @@
   <section class="card-body">
     <h2>{{text "sites_show.addresses"}}</h2>
     <div>
-      <ul class="addresses">{{template "address-of" .Spec.Domain}}{{if le (len .Spec.Aliases) 4}}{{range .Spec.Aliases}}{{template "address-of" .}}{{end}}{{end}}</ul>
+      <ul class="addresses">{{template "address-of" .Spec.Name}}{{if le (len .Spec.Aliases) 4}}{{range .Spec.Aliases}}{{template "address-of" .}}{{end}}{{end}}{{range .Spec.Former}}<li class="quiet">{{text "sites_show.leads_here" "name" .}}</li>{{end}}</ul>
       {{if gt (len .Spec.Aliases) 4 -}}
       <details class="fold mt-2">
         <summary>{{text "sites_show.more_names" "n" (len .Spec.Aliases)}}</summary>
@@ -45,6 +45,7 @@
       </dl>
       <details class="fold">
         <summary>{{text "sites_show.more"}}</summary>
+        {{if ne .Spec.Name .Spec.Domain}}<p class="mt-2">{{text "sites_show.first_name"}}</p>{{end}}
         <dl class="facts">
           <div><dt>{{text "sites_show.dir"}}</dt><dd><code>{{$tab.Dir}}</code></dd></div>
           <div><dt>{{text "sites_show.logs"}}</dt><dd><code>{{$tab.Logs}}</code></dd></div>

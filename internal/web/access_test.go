@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -478,8 +479,10 @@ func TestWhereThePasswordGoesOverHTTP(t *testing.T) {
 		{"another name is sent on to the domain", true, true, false, names(true, false)},
 		{"the domain itself stays on http", true, true, true, names(false, true)},
 		{"no names known", true, true, true, nil},
+		{"an earlier name stays on http", true, false, false, append(names(true, true), api.TLSName{Name: "was.test"})},
 	} {
-		if got := passwordOverHTTP(api.TLSState{Redirect: tt.redirect, Names: tt.names}, tt.mainOnly); got != tt.warns {
+		spec := api.SiteSpec{Former: []ident.Domain{domain("was.test")}, Access: api.AccessSpec{MainDomainOnly: tt.mainOnly}}
+		if got := passwordOverHTTP(api.TLSState{Redirect: tt.redirect, Names: tt.names}, spec); got != tt.warns {
 			t.Errorf("%s: %t", tt.name, got)
 		}
 	}

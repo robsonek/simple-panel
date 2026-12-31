@@ -55,7 +55,7 @@ type Failing struct {
 }
 
 // thing is a problem with one of its names. So a second program that breaks is news, although the panel has one warning
-// for both.
+// for both. Site, Name and Title have the first name of a site, see status.FirstNames: a problem goes on when its site gets another name.
 type thing struct {
 	Key, Site string
 	Name      string // as it is in a mail
@@ -147,14 +147,20 @@ func idOf(key, site, name string) id {
 	return id{key, site, name}
 }
 
+// idIn is that of a problem in a report.
+func idIn(r status.Report, p status.Problem, name string) id {
+	return idOf(p.Key, r.FirstNames.First(p.Site), r.FirstNames.First(name))
+}
+
 func hashOf(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:16])
 }
 
 // newThing returns that with this name.
-func newThing(p status.Problem, name string) thing {
-	t := thing{Key: p.Key, Site: p.Site, Name: within(name, mostName)}
+func newThing(r status.Report, p status.Problem, name string) thing {
+	name = r.FirstNames.First(name)
+	t := thing{Key: p.Key, Site: r.FirstNames.First(p.Site), Name: within(name, mostName)}
 	if len(name) > mostName {
 		t.Hash = hashOf(name)
 	}
@@ -164,11 +170,11 @@ func newThing(p status.Problem, name string) thing {
 func (t *thing) id() id { return id{t.Key, t.Site, cmp.Or(t.Hash, t.Name)} }
 
 // idsIn returns the IDs of all that a report has, with every name.
-func idsIn(problems []status.Problem) map[id]bool {
+func idsIn(r status.Report, problems []status.Problem) map[id]bool {
 	all := map[id]bool{}
 	for _, p := range problems {
 		for _, name := range append(NamesOf(p), p.Names...) {
-			all[idOf(p.Key, p.Site, name)] = true
+			all[idIn(r, p, name)] = true
 		}
 	}
 	return all
@@ -234,9 +240,9 @@ func cannotTell(r status.Report, t *thing) bool {
 	if t.Key == keyUnknown {
 		return slices.ContainsFunc(r.Problems, func(p status.Problem) bool { return p.Key == "agent-stopped" }) ||
 			t.Name != status.Everything && slices.ContainsFunc(r.Unknown, func(m status.Missing) bool { return m.What == status.Everything }) ||
-			t.Site != "" && r.CanHave("site-missing", t.Site) // nobody has asked about a site that is being changed
+			t.Site != "" && r.CanHave("site-missing", r.FirstNames.Called(t.Site)) // nobody has asked about a site that is being changed
 	}
-	return r.CanHave(t.Key, t.site())
+	return r.CanHave(t.Key, r.FirstNames.Called(t.site()))
 }
 
 // passes lets the time go on to now and returns how much counts for what is there.
@@ -288,7 +294,7 @@ func isUrgent(e Entry) bool { return e.Urgent }
 
 // looks takes in what a report says. elapsed has passed since the one before.
 func (m *Memory) looks(r status.Report, elapsed time.Duration, now time.Time) {
-	hidden := idsIn(slices.DeleteFunc(slices.Clone(r.Problems), func(p status.Problem) bool { return !p.Hidden }))
+	hidden := idsIn(r, slices.DeleteFunc(slices.Clone(r.Problems), func(p status.Problem) bool { return !p.Hidden }))
 	m.Things = slices.DeleteFunc(m.Things, func(t thing) bool { return hidden[t.id()] }) // or they would be told as over
 	at, seen := map[id]int{}, map[id]bool{}
 	for i := range m.Things {
@@ -298,7 +304,7 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration, now time.Time) {
 	for _, p := range problems {
 		names := NamesOf(p)
 		for _, name := range names {
-			one := newThing(p, name)
+			one := newThing(r, p, name)
 			one.Since = now
 			if seen[one.id()] { // two warnings about the same, the more urgent one first
 				continue
@@ -321,11 +327,11 @@ func (m *Memory) looks(r status.Report, elapsed time.Duration, now time.Time) {
 			if t.Told == status.Danger { // or it would not be told when it gets worse again
 				t.Told = p.Level
 			}
-			t.Title, t.Among, t.Level = within(p.Title, mostTitle), len(names) > 1, p.Level
+			t.Title, t.Among, t.Level = within(r.FirstNames.First(p.Title), mostTitle), len(names) > 1, p.Level
 			t.Here, t.Away, seen[one.id()] = true, 0, true
 		}
 	}
-	there := idsIn(problems)
+	there := idsIn(r, problems)
 	for i := range m.Things {
 		switch t := &m.Things[i]; {
 		case there[t.id()]:
@@ -379,7 +385,7 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 		names := NamesOf(p)
 		var things []*thing
 		for _, name := range names {
-			if t := at[idOf(p.Key, p.Site, name)]; t != nil {
+			if t := at[idIn(r, p, name)]; t != nil {
 				things = append(things, t)
 			}
 		}
@@ -403,14 +409,14 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 			n.Still = append(n.Still, e)
 		}
 	}
-	there := idsIn(problems)
+	there := idsIn(r, problems)
 	for i := range m.Things {
 		switch t := &m.Things[i]; {
 		case !t.told(), there[t.id()]:
 		case cannotTell(r, t): // also if it was gone already, and the mail server has not taken the mail about that
-			n.Unknown = t.addTo(n.Unknown, Entry{Urgent: t.Level == status.Danger, Since: t.Since})
+			n.Unknown = t.addTo(r, n.Unknown, Entry{Urgent: t.Level == status.Danger, Since: t.Since})
 		case t.isGone():
-			due, n.gone, n.Gone = true, append(n.gone, t), t.addTo(n.Gone, Entry{})
+			due, n.gone, n.Gone = true, append(n.gone, t), t.addTo(r, n.Gone, Entry{})
 		}
 	}
 	slices.SortStableFunc(n.Unknown, func(x, y Entry) int { // the others have an order already, see problemsOf
@@ -424,13 +430,13 @@ func (m *Memory) newsOf(r status.Report) (n news, due bool) {
 
 // addTo adds a thing that the report does not have. The title of a warning about several things can be about the others,
 // so what the key means takes its place, once for all of them.
-func (t *thing) addTo(all []Entry, e Entry) []Entry {
-	e.Site, e.Title = t.Site, t.Title
+func (t *thing) addTo(r status.Report, all []Entry, e Entry) []Entry {
+	e.Site, e.Title = r.FirstNames.Called(t.Site), r.FirstNames.Called(t.Title)
 	if meaning := status.Keys[t.Key]; t.Among && meaning != "" {
 		e.Title = strings.ToUpper(meaning[:1]) + meaning[1:]
 	}
 	if t.Among || slices.Contains(onlyInText, t.Key) {
-		e.Names = []string{t.Name}
+		e.Names = []string{r.FirstNames.Called(t.Name)}
 	}
 	if i := slices.IndexFunc(all, func(other Entry) bool { return other.Site == e.Site && other.Title == e.Title }); i >= 0 {
 		all[i].Names, all[i].Urgent = append(all[i].Names, e.Names...), all[i].Urgent || e.Urgent

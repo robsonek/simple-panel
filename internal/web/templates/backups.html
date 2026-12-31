@@ -194,9 +194,9 @@
 {{define "deleted-site" -}}
 <li>
   <div class="row-line">
-    <span>{{.Domain}}</span>
+    <span>{{.Name}}</span>
     <span class="fact">{{if .Until.IsZero}}{{text "backups.last_stays" "time" .Last}}{{else if .Over}}{{text "backups.last_over" "time" .Last}}{{else}}{{text "backups.last_until" "time" .Last "day" .Day}}{{end}}</span>
-    <a class="btn btn-sm" href="{{.Path}}">{{text "backups.restore"}}<span class="visually-hidden">: {{.Domain}}</span></a>
+    <a class="btn btn-sm" href="{{.Path}}">{{text "backups.restore"}}<span class="visually-hidden">: {{.Name}}</span></a>
   </div>
 </li>
 {{- end}}

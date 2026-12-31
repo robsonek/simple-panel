@@ -221,7 +221,7 @@ func (h *health) leadsSomewhere(w *warning) {
 	case w.Path != "" || w.Command != "":
 	case w.Key == "ssh-sites":
 		for _, site := range h.Sites { // the first one that is named and that the panel has
-			if slices.Contains(w.Names, site.Spec.Domain.String()) {
+			if slices.Contains(w.Names, site.Spec.Name().String()) {
 				w.Path, w.Link = sitePathOf(site)+"/ssh", texts.Of("warnings.go_to_ssh")
 				return
 			}
@@ -505,7 +505,7 @@ func (h *health) sitesFacts() sitesFacts {
 	facts := sitesFacts{N: len(h.Sites)}
 	var bad, odd, unknown, working, active, off int
 	for _, site := range h.Sites {
-		name := site.Spec.Domain.String()
+		name := site.Spec.Name().String()
 		switch kind := h.worstAbout(func(w warning) bool { return h.concerns(w, site) }); {
 		case kind == "danger":
 			bad++
@@ -554,7 +554,7 @@ func (h *health) aboutPlace(w warning) bool {
 
 // concerns reports whether a warning is about a site.
 func (h *health) concerns(w warning, site store.Site) bool {
-	name := site.Spec.Domain.String()
+	name := site.Spec.Name().String()
 	switch {
 	case w.Site != "":
 		return w.Site == name

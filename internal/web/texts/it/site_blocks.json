@@ -44,6 +44,7 @@
   "name_let_go": "Se non è in corso alcuna operazione del sito {site}, applica di nuovo le impostazioni di quel sito. Quando l’operazione sarà riuscita, ricarica questa pagina.",
   "name_wait": "Ricarica questa pagina quando il ripristino sarà terminato.",
   "name_taken": "Il nome {name} appartiene già al sito {site}",
+  "name_first": "Il sito {site} è stato creato con il nome {name}, e il server lo riconosce ancora così. Crea quello nuovo con un altro nome e poi cambialo in {name}",
   "name_given_up": "Il nome {name} appartiene ancora al sito {site}, finché non riesce una modifica che lo toglie da quel sito",
   "name_being_restored": "Il nome {name} fa parte di un ripristino in corso, quindi nessun altro sito può averlo finché non è terminato",
   "what_is_it": "Che cos’è il sito?",

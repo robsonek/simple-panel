@@ -74,6 +74,7 @@
   "size_not_there": "No se sabe. El servidor no tiene este sitio, o no lo tiene todavía.",
   "size_not_known": "{reason} Por eso no se sabe cuánto ocupa el sitio.",
   "addresses": "Direcciones",
+  "leads_here": "{name} lleva aquí",
   "more_names": {"one": "{n} nombre más", "many": "{n} de nombres más", "other": "{n} nombres más"},
   "details": "Detalles",
   "requested": "Estos son los ajustes pedidos. Puede que el servidor aún use otros anteriores.",
@@ -84,6 +85,7 @@
   "any_certificate": "`{target}`, con cualquier certificado",
   "public_dir": "Directorio público",
   "more": "Directorio, registros y usuario del sistema",
+  "first_name": "Dentro del servidor, el sitio conserva su primer nombre, para que nada en él deje de funcionar.",
   "dir": "Directorio",
   "logs": "Registros",
   "user": "Usuario del sistema"

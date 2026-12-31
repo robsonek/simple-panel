@@ -11,7 +11,8 @@ import (
 // failedDeletion is the condition for a job of the table jobs that was to delete a database and has not succeeded, as long as
 // that matters: the database can be without its user since. It does not any more after another attempt, once the database has
 // got a new password, which brings the user back, or once it or its site is gone or was created again. A database is told
-// from others by its name and its ID.
+// from others by its name and its ID. The audit log has its name behind what the site was called then, which can have changed since: a name
+// belongs to one database of the server at a time.
 //
 // Every lookup in here has an index in schema.sql, and SQLite only takes it for conditions that are written as there.
 const failedDeletion = `jobs.op = '` + api.OpDBDrop + `' AND jobs.status IN ('failed', 'interrupted')
@@ -23,7 +24,7 @@ const failedDeletion = `jobs.op = '` + api.OpDBDrop + `' AND jobs.status IN ('fa
 	AND NOT EXISTS (SELECT 1 FROM jobs gone WHERE gone.op = '` + api.OpSiteDelete + `' AND gone.id > jobs.id AND gone.status = 'succeeded'
 		AND json_extract(gone.payload, '$.Domain') = json_extract(jobs.payload, '$.Site'))
 	AND NOT EXISTS (SELECT 1 FROM audit WHERE action IN ('` + api.OpDBResetPassword + `', '` + api.OpDBCreate + `') AND result = '` + AuditOK + `'
-		AND at > jobs.finished_at AND target = json_extract(jobs.payload, '$.Site') || ' ' || json_extract(jobs.payload, '$.Name'))`
+		AND at > jobs.finished_at AND substr(target, instr(target, ' ') + 1) = json_extract(jobs.payload, '$.Name'))`
 
 // failedDeletions selects those of all sites, for Tidy.
 const failedDeletions = "SELECT jobs.id FROM jobs WHERE " + failedDeletion

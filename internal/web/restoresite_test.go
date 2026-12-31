@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"slices"
@@ -89,7 +90,7 @@ func TestTheTabOfAMissingSiteBringsItBack(t *testing.T) {
 
 	jobs := p.jobs()
 	question := p.panel.change(page, missingPath, "backup", "remote "+oldID)
-	wantText(t, "question", question, "This brings a.example back from the backup of "+p.list.Snapshots[1].Time.Format("2 Jan 2006, 15:04:05 UTC")+", remote, ID bbbbbbbb",
+	wantText(t, "question", question, "This brings a.example back from the backup of "+p.list.Snapshots[1].Time.Format("2 Jan 2006, 15:04:05 UTC")+" , remote, ID bbbbbbbb",
 		"Comes back: its files, databases", "enabled cron jobs", "SSH keys of that time", "Comes back empty: its Redis, if it had any then.", "Reaches in the network: the internet, its databases, the websites on this server (not over HTTP/3) and name servers.", "Replaced: the settings, cron jobs, programs, SSH keys and Redis that the panel still lists", "nothing of the site stays on the server")
 	if p.jobs() != jobs {
 		t.Fatal("restored without a code")
@@ -861,5 +862,37 @@ func TestARefusedCreationNamesTheSiteInTheWay(t *testing.T) {
 	jobs := p.jobs()
 	if res := p.post(path+"/apply", "version", fmt.Sprint(id)); res.StatusCode != 409 || p.jobs() != jobs {
 		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+}
+
+// The site is listed, and is to come back with a name that another one has by now. The agent would refuse that later.
+func TestAListedSiteWhoseNameAnotherOneHas(t *testing.T) {
+	p := newBackupPanel(t)
+	site := p.activeSite(missingName)
+	other := p.activeSite("other.example")
+	if _, err := p.Store.UpdateSite(t.Context(), other.ID, other.Version(), func(spec *api.SiteSpec) { spec.Main = domain("called.example") }, "Change", 0, p.time); err != nil {
+		t.Fatal(err)
+	}
+	p.finish(store.JobSucceeded, "")
+	p.lose()
+	p.change(func() { p.list.Snapshots[1].Name = "called.example" })
+	jobs := p.jobs()
+	tab := sitePath(site) + "/backups"
+	res := p.panel.change(p.get(tab), missingPath, "backup", "remote "+oldID)
+	if res.StatusCode != 409 || res.isQuestion() || !strings.Contains(res.text(), "called.example already belongs to the site called.example") || p.jobs() != jobs {
+		t.Errorf("%d %s", res.StatusCode, res.text())
+	}
+	if res := p.panel.change(p.get(tab), missingPath, "backup", "local "+snapID); !res.isQuestion() {
+		t.Errorf("the backup with a free name: %d %s", res.StatusCode, res.text())
+	}
+}
+
+// The other commands of root say it in the same way.
+func TestTheReportForAFirstName(t *testing.T) {
+	p := newCalmSite(t)
+	p.isCalledOtherwise()
+	_, err := SiteReport(t.Context(), p.reportDeps(), domain(firstName), false)
+	if !errors.Is(err, ErrNotListed) || err.Error() != "the site "+firstName+" is called "+presentName+" now, so say that name" {
+		t.Error(err)
 	}
 }

@@ -78,7 +78,7 @@ func (h *health) diskRowOf(u api.DiskUse, counted time.Time) diskRow {
 	default:
 		row.Name = texts.Verbatim(u.Name)
 		if i := slices.IndexFunc(h.Sites, func(site store.Site) bool { return site.Spec.Domain.String() == u.Name }); i >= 0 {
-			row.Path = fmt.Sprintf("/sites/%d", h.Sites[i].ID)
+			row.Name, row.Path = texts.Verbatim(h.Sites[i].Spec.Name().String()), fmt.Sprintf("/sites/%d", h.Sites[i].ID)
 		}
 		parts := slices.Clone(everyPart)
 		slices.SortStableFunc(parts, func(x, y string) int { return cmp.Compare(u.Parts[y], u.Parts[x]) })

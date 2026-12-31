@@ -300,6 +300,19 @@ func (a *Agent) called(site ident.Domain) string {
 	return site.String()
 }
 
+// calledAll is called for a list of api.SiteSpec.Domain.
+func (a *Agent) calledAll(sites []string) []string {
+	names := make([]string, len(sites))
+	for i, site := range sites {
+		names[i] = site
+		if domain, err := ident.ParseDomain(site); err == nil {
+			names[i] = a.called(domain)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // commandFor is a command that root can copy, about a site: with what the site is called now, or with its first name if it is not on this
 // server or its settings cannot be read. Another site can have that name by now, so --first-name has to say which one is meant. Every
 // command that the program prints for a certain site comes from here.

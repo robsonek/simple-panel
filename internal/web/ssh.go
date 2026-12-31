@@ -60,7 +60,7 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 // comes later only by its name.
 const namedShutOut = 5
 
-// aboutShutOut says that nobody gets into sites over SSH, for as long as that is so.
+// aboutShutOut says that nobody gets into sites over SSH, for as long as that is so. sites are what they are called.
 func aboutShutOut(sites []ident.Domain) []warning {
 	if len(sites) == 0 {
 		return nil

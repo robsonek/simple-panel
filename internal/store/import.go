@@ -218,7 +218,7 @@ func importCronJobs(ctx context.Context, tx *sql.Tx, siteID int64, record api.Si
 	if err != nil {
 		return err
 	}
-	applying, err := insertJob(ctx, tx, NewJob{Op: api.OpCronApply, Title: SetUpCron + record.Spec.Domain.String(), Payload: payload}, now)
+	applying, err := insertJob(ctx, tx, NewJob{Op: api.OpCronApply, Title: SetUpCron + record.Spec.Name().String(), Payload: payload}, now)
 	if err != nil {
 		return err
 	}

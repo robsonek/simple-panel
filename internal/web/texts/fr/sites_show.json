@@ -78,6 +78,7 @@
   "size_not_known": "{reason} On ne sait donc pas combien de place le site prend.",
 
   "addresses": "Adresses",
+  "leads_here": "{name} mène ici",
   "more_names": {"one": "{n} autre nom", "many": "{n} autres noms", "other": "{n} autres noms"},
   "details": "Détails",
   "requested": "Ces paramètres ont été demandés. Le serveur en utilise peut-être encore d’autres, antérieurs.",
@@ -88,6 +89,7 @@
   "any_certificate": "`{target}`, avec n’importe quel certificat",
   "public_dir": "Répertoire public",
   "more": "Répertoire, journaux et utilisateur système",
+  "first_name": "À l’intérieur du serveur, le site garde son premier nom, pour que rien n’y cesse de fonctionner.",
   "dir": "Répertoire",
   "logs": "Journaux",
   "user": "Utilisateur système"

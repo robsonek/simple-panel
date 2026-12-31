@@ -1002,6 +1002,21 @@ p.question,
 	.backup-table th:first-child {
 		width: 28%;
 	}
+
+	/* The name that a site had then does not fit into the last column of the others. */
+	.backup-table:has(.other-name) {
+		th:first-child {
+			width: 26%;
+		}
+
+		th:nth-child(3) {
+			width: 18%;
+		}
+
+		th:last-child {
+			width: 31%;
+		}
+	}
 }
 
 .cron-command {

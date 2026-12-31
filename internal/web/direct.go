@@ -268,9 +268,9 @@ func (req directRequest) question() texts.Text {
 	var asked []texts.Text
 	if req.opens() {
 		if from := blockedNames(req.from); req.readOnly {
-			asked = append(asked, texts.Of("sites_databases.ask_direct_read", "name", req.db.Name, "site", req.site.Spec.Domain, "from", from))
+			asked = append(asked, texts.Of("sites_databases.ask_direct_read", "name", req.db.Name, "site", req.site.Spec.Name(), "from", from))
 		} else {
-			asked = append(asked, texts.Of("sites_databases.ask_direct", "name", req.db.Name, "site", req.site.Spec.Domain, "from", from))
+			asked = append(asked, texts.Of("sites_databases.ask_direct", "name", req.db.Name, "site", req.site.Spec.Name(), "from", from))
 		}
 		if isOpen(req.db) {
 			if who := newOnes(req.db.Remote.From, req.from); len(who) > 0 {
@@ -351,7 +351,7 @@ func (s *server) turnOnDirect(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	title := texts.Of("titles.direct_on", "name", req.db.Name, "site", req.site.Spec.Domain)
+	title := texts.Of("titles.direct_on", "name", req.db.Name, "site", req.site.Spec.Name())
 	if req.db.Remote != nil {
 		return s.startJob(w, r, api.OpDBRemote, req.job(), title)
 	}
@@ -360,7 +360,7 @@ func (s *server) turnOnDirect(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if secret.Job, err = s.addJob(r, api.OpDBRemote, req.job(), title); err != nil { // the password counts already, and nobody else has it
-		s.Log.Error("cannot turn on direct access to a database", "site", req.site.Spec.Domain.String(), "database", req.db.Name.String(), "error", err)
+		s.Log.Error("cannot turn on direct access to a database", "site", req.site.Spec.Name().String(), "database", req.db.Name.String(), "error", err)
 		return s.renderDatabases(w, r, http.StatusInternalServerError, req.site, texts.Of("sites_databases.direct_not_queued"), databasesTab{Secret: secret})
 	}
 	return s.renderDatabases(w, r, http.StatusOK, req.site, nil, databasesTab{Secret: secret})
@@ -372,7 +372,7 @@ func (s *server) changeDirect(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	return s.startJob(w, r, api.OpDBRemote, req.job(), texts.Of("titles.direct_change", "name", req.db.Name, "site", req.site.Spec.Domain))
+	return s.startJob(w, r, api.OpDBRemote, req.job(), texts.Of("titles.direct_change", "name", req.db.Name, "site", req.site.Spec.Name()))
 }
 
 // turnOffDirect asks nothing: it takes nobody anything that he cannot have again.
@@ -381,7 +381,7 @@ func (s *server) turnOffDirect(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return err
 	}
-	return s.startJob(w, r, api.OpDBRemote, req.job(), texts.Of("titles.direct_off", "name", req.db.Name, "site", req.site.Spec.Domain))
+	return s.startJob(w, r, api.OpDBRemote, req.job(), texts.Of("titles.direct_off", "name", req.db.Name, "site", req.site.Spec.Name()))
 }
 
 // hasPassword reports whether there is one for direct access, also while that is off: it stays for the next time.
@@ -393,7 +393,7 @@ func (s *server) prepareDirectPassword(w http.ResponseWriter, r *http.Request) (
 	if !ok {
 		return nil, false, err
 	}
-	description = texts.Of("sites_databases.ask_direct_new_password", "name", req.db.Name, "site", req.site.Spec.Domain)
+	description = texts.Of("sites_databases.ask_direct_new_password", "name", req.db.Name, "site", req.site.Spec.Name())
 	if isOpen(req.db) {
 		description = texts.Lines(description, texts.Of("sites_databases.ask_cut_off"))
 	}

@@ -635,3 +635,96 @@ func TestAReportThatIsFarTooLarge(t *testing.T) {
 	}
 	w.quiet(20, with(huge)) // nothing of it is told as over because it was left out
 }
+
+// What a mail says about a problem that is over, or that nobody can tell any more, is the title from when it was there. The site can
+// have another name since then. A path keeps the first one.
+func TestOldTitlesSayThePresentName(t *testing.T) {
+	names := func(now string) status.FirstNames { return status.FirstNames{now: "shop.test"} }
+	there := status.Report{FirstNames: names("second.test"), Problems: []status.Problem{
+		{Key: "site-damaged", Level: status.Danger, Site: "second.test", Title: "second.test is damaged"},
+		{Key: "backup-failed", Level: status.Danger, Names: []string{"second.test"}, Title: "No backup of second.test"},
+		{Key: "disk-full", Level: status.Danger, Names: []string{"/var/www/shop.test"}, Title: "The disk with /var/www/shop.test is full"},
+	}}
+	m := &Memory{}
+	look := func(r status.Report) news {
+		n, _, _ := m.next(r, longestLook, time.Now())
+		m.arrived(n, time.Now())
+		return n
+	}
+	for range 3 {
+		look(there)
+	}
+	want := []string{"No backup of third.test", "The disk with /var/www/shop.test is full", "third.test is damaged"}
+	titles := func(all []Entry) (titles []string) {
+		for _, e := range all {
+			titles = append(titles, e.title())
+		}
+		slices.Sort(titles)
+		return titles
+	}
+	unknown := []status.Missing{{What: "it", Keys: []string{"site-damaged", "backup-failed", "disk-full"}}}
+	if got := titles(look(status.Report{FirstNames: names("third.test"), Unknown: unknown}).Unknown); !slices.Equal(got, want) {
+		t.Errorf("not known: %q", got)
+	}
+	var gone []Entry
+	for range 20 {
+		gone = append(gone, look(status.Report{FirstNames: names("third.test")}).Gone...)
+	}
+	if got := titles(gone); !slices.Equal(got, want) {
+		t.Errorf("over: %q", got)
+	}
+}
+
+// A problem goes on when its site gets another name, and one of a site that has the name of another one is news.
+func TestASiteGetsAnotherName(t *testing.T) {
+	report := func(names status.FirstNames, sites ...string) status.Report {
+		r := status.Report{FirstNames: names}
+		for _, site := range sites {
+			r.Problems = append(r.Problems, status.Problem{Key: "site-damaged", Level: status.Danger, Site: site, Title: site + " is damaged"},
+				status.Problem{Key: "backup-failed", Level: status.Danger, Names: []string{site}, Title: "No backup of " + site})
+		}
+		return r
+	}
+	m := &Memory{}
+	look := func(r status.Report) news {
+		n, _, _ := m.next(r, longestLook, time.Now())
+		m.arrived(n, time.Now())
+		return n
+	}
+	for range 3 {
+		look(report(nil, "shop.test"))
+	}
+	renamed := status.FirstNames{"called.test": "shop.test"}
+	for range 20 {
+		if n := look(report(renamed, "called.test")); len(n.New)+len(n.Gone) > 0 {
+			t.Fatalf("after another name: new %+v, gone %+v", n.New, n.Gone)
+		}
+	}
+	// Another site is called shop.test now, and that is news about it.
+	both := status.FirstNames{"called.test": "shop.test", "shop.test": "new.test"}
+	var fresh []Entry
+	for range 3 {
+		n := look(report(both, "called.test", "shop.test"))
+		fresh = append(fresh, n.New...)
+		if len(n.Gone) > 0 {
+			t.Errorf("gone: %+v", n.Gone)
+		}
+	}
+	if len(fresh) != 2 || !strings.Contains(fresh[0].Title+fresh[1].Title, "shop.test") || strings.Contains(fresh[0].Title+fresh[1].Title, "called.test") {
+		t.Errorf("new: %+v", fresh)
+	}
+	// What is over is told by the present name.
+	var gone []Entry
+	for range 20 {
+		gone = append(gone, look(status.Report{FirstNames: both}).Gone...)
+	}
+	var sites []string
+	for _, e := range gone {
+		if e.Site != "" {
+			sites = append(sites, e.Site)
+		}
+	}
+	if slices.Sort(sites); !slices.Equal(sites, []string{"called.test", "shop.test"}) {
+		t.Errorf("over: %+v", gone)
+	}
+}

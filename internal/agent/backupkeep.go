@@ -424,7 +424,7 @@ func (a *Agent) busySites(snaps []snapshot, ids []string, p rpc.Progress) map[st
 		if err != nil {
 			slog.Warn("cannot tell whether a site is being restored, so its backups stay for now", "site", domain.String(), "error", err)
 		} else if held {
-			p("The expired backups of " + domain.String() + " stay for now, because it is being restored, backed up or deleted")
+			p("The expired backups of " + a.called(domain) + " stay for now, because it is being restored, backed up or deleted")
 		}
 		busy[snap.Host] = held || err != nil
 	}

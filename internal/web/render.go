@@ -269,6 +269,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 	if p.Session != nil && name != "dashboard" { // which has this among its own warnings, by how bad it is
 		ssh, unknown := s.sshStatus(r.Context())
+		ssh.ShutOut = s.calledSites(r.Context(), ssh.ShutOut)
 		p.SSH, p.NoSSH = sshWarnings(ssh), sshUnknown(ssh, unknown)
 	}
 	if p.Session != nil {

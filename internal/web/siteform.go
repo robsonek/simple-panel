@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/net/publicsuffix"
@@ -139,7 +140,7 @@ func (f *siteForm) fill(spec *api.SiteSpec) bool {
 	}
 	if why := f.fillAliases(spec); why != nil {
 		refuse("aliases", why)
-	} else if err := (api.AccessSpec{Redirects: spec.Access.Redirects}).Check(append([]ident.Domain{spec.Domain}, spec.Aliases...)); err != nil {
+	} else if err := (api.AccessSpec{Redirects: spec.Access.Redirects}).Check(spec.Names()); err != nil {
 		// What leads to another site would lead to this one with a new alias.
 		r := spec.Access.Redirects[err.Index]
 		refuse("aliases", texts.Of("site_blocks.redirect_in_the_way", "from", r.From, "to", r.To, "reason", ruleText(err.Reason)))
@@ -271,11 +272,11 @@ func (f *siteForm) fillAliases(spec *api.SiteSpec) (why texts.Text) {
 		if err != nil {
 			return ruleText(err)
 		}
-		if alias != spec.Domain && !slices.Contains(spec.Aliases, alias) {
+		if alias != spec.Name() && !slices.Contains(spec.Aliases, alias) && !slices.Contains(spec.Former, alias) {
 			spec.Aliases = append(spec.Aliases, alias)
 		}
 	}
-	if len(spec.Aliases) > api.MaxAliases {
+	if len(spec.Aliases)+len(spec.Former) > api.MaxAliases {
 		return texts.Of("site_blocks.too_many_names", "n", api.MaxAliases)
 	}
 	return nil
@@ -310,7 +311,7 @@ func (f *siteForm) taken(err error, spec api.SiteSpec) bool {
 func (f *siteForm) fieldOf(name ident.Domain, spec api.SiteSpec) string {
 	proposed, ok := f.proposedAlias()
 	switch {
-	case name == spec.Domain:
+	case name == spec.Name():
 		return "domain"
 	case ok && f.WWW && name == proposed:
 		return "www"
@@ -349,6 +350,7 @@ type option struct {
 	Value    string
 	Label    any // a text, or a string that is the same in every language
 	Selected bool
+	At       time.Time // a texts.Exact in the label, if it has one: no tag can be in there, and the browser shows it in its own zone
 }
 
 // Version is the one that is chosen for the form.
@@ -416,10 +418,10 @@ func (f siteForm) PHPOptions() []option {
 		if len(f.Versions) > 0 {
 			label = texts.Of("site_blocks.not_installed", "version", selected)
 		}
-		options = append(options, option{selected, label, true})
+		options = append(options, option{Value: selected, Label: label, Selected: true})
 	}
 	for _, v := range f.Versions {
-		options = append(options, option{v, v, v == selected})
+		options = append(options, option{Value: v, Label: v, Selected: v == selected})
 	}
 	return options
 }

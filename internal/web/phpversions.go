@@ -68,7 +68,7 @@ func (s *server) sitesByPHP(r *http.Request) (map[string][]store.Site, error) {
 func domainsOf(sites []store.Site) []string {
 	names := make([]string, len(sites))
 	for i, site := range sites {
-		names[i] = site.Spec.Domain.String()
+		names[i] = site.Spec.Name().String()
 	}
 	return names
 }

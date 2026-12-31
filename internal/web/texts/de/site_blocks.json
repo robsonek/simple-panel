@@ -44,6 +44,7 @@
   "name_let_go": "Falls zu {site} kein Vorgang läuft, wenden Sie die Einstellungen von {site} erneut an. Laden Sie diese Seite neu, sobald das gelungen ist.",
   "name_wait": "Laden Sie diese Seite neu, sobald das beendet ist.",
   "name_taken": "{name} gehört bereits zur Website {site}",
+  "name_first": "Die Website {site} wurde unter dem Namen {name} erstellt, und der Server kennt sie weiterhin darunter. Erstellen Sie die neue unter einem anderen Namen, und ändern Sie ihren Namen danach in {name}",
   "name_given_up": "{name} gehört noch zur Website {site}, bis eine Änderung gelungen ist, die ihr diesen Namen wegnimmt",
   "name_being_restored": "{name} wird gerade aus einem Backup wiederhergestellt, und bis das beendet ist, kann keine andere Website diesen Namen haben",
   "what_is_it": "Was ist das für eine Website?",

@@ -46,6 +46,7 @@
   "name_let_go": "Se nenhuma operação do site {site} estiver em execução, aplique novamente as configurações dele. Recarregue esta página quando isso for concluído com sucesso.",
   "name_wait": "Recarregue esta página quando isso terminar.",
   "name_taken": "{name} já pertence ao site {site}",
+  "name_first": "O site {site} foi criado com o nome {name}, e o servidor ainda o conhece por ele. Crie o novo com outro nome e depois mude-o para {name}",
   "name_given_up": "{name} ainda pertence ao site {site}, até que seja concluída uma alteração que retire o nome daquele site",
   "name_being_restored": "{name} está sendo restaurado de um backup, por isso nenhum outro site pode ter este nome até isso terminar",
 

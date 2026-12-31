@@ -34,9 +34,9 @@ type SSHKeyList struct {
 	Applied
 }
 
-// SitesWithSSHKeys returns the sites that have at least one key.
+// SitesWithSSHKeys returns what the sites are called that have at least one key.
 func (s *Store) SitesWithSSHKeys(ctx context.Context) (sites []ident.Domain, err error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT domain FROM sites WHERE id IN (SELECT site_id FROM ssh_keys) ORDER BY domain")
+	rows, err := s.db.QueryContext(ctx, "SELECT coalesce(json_extract(spec, '$.Main'), domain) AS name FROM sites WHERE id IN (SELECT site_id FROM ssh_keys) ORDER BY name")
 	if err != nil {
 		return nil, fmt.Errorf("sites with SSH keys: %w", err)
 	}
