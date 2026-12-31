@@ -1,5 +1,5 @@
 htmx 2.0.11 https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/dist/htmx.min.js d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717
 htmx 2.0.11 https://cdn.jsdelivr.net/npm/htmx.org@2.0.11/LICENSE d3d2456f76414f2456104660ebd65aff1c04cd7966b942bdabd63f3cdb316a38
-tabler 1.8.7 https://cdn.jsdelivr.net/npm/@tabler/core@1.8.7/dist/css/tabler.min.css d57ca50ccafab3f31176fe96ac896450d76341bf6c9a88af7dd373e875202c9b
-tabler 1.8.7 https://raw.githubusercontent.com/tabler/tabler/@tabler/core@1.8.7/LICENSE 4f88a82d13be3c5c63a12c5631eae914aa4381b6dc17641bf1ab85f3f8f6c8a5
+tabler 1.8.8 https://cdn.jsdelivr.net/npm/@tabler/core@1.8.8/dist/css/tabler.min.css 2b9d15e7fbd802ae5a4ce2b35a06074f91c6271e0be16dc19e497ea367d06b9d
+tabler 1.8.8 https://raw.githubusercontent.com/tabler/tabler/@tabler/core@1.8.8/LICENSE 4f88a82d13be3c5c63a12c5631eae914aa4381b6dc17641bf1ab85f3f8f6c8a5
 bootstrap 5.3.8 https://cdn.jsdelivr.net/gh/twbs/bootstrap@5.3.8/LICENSE 4620c84ad5ce8602ff65640ed6b7c8b78ebb9e036584f0ebc1ccc88206a4bb51
