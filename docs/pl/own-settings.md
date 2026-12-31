@@ -111,44 +111,6 @@ Nie instaluj drugiego serwera WWW, drugiej bazy danych ani drugiego panelu. Redi
 
 ## Konta dla ludzi
 
-Konto dla człowieka utwórz poleceniem `sudo adduser NAME`. Każde konto ma numer, a numery od 20000 do 29999 są dla witryn, które nie mogą otwierać portów i mają [jeszcze inne ograniczenia](security.md#what-a-site-cannot-do). `adduser` bierze niski numer. `useradd` może wziąć któryś z tych, chyba że nie pozwala mu na to [ustawienie serwera](server.md#the-numbers-of-accounts).
+Konto dla człowieka utwórz poleceniem `sudo adduser NAME`.
 
-Konto człowieka z takim numerem nie jest dla panelu witryną: może otwierać porty i łączyć się z siecią, żadna witryna nie dostaje jego numeru, a usunięcie witryny nie przerywa niczego, co działa na tym koncie. Przy nowym koncie może to potrwać pięć minut. Strona **Serwer** je wymienia. Inaczej jest w dwóch przypadkach:
-
-- Konto, którego nazwa zaczyna się od `sp_`, oraz proces z takim numerem, ale bez konta w `/etc/passwd`, na przykład w kontenerze, liczą się jako witryna i obowiązują je te same ograniczenia. Tak samo jest z kontami z katalogu takiego jak LDAP, które mają taki numer: nadaj im tam inne. Nowa witryna bierze numer, którego żadne z nich nie ma.
-- Konto z numerem witryny liczy się we wszystkim jako ta witryna: obowiązują je te same ograniczenia, jego sesje SSH kończą się razem z sesjami witryny, a panel usuwa i przywraca tę witrynę dopiero wtedy, gdy to się zmieni. Dzieje się tak tylko wtedy, gdy ktoś użył `useradd -o` albo ręcznie usunął użytkownika witryny. Strona **Serwer** wymienia także takie konto.
-
-Kontu możesz nadać inny numer. W tym przykładzie `jan` ma numer 20001 i dostaje 1500. Zaloguj się na inne konto, które może używać `sudo`, i najpierw sprawdź, czy 1500 jest wolne. To polecenie nie może nic wypisać:
-
-```sh
-getent passwd 1500; getent group 1500
-```
-
-Potem sprawdź, kto ma numer 20001. Pierwszy wiersz wymienia konta, a drugi witrynę, jeśli jakaś go ma:
-
-```sh
-getent passwd 20001; getent passwd | grep ':x:20001:'
-sudo grep -B 1 '"UID": 20001$' /var/lib/simple-panel/accounts.json
-```
-
-- **Jest tylko `jan`:** wykonaj polecenia poniżej.
-- **Jest `jan` i witryna, ale nie ma konta, które zaczyna się od `sp_`:** ktoś usunął użytkownika witryny. Też wykonaj polecenia poniżej, a potem zastosuj ponownie ustawienia witryny albo ją usuń.
-- **Jest `jan` i konto, które zaczyna się od `sp_`:** oba mają ten sam numer i polecenia poniżej nie zadziałają. Usuń konto poleceniem `sudo userdel --force jan`, nawet jeśli jest zalogowane. Jego pliki zostają i nadal należą do witryny: przejrzyj je, a potem utwórz konto od nowa poleceniem `sudo adduser jan`.
-
-Większość kont ma grupę o tej samej nazwie i tym samym numerze. Przez `useradd --gid` `jan` może też mieć grupę o innej nazwie albo wspólną z innymi. `id jan` pokazuje ją przy `gid=`. Nie musisz nic z tym robić: polecenia poniżej zmieniają numer grupy tylko wtedy, gdy to także 20001, niezależnie od jej nazwy, a wszyscy jej członkowie w niej zostają. Ci, którzy są zalogowani, muszą się potem zalogować ponownie, aby używać plików grupy. Grupy witryny te polecenia nie ruszają.
-
-Pierwszy z tych wierszy kończy wszystko, co działa z tym numerem. Pozostałe zmieniają konto, a potem szukają innych plików, które do niego należą. Pomijają miejsca witryn, a każdy wykonuje się tylko wtedy, gdy udały się poprzednie:
-
-```sh
-sudo pkill -KILL -U 20001; sleep 1
-places='/var/(www|log/simple-panel|lib/simple-panel|backups/simple-panel)|/etc/(simple-panel|ssh/authorized_keys\.d)|.*/systemd-private-[^/]*'
-group=$(getent group 20001 1500 | grep -v '^sp_' | cut -d: -f1)
-sudo usermod --uid 1500 jan &&
-  sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex "${places:?}" -prune -o -uid 20001 -execdir chown -h 1500 {} + &&
-  if [ -n "$group" ]; then
-    sudo groupmod --gid 1500 "$group" &&
-      sudo find / -ignore_readdir_race -xdev -regextype posix-extended -regex "${places:?}" -prune -o -gid 20001 -execdir chgrp -h 1500 {} +
-  fi
-```
-
-Jeśli pojawi się komunikat, że użytkownik jest „currently used by process” (używany przez proces), coś należącego do `jan` znów się uruchomiło, na przykład zadanie crona albo usługa. Najpierw to zatrzymaj, a potem wykonaj wszystkie wiersze jeszcze raz. Zrób tak również wtedy, gdy nie uda się któryś z pozostałych, na przykład dlatego, że jakiś plik właśnie zniknął: to, co już zrobione, zostaje. Jeśli `/home` albo inny katalog jest osobnym dyskiem, wykonaj wszystkie wiersze jeszcze raz, z tym katalogiem zamiast `/` po obu `find`. Jeśli `jan` ma własne pliki w `/var/www`, zmień je samodzielnie.
+Każde konto ma numer, a numery od 20000 do 29999 należą do witryn. Kto ma jeden z nich, liczy się jako witryna: nie może otwierać portów i ma [jeszcze inne ograniczenia](security.md#what-a-site-cannot-do). `adduser` bierze najniższy wolny numer od 1000, a instalator sprawia, że `useradd` też daje niższe, przez `UID_MAX` i `GID_MAX` w `/etc/login.defs`. Po prostu nie wybieraj samodzielnie żadnego z tych numerów. Jeśli przy przejściu na następną wersję Debian zapyta, co zrobić z tym plikiem, zachowaj swój albo wykonaj potem jeszcze raz `sudo simple-panel setup`.

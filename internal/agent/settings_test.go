@@ -18,7 +18,6 @@ func settingsServer(t *testing.T) *server {
 	if err := os.Symlink("/usr/share/zoneinfo/Europe/Warsaw", s.at("/etc/localtime")); err != nil {
 		t.Fatal(err)
 	}
-	s.write(loginDefs, "UID_MAX 19999\nGID_MAX 19999\n")
 	return s
 }
 

@@ -30,7 +30,6 @@
   "settings": "die Einstellungen des Servers",
   "clock": "ob die Uhr richtig geht",
   "clock_soon": "Der Server ist gerade erst gestartet, und es dauert einige Minuten, bis die Uhr gestellt ist.",
-  "people": "ob das Benutzerkonto einer Person eine Nummer hat, die für Websites gedacht ist",
   "sites": "die Websites",
   "memory_of_sites": "wie viel Arbeitsspeicher die Websites belegen",
   "memory_of": "wie viel Arbeitsspeicher {site} belegt",

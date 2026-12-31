@@ -156,13 +156,6 @@ var doubts = map[reflect.Type]map[string][]doubt{
 			{func(p *serverPanel) { p.settings.Access = nil }, stays, "Password in front of the panel Not known"},
 			{func(p *serverPanel) { p.settings.Access = &api.PanelAccess{Unclear: true} }, stays, "It is not certain that nginx does this now"},
 		},
-		"People": {inSettings(func(s *api.ServerSettings) { s.People = []api.Person{{Name: "ola", UID: 20001}} }, "The account ola (20001) is no site")},
-		"PeopleDoubt": {inSettings(func(s *api.ServerSettings) {
-			s.People, s.PeopleDoubt = []api.Person{{Name: "ola", UID: 20001}}, "a guard is away"
-		}, "closed there: a guard is away.")},
-		"Shared":         {inSettings(func(s *api.ServerSettings) { s.Shared = []api.SharedNumber{{Site: domain("a.example")}} }, "An account has the same number as a site")},
-		"NumbersOfSites": {inSettings(func(s *api.ServerSettings) { s.NumbersOfSites = true }, "A new account can get a number")},
-		"PeopleUnknown":  {inSettings(func(s *api.ServerSettings) { s.PeopleUnknown = true }, "could not be checked: whether an account of a person")},
 	},
 	reflect.TypeFor[api.SiteCheck](): {
 		"Sites": noDoubt("see CheckedSite"),
@@ -247,8 +240,8 @@ func TestNothingIsWellBecauseSomethingIsMissing(t *testing.T) {
 				t.Errorf("%s: %q is there: %t: %s", name, word, there, page.text())
 			}
 		}
-		if one.takes == calmAdvice && !p.settings.NumbersOfSites { // no recommendation hides what is not known about others
-			p.settings.NumbersOfSites = true
+		if one.takes == calmAdvice { // no recommendation hides what is not known about others
+			p.status.SSH.Passwords = true
 			wantText(t, name+", with a recommendation", p.get("/server"), one.says)
 		}
 	}

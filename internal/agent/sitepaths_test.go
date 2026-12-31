@@ -29,10 +29,6 @@ var maySeeSites = map[string]string{
 	// The directory itself, whose parent belongs to root.
 	"agent.ensureSiteDirs: names, ensureDir": "creates it, or corrects its owner and mode; the others are not of the site",
 	"agent.checkState: names":                "whether it is there, before a site is created",
-	"agent.keepsNumber: names":               "whether it is there: then its files have the number of the site",
-	"agent.wasMade: names":                   "whether it is there: then something of the site may have run",
-	"agent.numbersOfSites: names":            "the owner of each directory in the one of all sites, which belongs to root, without following a link",
-	"agent.numbersOf: names":                 "the owner of the files of a restore, whose parent belongs to root, without following a link",
 	"agent.filesGone: names":                 "whether it is there",
 	"agent.settledState: names":              "whether it is there",
 	"agent.drift: names":                     "its owner and mode, and whether the directory of all sites is a link",
@@ -56,7 +52,6 @@ var maySeeSites = map[string]string{
 	"agent.cronFiles: names":       "for the sandbox",
 	"agent.programUnitFile: names": "for the sandbox",
 	"agent.createAccount: names":   "the home directory of the account, which useradd does not create",
-	"agent.ensureAccount: names":   "whether it is there: then its files have the number of the site",
 
 	// Where nginx or the owner must not lead root.
 	"agent.mayBeOfSite: names":  "compares paths",

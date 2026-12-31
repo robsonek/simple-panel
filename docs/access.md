@@ -245,7 +245,6 @@ Most things happen in the browser. New accounts, which addresses can reach the p
 | `sudo simple-panel program list DOMAIN` | shows the [programs](programs.md) of a site; also `stop`, `start` and `restart` with the domain and the name of one |
 | `sudo simple-panel nginx reload` | tests the configuration of nginx, also [your own directives](own-settings.md), and has nginx use it |
 | `sudo simple-panel telemetry` | says whether PHP may report its version; `allow` and `block` change that, see [below](#what-php-reports) |
-| `sudo simple-panel server user-numbers` | keeps new accounts from getting a number that is meant for sites |
 | `sudo simple-panel notify ...` | `setup`, `show`, `test` and `off`, see [Notifications by mail](notifications.md) |
 | `sudo simple-panel backup ...` | `setup`, `forget-remote`, `run`, `list`, `restore`, `retention`, `limit` and `unlock`, see [Backups](backups.md) |
 | `sudo simple-panel version` | shows the version of the panel |

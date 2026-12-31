@@ -112,6 +112,7 @@ func installedSite(t *testing.T) api.SiteSpec {
 	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
 		t.Fatal(err)
 	}
+	recordSites(t)
 	spec := phpSpec(t, "package.test", "8.4")
 	// No stock PHP-FPM runs on a server that was set up. Those of the prebaked
 	// VM would be masked, and so stopped, by the hook after the next apt run.
@@ -120,6 +121,14 @@ func installedSite(t *testing.T) api.SiteSpec {
 	put(t, spec, "public/index.php", `<?php echo "site ", PHP_VERSION;`)
 	checkSite(t, spec)
 	return spec
+}
+
+// recordSites does what the setup does before there can be a site.
+func recordSites(t *testing.T) {
+	t.Helper()
+	if err := agent.New(sysrun.Exec{}).SetUpAccounts(true); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func checkSite(t *testing.T, spec api.SiteSpec) {
@@ -392,6 +401,7 @@ func TestPackageAgentSandbox(t *testing.T) {
 	needWebBase(t)
 	stopDailyApt(t)
 	freshInstall(t)
+	recordSites(t)
 	// So that the installation below does all that a first one does.
 	aptGet(t, "purge", "mariadb-server", "mariadb-server-core")
 	if err := os.RemoveAll("/var/lib/mysql"); err != nil {

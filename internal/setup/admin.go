@@ -17,8 +17,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -426,7 +426,18 @@ func (s *Setup) groupsOf(user account) ([]string, error) {
 // admin makes sure that the administrator gets in with a key, and notes whether he has a password for the console. Nothing
 // else of his account changes. Once the setup has finished, his keys are his: one that he has replaced must not come back.
 func (s *Setup) admin(ctx context.Context) error {
-	agent.SetUpUserNumbers(ctx, s.root, s.owner, s.finished(), s.note)
+	if err := s.keepNumbers(); err != nil {
+		return err
+	}
+	if err := s.recordSites(s.run, !s.finished()); err != nil {
+		if !s.finished() {
+			return err
+		}
+		if reported, ok := errors.AsType[*rpc.Error](err); ok {
+			err = fmt.Errorf("%s. The reason: %w", reported.Message, errors.Unwrap(reported))
+		}
+		return errors.Join(err, s.sudo(ctx)) // the sites go on, and so do the other steps
+	}
 	if s.record.Finished {
 		return s.sudo(ctx)
 	}

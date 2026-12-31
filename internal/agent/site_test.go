@@ -136,25 +136,6 @@ func TestConflictingSpecs(t *testing.T) {
 	if err := os.Remove(s.at("/var/www/b.test")); err != nil {
 		t.Fatal(err)
 	}
-
-	// Two domains with the same user name, which takes a collision of 24 bits.
-	accts, err := s.loadAccounts()
-	if err != nil {
-		t.Fatal(err)
-	}
-	accts.Users[b.User.String()] = account{domain(t, "collision.test"), 20005}
-	if err := s.saveAccounts(accts); err != nil {
-		t.Fatal(err)
-	}
-	checkRefused(t, s, "colliding user", b, rpc.CodeConflict, "collision.test")
-	// Such a site cannot be deleted by the name of the other one either.
-	s.reset()
-	if err := s.delete(b); err != nil || len(s.Calls()) > 0 {
-		t.Errorf("delete = %v, calls %v", err, s.Calls())
-	}
-	if accts, _ = s.loadAccounts(); accts.Users[b.User.String()].UID != 20005 {
-		t.Error("the account of the other site was removed")
-	}
 }
 
 func TestApplyNeedsTheBase(t *testing.T) {

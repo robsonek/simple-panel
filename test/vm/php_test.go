@@ -35,6 +35,7 @@ func panelWithWeb(t *testing.T) {
 	if err := agent.EnsureNginxBase(t.Context(), sysrun.Exec{}, nil); err != nil {
 		t.Fatal(err)
 	}
+	recordSites(t)
 	aptGet(t, "update") // the prebaked VM may have old package lists
 }
 

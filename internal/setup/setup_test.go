@@ -899,6 +899,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			}
 		}},
 
+		"the list of the sites is gone": {func(h *host) { h.remove("/var/lib/simple-panel/accounts.json"); h.stop("simple-panel.service") }, func(t *testing.T, h *host, err error) {
+			named("step 6 of 15", "the list of the sites is missing or damaged")(t, h, err)
+			if h.optional("/var/lib/simple-panel/accounts.json") != "" || h.active("simple-panel.service") != "active" {
+				t.Error("there is a new list, or the steps after it did not come")
+			}
+		}},
+
 		// Backups.
 		"no backups by themselves": {func(h *host) { h.stop("simple-panel-backup.timer") }, runs("simple-panel-backup.timer")},
 		"backups are turned off": {off("simple-panel-backup.timer", "disabled"), repaired(func(h *host) bool {

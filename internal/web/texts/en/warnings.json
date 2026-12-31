@@ -77,8 +77,6 @@
   "guard_name_text": "It can do nothing with that but learn. To end it, turn that site off in the panel. Its programs end within half a minute, and right after that the panel takes the name, so this line goes. Then turn the site on again. A restart of the server ends it as well.",
   "guard_module": "The kernel has a module that no site needs",
   "guard_module_text": "It goes when the server restarts, so nothing has to be done before the next restart.",
-  "guard_people": "An account can be kept from what only sites should be kept from",
-  "guard_people_text": "Nothing is open that should not be. A restart of the server mostly puts it right. The page Server names the accounts.",
   "guard_start": "Sites may not have been kept from all that they should",
   "guard_start_text": "The panel makes up for it as far as it can, but if a site has opened something before that, it stays until the site ends it. A restart of the server puts it right, if the service simple-panel-guard works again. To see how it is, run on the server:",
   "guard_kernel": "The kernel does not keep sites from all that it should",
