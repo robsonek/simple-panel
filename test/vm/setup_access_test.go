@@ -772,11 +772,16 @@ type typist struct {
 	in     io.Writer
 	screen lockedBuffer
 	seen   int
+	limit  time.Duration // for each wait
 }
 
-func startOnTerminal(t *testing.T, command string) *typist {
+// startOnTerminal starts a command of a shell, with others in front of it such as runuser.
+func startOnTerminal(t *testing.T, command string, front ...string) *typist {
 	t.Helper()
-	p := &typist{t: t, cmd: exec.Command("/usr/bin/script", "--quiet", "--return", "--command", command, "/dev/null")}
+	args := append(front, "/usr/bin/script", "--quiet", "--return", "--command", command, "/dev/null")
+	// Between two texts, a command may open a place for backups and read what is in it.
+	p := &typist{t: t, cmd: exec.Command(args[0], args[1:]...), limit: time.Minute}
+	p.cmd.Dir = "/"
 	in, err := p.cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -792,14 +797,30 @@ func startOnTerminal(t *testing.T, command string) *typist {
 // wait waits for a text after what was seen before.
 func (p *typist) wait(text string) {
 	p.t.Helper()
-	// Between two texts, a command may open a place for backups and read what is in it.
-	within(p.t, time.Minute, fmt.Sprintf("%q on the terminal", text), func() bool {
-		i := strings.Index(p.screen.String()[p.seen:], text)
-		if i >= 0 {
+	for deadline := time.Now().Add(p.limit); ; time.Sleep(200 * time.Millisecond) {
+		screen := p.screen.String()
+		if i := strings.Index(screen[p.seen:], text); i >= 0 {
 			p.seen += i + len(text)
+			return
 		}
-		return i >= 0
-	})
+		if time.Now().After(deadline) {
+			p.t.Fatalf("no %q on the terminal within %v:\n%s", text, p.limit, screen)
+		}
+	}
+}
+
+// ends waits until the command has ended, and returns all that was on the screen.
+func (p *typist) ends(limit time.Duration) (string, error) {
+	p.t.Helper()
+	ended := make(chan error, 1)
+	go func() { ended <- p.cmd.Wait() }()
+	select {
+	case err := <-ended:
+		return strings.ReplaceAll(p.screen.String(), "\r", ""), err
+	case <-time.After(limit):
+		p.t.Fatalf("not at its end within %v:\n%s", limit, p.screen.String())
+		return "", nil
+	}
 }
 
 func (p *typist) answer(question, answer string) {

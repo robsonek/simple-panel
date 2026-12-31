@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -220,28 +219,34 @@ func firstCommand(t *testing.T, name string) {
 		t.Fatalf("docs/installation.md does not have the line %s", line)
 	}
 	line = strings.ReplaceAll(line, url, repoURL) + " -s -- --admin-key '" + public + "'"
-	types := func(answers string) (string, error) {
-		args := append(slices.Clone(root), "/usr/bin/script", "--quiet", "--return", "--command", line, "/dev/null") // which gives it a terminal
-		cmd := exec.Command(args[0], args[1:]...)
-		cmd.Dir, cmd.Stdin = "/", strings.NewReader(answers)
-		out, err := cmd.CombinedOutput()
-		return strings.ReplaceAll(string(out), "\r", ""), err
+	// Each answer comes once its question is there, as from a person. What is typed before that, the sudo of "apt update" can read from
+	// the terminal and give to apt, and then it is gone.
+	types := func(answers ...string) (string, error) {
+		t.Helper()
+		p := startOnTerminal(t, line, root...)
+		p.limit = 5 * time.Minute // the package is installed between two of them
+		for i := 0; i < len(answers); i += 2 {
+			p.wait(answers[i])
+			io.WriteString(p.in, answers[i+1]+"\n")
+		}
+		return p.ends(15 * time.Minute)
 	}
+	const fresh = "Is this a fresh Debian 13? SimplePanel sets up"
 	before := etc(t)
-	out, err := types("n\n")
-	if err == nil || !strings.Contains(out, "Is this a fresh Debian 13?") || !strings.Contains(out, "nothing was changed") {
+	out, err := types(fresh, "n")
+	if err == nil || !strings.Contains(out, "nothing was changed") {
 		t.Fatalf("no: %v\n%s", err, out)
 	}
 	if changed := different(before, etc(t)); len(changed) > 0 || version(t, "simple-panel") != "" {
 		t.Errorf("no has changed %v", changed)
 	}
-	out, err = types("y\n\nadmin@example.com\n") // no domain
+	out, err = types(fresh, "y", "Domain of the panel", "", "E-mail address", "admin@example.com")
 	t.Logf("the first command of %s:\n%s", name, out)
 	if err != nil || !strings.Contains(out, "\nThe server is ready.\n") || !strings.Contains(out, " ssh "+name+"@") {
 		t.Errorf("yes: %v", err)
 	}
 	// The same command later asks nothing any more.
-	if out, err := types(""); err != nil || strings.Contains(out, "fresh Debian") || !strings.Contains(out, "\nThe server is ready.\n") {
+	if out, err := types(); err != nil || strings.Contains(out, "fresh Debian") || !strings.Contains(out, "\nThe server is ready.\n") {
 		t.Errorf("again: %v\n%s", err, out)
 	}
 }
