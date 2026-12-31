@@ -170,7 +170,7 @@ func TestAnotherNameWithAnotherCertificate(t *testing.T) {
 	}
 	renamed := called(t, spec, "new.test", "old.test")
 	_, err := s.applyCertified(t.Context(), renamed, quiet)
-	wantError(t, err, rpc.CodeConflict, "your certificate is not for new.test, so browsers would refuse the site there, and it keeps the name old.test")
+	wantError(t, err, rpc.CodeConflict, "your certificate is not for new.test, so browsers would refuse the site there, and nothing was changed")
 	chain, key = s.ca.issue(-time.Hour, 80*24*time.Hour, "old.test", "new.test")
 	if res, err := s.upload(spec, chain, key); err != nil || res.Refusal != "" {
 		t.Fatalf("%+v %v", res, err)
@@ -187,6 +187,11 @@ func TestAnotherNameWithAnotherCertificate(t *testing.T) {
 	s.apply(called(t, spec, "third.test"))
 	s.uses("self-signed", spec, api.TLSSelfSigned, false, "third.test")
 	s.wantOrders("nobody has asked for any")
+	// The one that was uploaded for an earlier name is still there.
+	spec.TLS.Mode = api.TLSCustom
+	_, err = s.applyCertified(t.Context(), called(t, spec, "third.test"), quiet)
+	wantError(t, err, rpc.CodeConflict, "your certificate is not for third.test")
+	s.uses("self-signed as before", spec, api.TLSSelfSigned, false, "third.test")
 }
 
 // An old shop makes room for the new one. Its first name stays with it for good, and nobody has to know that.

@@ -28,7 +28,7 @@ func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progre
 		return nil // a site that is here already is another one, which checkState says
 	}
 	before, err := a.loadSpec(specPath(spec.Domain))
-	if err != nil || before == nil || before.Name() == spec.Name() || !before.Enabled || !spec.Enabled {
+	if err != nil || before == nil || before.Name() == spec.Name() && before.TLS.Mode == spec.TLS.Mode {
 		return err // applySite says what is wrong with settings that cannot be read
 	}
 	if err := validate(spec); err != nil {
@@ -36,17 +36,10 @@ func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progre
 	}
 	name := spec.Name().String()
 	covered := func(path string) bool { return coversAny(a.loadCertificate(path), []string{name}) }
-	switch spec.TLS.Mode {
-	case api.TLSCustom:
-		if own := a.loadCertificate(customPath(spec.Domain)); own != nil && !covered(customPath(spec.Domain)) {
-			return rpc.Conflict(fmt.Sprintf("your certificate is not for %s, so browsers would refuse the site there, and it keeps the name %s. Upload one that is for both first, or choose Let's Encrypt", name, before.Name()))
-		}
-		return nil
-	case api.TLSLetsEncrypt:
-		if covered(letsencryptPath(spec.Domain)) {
-			return nil
-		}
-	default:
+	if own := customPath(spec.Domain); spec.TLS.Mode == api.TLSCustom && a.loadCertificate(own) != nil && !covered(own) {
+		return rpc.Conflict(fmt.Sprintf("your certificate is not for %s, so browsers would refuse the site there, and nothing was changed. Upload one that is, or choose Let's Encrypt", name))
+	}
+	if before.Name() == spec.Name() || !before.Enabled || !spec.Enabled || spec.TLS.Mode != api.TLSLetsEncrypt || covered(letsencryptPath(spec.Domain)) {
 		return nil
 	}
 

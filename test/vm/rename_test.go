@@ -57,8 +57,8 @@ func opensAllTheTime(roots *x509.CertPool, name string) (stop func() map[string]
 func TestTLSAnotherName(t *testing.T) {
 	needWebBase(t)
 	installCertbot(t)
-	needBackups(t)
 	a := webServer(t)
+	needBackups(t)
 	roots := internet(t)
 	name := func(s string) ident.Domain { return parse(t, ident.ParseDomain, s) }
 	called := func(spec api.SiteSpec, main string, former ...string) api.SiteSpec {
