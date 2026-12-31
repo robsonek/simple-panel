@@ -35,7 +35,6 @@
   "called": "Tehdy se jmenoval {name}",
   "label": "{time}, {place}, ID {id}",
   "label_with": "{time}, {place}, ID {id}, {remark}",
-  "two_remarks": "{first}, {second}",
   "in_text_local": "na tomto serveru",
   "in_text_remote": "ve vzdáleném úložišti",
   "in_text_before_restore": "před obnovením",

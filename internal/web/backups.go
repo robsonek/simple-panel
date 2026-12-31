@@ -230,11 +230,7 @@ func (b siteBackup) label() texts.Text {
 	if len(b.inText) == 0 {
 		return texts.Of("sites_backups.label", "time", at, "place", place, "id", b.Short())
 	}
-	remark := b.inText[0]
-	if len(b.inText) > 1 {
-		remark = texts.Of("sites_backups.two_remarks", "first", remark, "second", b.inText[1])
-	}
-	return texts.Of("sites_backups.label_with", "time", at, "place", place, "id", b.Short(), "remark", remark)
+	return texts.Of("sites_backups.label_with", "time", at, "place", place, "id", b.Short(), "remark", texts.Commas(b.inText))
 }
 
 // choice is the backup in a list to choose from.

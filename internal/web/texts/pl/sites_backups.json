@@ -39,7 +39,6 @@
 
   "label": "{time}, {place}, ID {id}",
   "label_with": "{time}, {place}, ID {id}, {remark}",
-  "two_remarks": "{first}, {second}",
   "in_text_local": "na tym serwerze",
   "in_text_remote": "zdalna",
   "in_text_before_restore": "przed przywróceniem",
