@@ -13,6 +13,14 @@ map $host $panel_name {
     "~^panel\.example\.com$" 1;
 }
 
+# Browsers open the panel only over https, for 30 days after each visit. This does not ask whether
+# the certificate is one that they trust: with any other, they ignore this header (RFC 6797,
+# section 8.1), as they do at an address.
+map $host $panel_hsts {
+    default            "";
+    "~^panel\.example\.com$" "max-age=2592000";
+}
+
 # Whoever reads a setup link can create an account, so no log may have one. $uri
 # is decoded, as the panel sees it.
 map $uri $panel_path {
@@ -34,6 +42,8 @@ server {
     listen [::]:443 ssl default_server;
     http2 on;
     server_name panel.example.com;
+    add_header Strict-Transport-Security $panel_hsts always;
+    add_header_inherit merge; # those that the owner has given to everything stay
     ssl_certificate /etc/simple-panel/tls/panel/certificate.pem;
     ssl_certificate_key /etc/simple-panel/tls/panel/certificate.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
