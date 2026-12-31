@@ -1,0 +1,22 @@
+{
+  "Domain": "old.example.com",
+  "User": "sp_old_example_com_a07839",
+  "Kind": "static",
+  "Aliases": null,
+  "PublicDir": "",
+  "Enabled": false,
+  "PHP": null,
+  "Proxy": null,
+  "AnyCertificate": false,
+  "Access": {
+    "Redirects": null,
+    "MainDomainOnly": false,
+    "HTTP3": false,
+    "CloudflareOnly": false,
+    "BasicAuth": null,
+    "BlockedIPs": null
+  },
+  "TLS": {
+    "Mode": ""
+  }
+}

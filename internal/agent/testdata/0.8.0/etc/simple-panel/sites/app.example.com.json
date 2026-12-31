@@ -1,0 +1,25 @@
+{
+  "Domain": "app.example.com",
+  "User": "sp_app_example_com_280598",
+  "Kind": "proxy",
+  "Aliases": null,
+  "PublicDir": "",
+  "Enabled": true,
+  "PHP": null,
+  "Proxy": "https://10.0.0.5:8443",
+  "AnyCertificate": true,
+  "Access": {
+    "Redirects": null,
+    "MainDomainOnly": false,
+    "HTTP3": false,
+    "CloudflareOnly": false,
+    "BasicAuth": null,
+    "BlockedIPs": null
+  },
+  "TLS": {
+    "Mode": "custom"
+  },
+  "Network": {
+    "NoTarget": true
+  }
+}

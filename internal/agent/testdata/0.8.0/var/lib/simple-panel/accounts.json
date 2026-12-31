@@ -1,0 +1,17 @@
+{
+  "NextUID": 20004,
+  "Users": {
+    "sp_app_example_com_280598": {
+      "Domain": "app.example.com",
+      "UID": 20001
+    },
+    "sp_old_example_com_a07839": {
+      "Domain": "old.example.com",
+      "UID": 20003
+    },
+    "sp_shop_example_com_951623": {
+      "Domain": "shop.example.com",
+      "UID": 20000
+    }
+  }
+}

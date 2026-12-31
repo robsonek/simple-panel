@@ -1,0 +1,57 @@
+{
+  "Domain": "shop.example.com",
+  "User": "sp_shop_example_com_951623",
+  "Kind": "php",
+  "Aliases": [
+    "www.shop.example.com"
+  ],
+  "PublicDir": "current/public",
+  "Enabled": true,
+  "PHP": {
+    "Version": "8.5",
+    "Preset": "laravel",
+    "MemoryMB": 256,
+    "UploadMB": 64,
+    "MaxExecSec": 60,
+    "MaxInputVars": 3000,
+    "MaxChildren": 10
+  },
+  "Proxy": null,
+  "AnyCertificate": false,
+  "Access": {
+    "Redirects": [
+      {
+        "From": "/old",
+        "To": "/new",
+        "Code": 301
+      }
+    ],
+    "MainDomainOnly": true,
+    "HTTP3": true,
+    "CloudflareOnly": true,
+    "BasicAuth": {
+      "User": "bob",
+      "Hash": "$6$salt$aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "BlockedIPs": [
+      "2001:db8::1/128"
+    ]
+  },
+  "TLS": {
+    "Mode": "letsencrypt"
+  },
+  "Network": {
+    "Ports": [
+      "3000"
+    ],
+    "Networks": [
+      {
+        "Network": "10.0.0.0/8"
+      },
+      {
+        "Network": "192.168.1.5/32",
+        "Port": "22"
+      }
+    ]
+  }
+}

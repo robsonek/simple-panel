@@ -1,0 +1,27 @@
+{
+  "Databases": {
+    "blog": {
+      "Site": "shop.example.com",
+      "User": "blog_user",
+      "ID": "BBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "Complete": false,
+      "Passwords": 0,
+      "Remote": null
+    },
+    "shop": {
+      "Site": "shop.example.com",
+      "User": "shop",
+      "ID": "AAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "Complete": true,
+      "Passwords": 3,
+      "Remote": {
+        "From": [
+          "203.0.113.0/24"
+        ],
+        "ReadOnly": true,
+        "Hash": "*AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "Passwords": 2
+      }
+    }
+  }
+}
