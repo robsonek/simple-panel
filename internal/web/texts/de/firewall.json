@@ -117,7 +117,7 @@
   "ask_also_closes": "Diese Regeln hat das Panel angelegt, sie stehen aber nicht in Ihrer Liste und verschwinden ebenfalls: {ports}.",
   "ask_opens_again": "Diese Ports stehen in Ihrer Liste, fehlen aber auf dem Server und werden ebenfalls wieder geöffnet: {ports}.",
   "ask_others_go": "Diese Regeln sind nicht vom Panel und verschwinden ebenfalls: {rules}.",
-  "ask_others_close": "Diese sperren jemanden aus: {rules}. Danach kommt er überall herein, wo Ihre Liste ihn lässt.",
+  "ask_others_close": "Diese sperren jemanden aus: {rules}. Ohne sie kommt er überall herein, wo Ihre Liste ihn lässt.",
   "ask_closes_rest": "Die Firewall lässt jede Verbindung herein, für die es keine Regel gibt. Nach dieser Änderung nicht mehr.",
   "ask_apply_none": "Dieser Server hat keine Firewall, deshalb lässt sich keine Regel anwenden, und alle Ports sind für alle erreichbar. Der Befehl „sudo simple-panel setup“ installiert eine.",
   "ask_apply_off": "Die Firewall ist ausgeschaltet, deshalb sind alle Ports für alle erreichbar, vorher und nachher."

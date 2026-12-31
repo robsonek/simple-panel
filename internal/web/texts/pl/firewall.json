@@ -127,7 +127,7 @@
   "ask_also_closes": "Te reguły dodał panel, ale nie ma ich na Twojej liście. One także znikną: {ports}.",
   "ask_opens_again": "Te porty są na Twojej liście, ale brakuje ich na serwerze. One też się znowu otworzą: {ports}.",
   "ask_others_go": "Te reguły nie pochodzą z panelu. One także znikną: {rules}.",
-  "ask_others_close": "Te kogoś nie wpuszczają: {rules}. Potem ten ktoś będzie miał dostęp wszędzie tam, gdzie pozwala Twoja lista.",
+  "ask_others_close": "Te reguły kogoś nie wpuszczają: {rules}. Potem ten ktoś będzie miał dostęp wszędzie tam, gdzie pozwala Twoja lista.",
   "ask_closes_rest": "Zapora wpuszcza każde połączenie, którego nie dotyczy żadna reguła. Po tej zmianie już tak nie będzie.",
   "ask_apply_none": "Ten serwer nie ma zapory, więc nie można zastosować żadnej reguły i każdy ma dostęp do każdego portu. Zaporę instaluje polecenie „sudo simple-panel setup”.",
   "ask_apply_off": "Zapora jest wyłączona, więc każdy ma dostęp do każdego portu, zarówno przed tą operacją, jak i po niej."

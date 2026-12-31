@@ -65,7 +65,7 @@
   "network_unsure": "Es ist nicht bekannt, ob alle Websites auf ihre Regeln warten",
   "network_unsure_text": "Die Regeln sind da. Aber eine Website, deren Dateien beschädigt sind, könnte nach einem Neustart des Servers ohne sie starten. Das Panel sieht alle paar Minuten wieder nach.",
   "network_waited": "Einige Websites sind nicht mit dem Server gestartet",
-  "network_waited_text": "Die Regeln dafür, was diese Websites im Netzwerk erreichen, ließen sich beim Start nicht laden, und ohne sie startet keine Website. Es geht um {sites}. Das Panel startet sie, sobald die Regeln da sind. Beim nächsten Start könnte es wieder geschehen, und bis dahin bleibt diese Meldung. Um den Grund zu sehen, führen Sie auf dem Server diesen Befehl aus:",
+  "network_waited_text": "Diese Websites sind nicht gestartet, weil sich die Regeln dafür, was sie im Netzwerk erreichen, nicht laden ließen: {sites}. Das Panel startet sie, sobald die Regeln da sind. Beim nächsten Start könnte es wieder geschehen, und bis dahin bleibt diese Meldung. Um den Grund zu sehen, führen Sie auf dem Server diesen Befehl aus:",
   "guard_name": "Eine Website kann erfahren, was dieser Server startet",
   "guard_name_text": "Mehr als das kann sie damit nicht tun. Um das zu beenden, deaktivieren Sie diese Website im Panel. Die Programme der Website enden innerhalb einer halben Minute, und gleich danach übernimmt das Panel den Namen, sodass diese Meldung verschwindet. Aktivieren Sie die Website dann wieder. Auch ein Neustart des Servers beendet es.",
   "guard_module": "Der Kernel hat ein Modul, das keine Website braucht",

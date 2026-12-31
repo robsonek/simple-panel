@@ -61,7 +61,7 @@
   "delete_port": "Smazat tento port",
   "full": "Pravidel je 100 a víc jich být nemůže. Každá adresa je jedno pravidlo. Chcete-li přidat další port, některý port nebo některé jeho adresy smažte.",
   "open_a_port": "Otevřít port",
-  "form_for": "Pro váš vlastní program, ke kterému se ostatní připojují přímo. Weby tu nic nepotřebují. K databázím se připojujete přes SSH, nebo je otevřete na kartě **Databáze** webu.",
+  "form_for": "Pro váš vlastní program, ke kterému se ostatní připojují přímo. Weby tu nic nepotřebují. K databázím se připojujete přes SSH, nebo na kartě **Databáze** webu zapnete přímý přístup.",
   "who": "Kdo se může připojit",
   "who_some": "Jen tyto adresy",
   "who_missing": "Zadejte adresu, nebo pusťte dovnitř všechny.",

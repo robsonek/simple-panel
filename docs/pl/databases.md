@@ -65,14 +65,14 @@ Inny serwer albo program, który nie potrafi łączyć się przez SSH, może po�
 
 Co warto wiedzieć:
 
-- **Potrzebna jest zapora.** Tylko ona nie wpuszcza innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty. Tak samo jest, gdy panel nie może sprawdzić zapory: w wierszu jest wtedy **Zamknięty** wraz z powodem. Jeśli jest tam **Nie wiadomo**, reguła, którą ktoś dodał przez `ufw`, może wpuszczać na port 3306 także innych: jest na stronie **Zapora** w części **Inne reguły**.
+- **Potrzebna jest zapora.** Tylko ona chroni przed połączeniami z innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty. Tak samo jest, gdy panel nie może sprawdzić zapory: w wierszu jest wtedy **Zamknięty** wraz z powodem. Jeśli jest tam **Nie wiadomo**, reguła, którą ktoś dodał przez `ufw`, może wpuszczać na port 3306 także innych: jest na stronie **Zapora** w części **Inne reguły**.
 - **Certyfikat się zmienia.** MariaDB tworzy nowy przy każdym uruchomieniu. Program, który go zapamiętał albo chce go sprawdzić, zgłasza wtedy błąd: wyłącz w nim sprawdzanie certyfikatu, a SSL zostaw włączone. Nikt, kto podsłuchuje po drodze, niczego wtedy nie odczyta, ale program nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Klient `mariadb` od wersji 11.4 to zauważa: sprawdza serwer za pomocą hasła, bez żadnych ustawień.
 - **Adresy są wspólne dla wszystkich baz danych.** Każda może mieć najwyżej 32 adresy i sieci, a wszystkie razem 100. Zapora wie tylko, kto może połączyć się z MariaDB, a nie z którą bazą. Kto może korzystać z jednej bazy, wejdzie więc też do każdej innej z bezpośrednim dostępem, do której zna hasło. Z MariaDB łączy się też każda witryna na tym serwerze. Usunięcie adresu z listy nie wystarczy więc, jeśli ktoś ma stracić dostęp na dobre: wybierz potem **Nowe hasło**.
 - **Działa także wtedy, gdy witryna jest wyłączona.** Aby zamknąć też ten dostęp, wybierz **Wyłącz** obok bazy danych.
 - **Witryna może zobaczyć, kto się łączy.** Wyzwalacz w bazie danych może zapisać, z jakiego adresu ktoś coś zmienił. Może to zrobić także ten, kto włamie się do witryny.
-- **To, co powstało przez ten dostęp, potrzebuje jego praw.** Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić go na **Tylko czytać**: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.
+- **To, co powstało przez ten dostęp, potrzebuje jego praw.** Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić dostępu na **Tylko czytać**: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.
 
-Aby zmienić adresy, wybierz **Zmień** obok bazy danych. Są tam też **Nowe hasło** i **Wyłącz**. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie. Połączony może zostać tylko adres, który jest jeszcze na liście innej bazy danych: przerywa to **Nowe hasło**.
+Aby zmienić adresy, wybierz **Zmień** obok bazy danych. Są tam też **Nowe hasło** i **Wyłącz**. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie. Połączony może zostać tylko adres, który jest jeszcze na liście innej bazy danych: takie połączenie też przerywa **Nowe hasło**.
 
 ## Inne bazy danych
 
@@ -94,7 +94,7 @@ Rozwiń **Usuń bazę danych** pod listą, wybierz bazę, wpisz jej nazwę i wyb
 
 - **„Access denied”:** użytkownik, hasło albo nazwa w konfiguracji aplikacji są błędne.
 - **„Can't connect” z innego adresu:** adresu nie ma na liście w części **Bezpośredni dostęp** albo się zmienił. Jeśli coś jest nie tak na serwerze, mówi o tym wiersz tej bazy danych, także gdy zapora nie ma reguł dla IPv6: wpisz wtedy adres IPv4.
-- **„Access denied” z innego adresu:** w programie wyłączone jest SSL albo użytkownik lub hasło są błędne. Użytkownik kończy się na `-remote`. Jeśli komunikat mówi, że konto jest zablokowane, wyłączony jest bezpośredni dostęp albo zapora.
+- **„Access denied” z innego adresu:** w programie wyłączone jest SSL albo użytkownik lub hasło są błędne. Nazwa użytkownika kończy się na `-remote`. Jeśli komunikat mówi, że konto jest zablokowane, wyłączony jest bezpośredni dostęp albo zapora.
 - **„Too many connections”:** zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej, a bezpośredni dostęp liczy się jako jeszcze jedna. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.
 - **MariaDB nie odpowiada:** strona **Serwer** mówi, czy MariaDB działa, i pozwala ją uruchomić. Jeśli działa, może być tylko zajęta: załaduj zakładkę ponownie po minucie.
 - **Baza danych jest oznaczona „Niekompletna”:** jej tworzenie zostało przerwane albo panel nie mógł zapisać, że się skończyło. **Nowe hasło** je dokończy.

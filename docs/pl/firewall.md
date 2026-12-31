@@ -13,7 +13,7 @@ Zapora wpuszcza tylko to, czego potrzebuje serwer. Dla witryn nie musisz niczego
 | 443/udp | witryny przez HTTP/3 |
 | 3306/tcp, tylko gdy jakaś baza danych ma [bezpośredni dostęp](databases.md#direct-access), i tylko dla jego adresów | bazy danych |
 
-Są w części **Porty serwera** i nie można ich tam zamknąć, ale możesz wybrać, [kto łączy się przez SSH](#who-reaches-ssh). Wiersz baz danych wymienia witryny, na których zakładce **Bazy danych** otwiera się i zamyka ten port. Jeśli któryś z nich nie jest **Otwarty**, wiersz pod nim mówi, co zrobić, albo prowadzi tam, gdzie widać przyczynę.
+Są w części **Porty serwera** i nie można ich tam zamknąć, ale możesz wybrać, [kto łączy się przez SSH](#who-reaches-ssh). W wierszu baz danych są witryny, w których ten port otwiera się i zamyka na zakładce **Bazy danych**. Jeśli któryś z portów nie jest **Otwarty**, wiersz pod nim mówi, co zrobić, albo prowadzi tam, gdzie widać przyczynę.
 
 ## Otwieranie portu
 

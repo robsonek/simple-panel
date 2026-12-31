@@ -381,7 +381,7 @@ Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacz
    sudo simple-panel site delete old.example.com --without-backup
    ```
 
-   Drugie polecenie pyta o nazwę witryny i nie robi ostatniej kopii, która znów potrzebowałaby miejsca. Wcześniejsze kopie witryny zostają. Aby usunąć pojedyncze pliki witryny, zaloguj się jako jej użytkownik przez SFTP lub SSH. Witryna może nadać plikom dowolne nazwy, także takie, w których jest polecenie, więc nie wklejaj ich do powłoki roota.
+   Drugie polecenie pyta o nazwę witryny i nie robi ostatniej kopii, która znów potrzebowałaby miejsca. Wcześniejsze kopie witryny zostają. Aby usunąć pojedyncze pliki witryny, zaloguj się jako jej użytkownik przez SFTP lub SSH. Witryna może nadać plikom dowolne nazwy, także takie, w których jest polecenie, więc nie wklejaj takich nazw do powłoki roota.
 
 3. Gdy miejsce już jest, zrób nową kopię:
 

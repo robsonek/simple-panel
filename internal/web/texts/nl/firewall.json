@@ -117,7 +117,7 @@
   "ask_also_closes": "Het paneel heeft deze regels gemaakt, maar ze staan niet in je lijst. Ze verdwijnen ook: {ports}.",
   "ask_opens_again": "Deze poorten staan in je lijst, maar ontbreken op de server. Ze gaan ook weer open: {ports}.",
   "ask_others_go": "Deze regels zijn niet van het paneel. Ze verdwijnen ook: {rules}.",
-  "ask_others_close": "Deze sluiten iemand buiten: {rules}. Daarna komt die overal binnen waar je lijst dat toelaat.",
+  "ask_others_close": "Deze sluiten iemand buiten: {rules}. Zonder die regels komt hij overal binnen waar je lijst dat toelaat.",
   "ask_closes_rest": "De firewall laat elke verbinding door waarvoor geen regel bestaat. Na deze wijziging niet meer.",
   "ask_apply_none": "Deze server heeft geen firewall, dus er kan geen regel worden toegepast en iedereen bereikt elke poort. De opdracht “sudo simple-panel setup” installeert er een.",
   "ask_apply_off": "De firewall is uitgeschakeld, dus iedereen bereikt elke poort, ervoor en erna."

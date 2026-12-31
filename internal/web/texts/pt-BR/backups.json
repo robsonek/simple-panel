@@ -94,7 +94,7 @@
   "kept_all": "enquanto o armazenamento os mantiver. Este servidor não exclui nada lá.",
   "nobody_said": "Ainda não definido",
   "nothing_deleted_there": "Nada é excluído lá até você dizer por quantos dias manter os backups.",
-  "keep_longer": "Diga por quantos dias todos são mantidos, no mínimo 3, e por quantas semanas e quantos meses é mantido o mais recente de cada semana e de cada mês. O comando diz quantos backups serão excluídos antes de excluir algum:",
+  "keep_longer": "Diga por quantos dias todos os backups são mantidos, no mínimo 3, e por quantas semanas e quantos meses é mantido o mais recente de cada semana e de cada mês. O comando diz quantos serão excluídos antes de excluir algum:",
   "what_goes": "O que for mais antigo é excluído definitivamente: deste servidor na hora, do local remoto com o próximo backup.",
   "read_more": "Leia mais",
   "remote_place": "Local remoto",

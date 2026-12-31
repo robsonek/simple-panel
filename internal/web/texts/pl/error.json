@@ -33,6 +33,6 @@
   "site_busy": "Inna zmiana tej witryny jeszcze się nie zakończyła.",
   "site_changed_not_restored": "Ta witryna została w międzyczasie zmieniona. Nic nie przywrócono. Otwórz ją ponownie.",
   "failed": "Panel nie mógł tego zrobić. Powód jest w jego logu na serwerze.",
-  "disk_full": "Dysk serwera jest pełny, więc panel nie może niczego zapisać. Zwolnij trochę miejsca przez SSH, na przykład przechowując mniej kopii zapasowych: `sudo simple-panel backup retention --days 7 --once`. Polecenie mówi, ile kopii zniknie, zanim je usunie.",
-  "disk_full_freed": "Dysk serwera jest pełny, więc panel nie może niczego zapisać. Właśnie zwolnił małą rezerwę, którą trzyma na taki wypadek, więc spróbuj zrobić to samo jeszcze raz, a potem wyłącz albo usuń to, co zapełnia dysk. Jeśli to nie zadziała, zwolnij trochę miejsca przez SSH, na przykład przechowując mniej kopii zapasowych: `sudo simple-panel backup retention --days 7 --once`. Polecenie mówi, ile kopii zniknie, zanim je usunie."
+  "disk_full": "Dysk serwera jest pełny, więc panel nie może niczego zapisać. Zwolnij trochę miejsca przez SSH, na przykład usuwając starsze kopie zapasowe: `sudo simple-panel backup retention --days 7 --once`. Polecenie mówi, ile kopii zniknie, zanim je usunie.",
+  "disk_full_freed": "Dysk serwera jest pełny, więc panel nie może niczego zapisać. Właśnie zwolnił małą rezerwę, którą trzyma na taki wypadek, więc spróbuj zrobić to samo jeszcze raz, a potem wyłącz albo usuń to, co zapełnia dysk. Jeśli to nie zadziała, zwolnij trochę miejsca przez SSH, na przykład usuwając starsze kopie zapasowe: `sudo simple-panel backup retention --days 7 --once`. Polecenie mówi, ile kopii zniknie, zanim je usunie."
 }
