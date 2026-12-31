@@ -35,7 +35,7 @@ Dopóki brakuje którejś nazwy, zakładka **Certyfikat** wymienia każdą z nic
 - **Port 80 jest zamknięty,** w zaporze Twojego dostawcy. Let's Encrypt go potrzebuje.
 - **Nie potrzebujesz tej nazwy.** Usuń ją z pola **Inne nazwy (opcjonalnie)** na zakładce **Ustawienia**.
 
-Nazwa, która jest w certyfikacie, zostaje w nim, gdy DNS zawodzi tylko na chwilę. Panel zamawia certyfikat bez niej, jeśli dwa kolejne sprawdzenia, w odstępie 15 minut, mówią, że nazwa prowadzi gdzie indziej, albo na kilka dni przed końcem certyfikatu.
+Nazwa, która jest w certyfikacie, zostaje w nim, gdy DNS zawodzi tylko na chwilę. Panel zamawia certyfikat bez niej, jeśli dwa kolejne sprawdzenia, w odstępie 15 minut, mówią, że nazwa prowadzi gdzie indziej, albo gdy certyfikat ma się wkrótce skończyć.
 
 Po nieudanym zamówieniu panel czeka dłużej, zanim sam spróbuje ponownie. Zakładka mówi, do kiedy. Zapisanie innych ustawień witryny też niczego nie zamawia. Jeśli witryna dostanie inne nazwy, panel zamawia od razu.
 
