@@ -631,48 +631,54 @@ func (a *Agent) describeRemote(ctx context.Context, dbs databases, site ident.Do
 	}
 }
 
-// remoteLooks is what the last look has found, and what of it the one before had found as well.
+// remoteLooks is what the looks so far have found. What nobody can tell at one of them stays as it was, or a report would call it solved.
 type remoteLooks struct {
-	done      bool // there was one
-	last      []api.DatabaseTrouble
-	silent    bool // MariaDB did not answer at the last one
-	lasting   []api.DatabaseTrouble
+	done      bool                  // there was one
+	silent    bool                  // MariaDB did not answer at the last one
+	last      []api.DatabaseTrouble // at the last one that could tell
+	lasting   []api.DatabaseTrouble // the same at two of them, one after the other
 	isUnknown bool
 }
 
 // noteTroubles keeps what is wrong with databases for the warnings about the server. Only what is still so at the next look counts, so a
 // restart of MariaDB is none.
 func (a *Agent) noteTroubles(ctx context.Context) {
-	dbs, err := a.loadDatabases()
-	now := remoteLooks{done: true, silent: err != nil}
-	if err == nil {
+	a.mu.Lock()
+	before := a.remoteLooks // only this changes it
+	a.mu.Unlock()
+	now := before
+	now.done, now.silent = true, true
+	fresh, unsure := false, false
+	if dbs, err := a.loadDatabases(); err == nil {
 		troubles, known := a.remoteTroubles(ctx, dbs)
-		now.silent = !known
+		now.silent, now.last, now.lasting = !known, nil, nil
 		for _, name := range slices.Sorted(maps.Keys(troubles)) {
 			db, trouble := dbs.Databases[name], troubles[name]
 			one := api.DatabaseTrouble{Site: db.Site, Name: name, Open: !db.Remote.on()}
+			wasThere, hasLasted := slices.Contains(before.last, one), slices.Contains(before.lasting, one)
 			switch {
-			case one.Open:
-				if trouble == "" || !known {
-					continue
-				}
-			case trouble == "" || trouble == api.RemoteUnknown || trouble == api.RemoteNoIPv6 && slices.ContainsFunc(db.Remote.From, func(network netip.Prefix) bool { return network.Addr().Is4() }):
-				continue // somebody gets in, or that is not known
-			case a.checkSite(ctx, db.Site) != nil:
-				continue // it is being restored, for example, which can take hours, and has a warning of its own if that was cut off
+			case trouble == api.RemoteUnknown && !known, trouble != "" && !one.Open && a.checkSite(ctx, db.Site) != nil:
+				// The second is a site that is being restored, for example. That can take hours, and keeps everybody out by itself.
+				unsure = true
+			case trouble == "", !one.Open && (trouble == api.RemoteUnknown || trouble == api.RemoteNoIPv6 && slices.ContainsFunc(db.Remote.From, func(network netip.Prefix) bool { return network.Addr().Is4() })):
+				continue // it is off, or somebody gets in
+			default:
+				wasThere, hasLasted = true, wasThere
+				fresh = fresh || !hasLasted
 			}
-			now.last = append(now.last, one)
+			if wasThere {
+				now.last = append(now.last, one)
+			}
+			if hasLasted {
+				now.lasting = append(now.lasting, one)
+			}
 		}
 	}
+	// The agent before this one, or a look before MariaDB fell silent, can have told somebody of a trouble.
+	wasUnknown := !before.done || before.isUnknown
+	now.isUnknown = now.silent && (before.silent || wasUnknown) || wasUnknown && (fresh || unsure)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	before := a.remoteLooks
-	for _, one := range now.last {
-		if slices.Contains(before.last, one) {
-			now.lasting = append(now.lasting, one)
-		}
-	}
-	now.isUnknown = now.silent && (before.silent || !before.done) || !before.done && len(now.last) > 0
 	a.remoteLooks = now
 }
 
