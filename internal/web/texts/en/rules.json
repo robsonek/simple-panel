@@ -64,6 +64,7 @@
   "many_redirects": {"one": "A site can have at most {n} redirect.", "other": "A site can have at most {n} redirects."},
   "redirected_twice": "{path} is redirected twice.",
   "circle": "It closes a circle: {paths}.",
+  "many_reach_port": {"one": "A port can be open to at most {n} address or network.", "other": "A port can be open to at most {n} addresses and networks."},
   "many_blocked": {"one": "A site can block at most {n} address or network.", "other": "A site can block at most {n} addresses and networks."},
   "many_left_out": {"one": "At most {n} address or network can do without the password.", "other": "At most {n} addresses and networks can do without the password."},
   "gate_for_nobody": "Nobody with an {kind} address would be asked for the password. Remove the password instead.",

@@ -46,35 +46,40 @@ func CheckNetwork(network netip.Prefix) error {
 	return nil
 }
 
+// Shortest returns the same addresses in as few networks as there can be: none is within another one, and two halves are their whole, which
+// can also be every address of a kind. They are in order.
+func Shortest(networks []netip.Prefix) (short []netip.Prefix) {
+	// In this order, whatever is within a network comes behind it, and one half behind the other.
+	for _, network := range slices.SortedFunc(slices.Values(networks), netip.Prefix.Compare) {
+		if n := len(short); n > 0 && short[n-1].Overlaps(network) {
+			continue
+		}
+		short = append(short, network)
+		for n := len(short); n > 1 && short[n-2].Bits() == short[n-1].Bits(); n-- {
+			whole := netip.PrefixFrom(short[n-1].Addr(), short[n-1].Bits()-1).Masked()
+			if !whole.Overlaps(short[n-2]) {
+				break
+			}
+			short = append(short[:n-2], whole)
+		}
+	}
+	return short
+}
+
+// Covers reports whether some networks have all addresses of another one. They have to be in their shortest form.
+func Covers(networks []netip.Prefix, other netip.Prefix) bool {
+	return slices.ContainsFunc(networks, func(network netip.Prefix) bool {
+		return network.Bits() <= other.Bits() && network.Contains(other.Addr())
+	})
+}
+
 // CoveredFamily returns "IPv4" or "IPv6" if networks together cover every address
 // of that kind, and "" otherwise.
 func CoveredFamily(networks []netip.Prefix) string {
-	byBits := map[int][]netip.Prefix{}
-	seen := map[netip.Prefix]bool{}
-	add := func(network netip.Prefix) {
-		if !seen[network] {
-			seen[network] = true
-			byBits[network.Bits()] = append(byBits[network.Bits()], network)
+	for _, network := range Shortest(networks) {
+		if network.Bits() == 0 {
+			return map[bool]string{true: "IPv4", false: "IPv6"}[network.Addr().Is4()]
 		}
 	}
-	for _, network := range networks {
-		add(network)
-	}
-	// Two halves make a whole, from the smallest networks up.
-	for bits := 128; bits > 0; bits-- {
-		for _, half := range byBits[bits] {
-			whole := netip.PrefixFrom(half.Addr(), bits-1).Masked()
-			if !slices.ContainsFunc(byBits[bits], func(other netip.Prefix) bool { return other != half && whole.Contains(other.Addr()) }) {
-				continue
-			}
-			add(whole)
-		}
-	}
-	switch whole := byBits[0]; {
-	case len(whole) == 0:
-		return ""
-	case whole[0].Addr().Is4():
-		return "IPv4"
-	}
-	return "IPv6"
+	return ""
 }

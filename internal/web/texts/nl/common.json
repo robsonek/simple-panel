@@ -2,6 +2,7 @@
   "agent_could_not_check": "De agent van de server kon dit niet controleren. De reden staat in het log van het paneel.",
   "agent_late": "De agent van de server heeft niet op tijd geantwoord.",
   "agent_not_reached": "Het paneel kan zijn agent niet bereiken, de service die deze server beheert.",
+  "addresses_unseen": "Adressen en bereiken zoals `192.0.2.7`, `198.51.100.0/24` of `2001:db8::/32`, gescheiden door spaties of regeleinden. Je adres ziet het paneel hier niet, omdat je via een proxy of een tunnel binnenkomt.",
   "also_opens": "Er is nog niets gedaan, want hiermee wordt ook iets anders opengezet, of het is niet bekend of dat zo is. Lees hieronder wat dat is.",
   "also_opens_again": "Wil je dat ook, vul dan de lege velden opnieuw in, met een nieuwe code.",
   "authentication_code": "Authenticatiecode",

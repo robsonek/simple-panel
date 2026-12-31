@@ -1089,7 +1089,7 @@ func TestSetupFirewallRules(t *testing.T) {
 	}
 
 	state := firewallState(t)
-	if !state.Active || !state.Refuses || len(state.Fixed) != 4 || len(state.Rules) != 3 || len(state.Others) > 0 {
+	if !state.Active || !state.Refuses || len(state.Fixed) != 4 || len(state.Rules) != 3 || len(state.Others) > 0 || len(state.Differs) > 0 {
 		t.Errorf("state %+v", state)
 	}
 	for _, f := range state.Fixed {
@@ -1198,4 +1198,81 @@ func TestSetupFirewallRules(t *testing.T) {
 	if err := os.WriteFile(rebootFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestSetupWhoReachesSSH has only some addresses reach SSH. Whoever is wanted before and afterwards is never out.
+func TestSetupWhoReachesSSH(t *testing.T) {
+	freshInstall(t)
+	outsideNetwork(t)
+	key, public := newKey(t, "admin")
+	mustRun(t, "setup", "--non-interactive", "--admin-key", public)
+	stopDailyApt(t)
+	// This test runs in a session over SSH, which comes from the gateway of the machine.
+	route := strings.Fields(output(t, "/usr/sbin/ip", "-4", "route", "show", "default"))
+	gateway, err := netip.MustParseAddr(route[slices.Index(route, "via")+1]).Prefix(24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const v6 = "fd00:5::2"
+	stranger, probe, admin := clientIP(3), clientIP(2), clientIP(5) // sshd keeps out for some seconds whoever only connects and never logs in
+	some := []netip.Prefix{gateway, netip.MustParsePrefix(probe + "/32"), netip.MustParsePrefix(admin + "/32"), netip.MustParsePrefix("fd00:5::/64")}
+	change := func(from ...netip.Prefix) {
+		t.Helper()
+		if _, err := call[struct{}](t, api.OpFirewallApply, api.FirewallApply{SSH: &api.FirewallSSH{From: append([]netip.Prefix{}, ident.Shortest(from)...)}, Others: []string{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, port int, strangers bool) {
+		t.Helper()
+		if got := reaches(stranger, serverIP, port); got != strangers {
+			t.Errorf("%s: a stranger reaches port %d: %v", when, port, got)
+		}
+		if !reaches(probe, serverIP, port) || !reaches(v6, serverIPv6, port) {
+			t.Errorf("%s: somebody of the list does not reach port %d", when, port)
+		}
+	}
+	check("before", 22, true)
+	open, err := dialOutside(t.Context(), stranger, "tcp", net.JoinHostPort(serverIP, "22"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open.Close()
+	alwaysReaches(t, "from everybody to a list", probe, 22, func() { change(some...) })
+	check("with a list", 22, false)
+	if !reaches(stranger, serverIP, 443) {
+		t.Error("a stranger does not reach the websites")
+	}
+	// Whoever is connected goes on.
+	if err := errors.Join(open.SetDeadline(time.Now().Add(10*time.Second)), func() error { _, err := open.Write([]byte("SSH-2.0-test\r\n")); return err }()); err != nil {
+		t.Errorf("an open connection: %v", err)
+	}
+	for got, buffer := 0, make([]byte, 4096); got < 200; { // the greeting has some 40, and only then comes the answer
+		n, err := open.Read(buffer)
+		if got += n; err != nil {
+			t.Errorf("an open connection: %v after %d bytes", err, got)
+			break
+		}
+	}
+
+	// Neither the setup nor "ssh confirm" opens it again, and another port gets the same list.
+	if text, err := ssh(t, admin, "admin@"+serverIP, proof{key: key}, "sudo simple-panel ssh confirm"); err != nil || !strings.Contains(text, "Done.") {
+		t.Errorf("ssh confirm: %v\n%s", err, text)
+	}
+	if text := string(mustRun(t, "setup", "--non-interactive")); !strings.Contains(text, "Only these addresses can reach SSH: ") {
+		t.Errorf("the setup does not say who reaches SSH:\n%s", text)
+	}
+	const conf = "/etc/ssh/sshd_config.d/10-port.conf"
+	if err := os.WriteFile(conf, []byte("Port 22\nPort 2222\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(text, "systemctl reload ssh") {
+		t.Errorf("before sshd has read it: %v\n%s", err, text)
+	}
+	output(t, "/usr/bin/systemctl", "reload", "ssh")
+	mustRun(t, "setup", "--non-interactive")
+	check("another port", 2222, false)
+	check("the first port", 22, false)
+	alwaysReaches(t, "from a list to everybody", probe, 22, func() { change() })
+	check("everybody again", 22, true)
+	check("everybody again", 2222, true)
 }

@@ -12,24 +12,38 @@ The firewall lets in only what the server needs. For websites you do not have to
 | 80/tcp and 443/tcp | websites, and the panel at 443 |
 | 443/udp | websites with HTTP/3 |
 
-They are under **Ports of the server**, and the panel cannot close them. If one of them is not **Open**, the line below it says why, and what to do.
+They are under **Ports of the server**, and the panel cannot close them, but you can choose [who reaches SSH](#who-reaches-ssh). If one of them is not **Open**, the line below it says why, and what to do.
 
 ## Opening a port
 
 You only need this for a program of your own that others are to reach directly. A program behind a [reverse proxy](sites.md#a-reverse-proxy) needs no port, and neither does a database that you [reach over SSH](databases.md#using-a-database-program-on-your-computer).
 
 1. Choose **Open a port** on the page **Firewall**, and enter the port and the protocol. Most programs use TCP.
-2. Enter an address or a range under **Only for (optional)** if not everybody is to connect, for example `192.0.2.7`. If this is empty, everybody on the internet can.
+2. Say under **Who can reach it** who is to connect: **Only these addresses**, one or more, for example `192.0.2.7` or `198.51.100.0/24`, or **Everybody on the internet**. Your own address is there as a proposal.
 3. Write under **Note (optional)** what the port is for.
 4. Choose **Continue**, and confirm it with a code.
 
-The list then says beside each port who gets in and what listens there. **Open** in green is as you wanted it. In orange, something is different, for example because the rule is missing on the server. In red, everybody gets in, because the firewall is off or lets in whatever no rule is about.
+The list then says beside each port who gets in and what listens there. **Open** in green is as you wanted it. In orange, something is different, for example because the rule is missing on the server, or because a rule under **Other rules** lets in others or shuts out all of an entry. A rule that only shuts out a part, such as one attacker, changes nothing here. In red, everybody gets in, because the firewall is off or lets in whatever no rule is about.
 
 Open ports are found within minutes. If everybody can connect, the program behind it has to keep strangers out by itself.
 
-**Delete** beside the port closes it again. Before that, the panel says what listens there and who still gets in because of another rule of your list. Whoever is connected already can go on until that connection ends.
+**Change** beside the port lets in others, more or fewer. It takes a code if somebody gets in who does not now, or if the server lacks something of the list, which every change opens again. Nobody is out in between who gets in before and afterwards. **Delete this port** is there as well, and closes it. Whoever is connected already can go on until that connection ends.
 
-To open a port only for your VPN, enter the network of the VPN under **Only for (optional)**, for example `10.8.0.0/24`. The port of the VPN itself is one of your ports as well. If it is your only way to the server, do not close it: you would lock yourself out.
+To open a port only for your VPN, enter the network of the VPN under **Only these addresses**, for example `10.8.0.0/24`. The port of the VPN itself is one of your ports as well. If it is your only way to the server, do not close it: you would lock yourself out.
+
+## Who reaches SSH
+
+Everybody on the internet reaches SSH at first, and strangers try passwords there. If you always come from the same addresses, let in only those:
+
+1. Choose **Change** beside the port of SSH, under **Ports of the server**.
+2. Choose **Only these addresses**. Your present address is there already. Add the other ones from which you, your people or programs use SSH or SFTP.
+3. Choose **Continue**, and read the question. It says if your own address is not in the list, and which sites have SSH keys: whoever uses one from another address does not get in any more. Services such as GitHub Actions come from addresses that change all the time, so they need **Everybody on the internet**.
+
+A list with only IPv4 addresses lets nobody in over IPv6: whoever connects by a name that also has an IPv6 address may wait a moment until the program tries IPv4.
+
+The list counts at each port of SSH, also if you [give it another one](ssh.md#another-port-for-ssh). Whoever is logged in stays until that connection ends.
+
+**If your address changes,** the panel is still there: open the page **Firewall** and change the list. If only some addresses can reach the panel as well, use the console of your provider, and see [Lost access](access.md#lost-access).
 
 ## If a port cannot be reached
 
@@ -45,7 +59,7 @@ If the page says that the server does not have all of your ports, that a change 
 The panel uses `ufw`, and its rules belong to the panel. Make yours on the page **Firewall**, and not with the command `ufw`:
 
 - **You add a rule with `ufw`.** It counts at once, but is under **Other rules**. It goes with the next change on the page, and the question before that names it. If you need what it opens, open that port in the panel first.
-- **You delete a rule of the panel with `ufw`.** It comes back within six hours. Use **Delete** on the page.
+- **You delete a rule of the panel with `ufw`.** It comes back within six hours. Use **Delete this port** on the page.
 - **You run `sudo simple-panel setup` again.** It takes away everything that is not from the panel, and names each rule.
 
 **Remove these rules** takes away everything under **Other rules** at once. If one of them keeps somebody out, the panel asks for a code, because he gets in afterwards.

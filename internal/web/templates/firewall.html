@@ -63,9 +63,9 @@
     <h2 id="own-title">{{text "firewall.your_ports"}}</h2>
     {{if .Ports}}{{template "ports" (args "rows" .Ports "version" .Version)}}{{else}}<p class="quiet">{{text "firewall.no_ports"}}</p>{{end}}
     {{if .Full}}<p class="below">{{text "firewall.full"}}</p>{{end}}
-    {{if or (not .Full) .Unfolded -}}
+    {{if or (not .Full) .Open -}}
     <div class="below">
-      <details class="fold" id="open"{{if .Unfolded}} open{{end}}>
+      <details class="fold" id="open"{{if .Open}} open{{end}}>
         <summary>{{text "firewall.open_a_port"}}</summary>
         <form method="post" action="/firewall">
           <input type="hidden" name="firewall_version" value="{{.Version}}">
@@ -73,9 +73,8 @@
           <div class="two mb-3">
             {{template "field" (args "name" "port" "label" (text "firewall.field_port") "value" .Form.Port "maxlength" 5 "numeric" true "autocomplete" "off" "error" .Form.Errors.port)}}
             {{template "select" (args "name" "proto" "label" (text "firewall.field_proto") "options" .Form.Protocols "error" .Form.Errors.proto)}}
-            {{template "field" (args "name" "source" "label" (text "firewall.field_source") "value" .Form.Source "placeholder" "192.0.2.7" "autocomplete" "off" "optional" true "error" .Form.Errors.source "hint" (text "firewall.source_hint"))}}
-            {{template "field" (args "name" "note" "label" (text "firewall.field_note") "value" .Form.Note "maxlength" 100 "autocomplete" "off" "optional" true "error" .Form.Errors.note)}}
           </div>
+          {{template "who-reaches" .Form}}
           <button class="btn btn-primary">{{text "common.continue"}}</button>
         </form>
       </details>
@@ -88,7 +87,7 @@
   <div class="card-body">
     <h2 id="fixed-title">{{text "firewall.ports_of_server"}}</h2>
     <p>{{text "firewall.fixed_what"}}</p>
-    {{template "ports" (args "rows" .)}}
+    {{template "ports" (args "rows" . "version" $view.Version)}}
     <p class="quiet mt-3">{{text "firewall.blocked" "help" (docs "access.md#lost-access")}}</p>
   </div>
 </section>
@@ -109,27 +108,62 @@
 {{- end}}
 {{- end}}
 
-{{/* A list of portRow. Arguments: rows, and version for those that can be deleted. */}}
+{{/* Who reaches a port, and what it is for. app.css hides the addresses while everybody does. Argument: a firewallForm. */}}
+{{define "who-reaches" -}}
+{{$id := .ID -}}
+<div class="who-reaches">
+  <fieldset class="mb-3 choices">
+    <legend class="form-label">{{text "firewall.who"}}</legend>
+    <label class="form-check" for="who-all{{$id}}">
+      <input class="form-check-input" type="radio" id="who-all{{$id}}" name="who" value="all"{{if eq .Who "all"}} checked{{end}}>
+      <span class="form-check-label">{{text "firewall.everybody"}}</span>
+    </label>
+    <label class="form-check" for="who-some{{$id}}">
+      <input class="form-check-input" type="radio" id="who-some{{$id}}" name="who" value="some"{{if ne .Who "all"}} checked{{end}}>
+      <span class="form-check-label">{{text "firewall.who_some"}}</span>
+    </label>
+  </fieldset>
+  <div class="who-some">{{template "addresses" (args "name" "source" "id" .SourceID "label" (text "firewall.who_some") "value" .Source "optional" true "error" .Errors.source "address" .Address)}}</div>
+  {{if not .ForSSH}}{{template "field" (args "name" "note" "id" .NoteID "label" (text "firewall.field_note") "value" .Note "maxlength" 100 "autocomplete" "off" "optional" true "error" .Errors.note)}}{{end}}
+</div>
+{{- end}}
+
+{{/* What a row says of a port, within a .row-line. */}}
+{{define "port-cells" -}}
+<span>{{if .Code}}<code>{{say .Name}}</code>{{else}}{{say .Name}}{{end}}</span>
+<span class="fact">
+  {{if .State.Label}}{{template "status-label" .State}} {{end}}
+  {{- range $i, $fact := .Facts}}{{if $i}}{{template "dot"}}{{end}}<span>{{say $fact}}</span>{{end}}
+  {{- with .Note}} <span class="d-block quiet">{{.}}</span>{{end}}
+  {{- range .Says}} <span class="d-block">{{say .}}</span>{{end}}
+</span>
+{{- end}}
+
+{{/* A list of portRow. Arguments: rows, and version for those that can be changed. */}}
 {{define "ports" -}}
 {{$version := .version -}}
 <ul class="rows">
-  {{range .rows -}}
+  {{range $row := .rows -}}
   <li>
-    <div class="row-line">
-      <span>{{if .Code}}<code>{{say .Name}}</code>{{else}}{{say .Name}}{{end}}</span>
-      <div class="fact">
-        {{if .State.Label}}{{template "status-label" .State}} {{end}}
-        {{- range $i, $fact := .Facts}}{{if $i}}{{template "dot"}}{{end}}<span>{{say $fact}}</span>{{end}}
-        {{- with .Note}} <div class="quiet">{{.}}</div>{{end}}
-        {{- range .Says}} <div>{{say .}}</div>{{end}}
-      </div>
-      {{if .Rule -}}
-      <form method="post" action="/firewall/{{.Rule}}/delete">
+    {{with .Form -}}
+    <details class="fold-row"{{if $row.Open}} open{{end}}>
+      <summary><span class="row-line">{{template "port-cells" $row}} <span class="btn btn-sm">{{text "firewall.change"}}<span class="visually-hidden">: {{say $row.Name}}</span></span></span></summary>
+      <form method="post" action="{{if .ForSSH}}/firewall/ssh{{else}}/firewall/port{{end}}">
         <input type="hidden" name="firewall_version" value="{{$version}}">
-        <button class="btn btn-sm">{{text "firewall.delete"}}<span class="visually-hidden">: {{say .Title}}</span></button>
+        {{if not .ForSSH -}}
+        <input type="hidden" name="port" value="{{.Port}}">
+        <input type="hidden" name="proto" value="{{.Proto}}">
+        {{- end}}
+        {{template "who-reaches" .}}
+        <div class="btn-list">
+          <button class="btn btn-primary">{{text "common.continue"}}</button>
+          {{if not .ForSSH}}<button class="btn" formaction="/firewall/port/delete" formnovalidate>{{text "firewall.delete_port"}}</button>{{end}}
+        </div>
       </form>
-      {{- end}}
-    </div>
+    </details>
+    {{- else -}}
+    <div class="row-line">{{template "port-cells" .}}</div>
+    {{- end}}
   </li>
   {{end -}}
 </ul>

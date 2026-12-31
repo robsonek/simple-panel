@@ -58,5 +58,6 @@
   "ask_stays": {"one": "**Sigue permitiendo la entrada:** una clave que solo tiene el servidor.", "many": "**Siguen permitiendo la entrada:** {n} de claves que solo tiene el servidor.", "other": "**Siguen permitiendo la entrada:** {n} claves que solo tiene el servidor."},
   "ask_ends": "**Terminan:** todas las sesiones SSH abiertas del sitio, porque no tiene ninguna clave.",
   "ask_ends_maybe": "**Terminan:** todas las sesiones SSH abiertas del sitio, si el servidor no tiene para él ninguna clave que el panel no conozca.",
-  "ask_goes_on": "**Sesiones SSH abiertas:** continúan. Solo si sigue abierta alguna de una clave ya eliminada, o si no hay certeza de que el servidor mantenga separados los sitios, terminan todas."
+  "ask_goes_on": "**Sesiones SSH abiertas:** continúan. Solo si sigue abierta alguna de una clave ya eliminada, o si no hay certeza de que el servidor mantenga separados los sitios, terminan todas.",
+  "only_some": "Solo algunas direcciones llegan a SSH en este servidor. La página [Firewall](firewall) dice cuáles."
 }

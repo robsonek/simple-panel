@@ -27,6 +27,13 @@
 </div>
 {{- end}}
 
+{{/* Addresses and networks, in a field for several lines. As "field", with address: the one of the user, or "" if the panel does not see
+     it. */}}
+{{define "addresses" -}}
+{{template "field" (args "name" .name "id" .id "label" .label "value" .value "rows" 3 "optional" .optional "error" .error
+  "hint" (or (and .address (text "sites_access.blocked_hint" "address" .address)) (text "common.addresses_unseen")))}}
+{{- end}}
+
 {{/* A list to choose from. As "field", with options: a list of option. */}}
 {{define "select" -}}
 <div class="mb-3">

@@ -58,5 +58,6 @@
   "ask_stays": {"one": "**Gibt weiterhin Zugang:** ein Schlüssel, den es nur auf dem Server gibt.", "other": "**Geben weiterhin Zugang:** {n} Schlüssel, die es nur auf dem Server gibt."},
   "ask_ends": "**Enden:** alle offenen SSH-Sitzungen der Website, weil sie keinen Schlüssel hat.",
   "ask_ends_maybe": "**Enden:** alle offenen SSH-Sitzungen der Website, falls es auf dem Server keinen Schlüssel für sie gibt, den das Panel nicht kennt.",
-  "ask_goes_on": "**Offene SSH-Sitzungen:** Diese laufen weiter. Nur wenn noch Sitzungen eines entfernten Schlüssels offen sind oder nicht feststeht, dass der Server die Websites voneinander trennt, werden alle beendet."
+  "ask_goes_on": "**Offene SSH-Sitzungen:** Diese laufen weiter. Nur wenn noch Sitzungen eines entfernten Schlüssels offen sind oder nicht feststeht, dass der Server die Websites voneinander trennt, werden alle beendet.",
+  "only_some": "Nur manche Adressen erreichen SSH auf diesem Server. Die Seite [Firewall](firewall) nennt sie."
 }

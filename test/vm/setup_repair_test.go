@@ -158,6 +158,28 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
 	}
 
+	// Units that nothing else brings back. "systemctl mask" refuses the first one, because it is a file in /etc.
+	const network = "simple-panel-network.service"
+	ctl("disable", network, "certbot.timer", "logrotate.timer")
+	again("some units are disabled")
+	unitFile := output(t, "/usr/bin/cat", "/etc/systemd/system/"+network)
+	output(t, "/usr/bin/ln", "--symbolic", "--force", "/dev/null", "/etc/systemd/system/"+network)
+	ctl("mask", "--now", "certbot.timer", "certbot.service", "logrotate.timer", "simple-panel-backup.service")
+	out = again("some units are masked")
+	for _, unit := range []string{network, "certbot.timer", "logrotate.timer"} {
+		if state := property(t, unit, "UnitFileState") + " " + property(t, unit, "ActiveState"); state != "enabled active" {
+			t.Errorf("%s is %s:\n%s", unit, state, out)
+		}
+	}
+	for _, unit := range []string{"certbot.service", "simple-panel-backup.service"} {
+		if state := property(t, unit, "LoadState"); state != "loaded" {
+			t.Errorf("%s is %s:\n%s", unit, state, out)
+		}
+	}
+	if now := output(t, "/usr/bin/cat", "/etc/systemd/system/"+network); now != unitFile {
+		t.Errorf("the unit for the network is another one:\n%s", now)
+	}
+
 	// Somebody turns on nftables.service, which removes all rules when it starts, and would do so when it stops. The second time, ufw and
 	// fail2ban have theirs again before the setup ends it, and it does not take them away.
 	for _, flushed := range []bool{true, false} {

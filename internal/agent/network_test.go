@@ -311,18 +311,29 @@ func TestSystemdRefusesTheRulesOfTheNetwork(t *testing.T) {
 	n := newNetKernel(t)
 	a := phpSite(t, "a.test")
 	n.apply(a)
-	n.forget()
-	for _, what := range []string{"daemon-reload", "enable " + networkUnit, "daemon-reload", "start " + networkUnit} {
+	for _, what := range []string{"daemon-reload", "enable " + networkUnit, "start " + networkUnit} {
+		n.forget()
 		n.fail = map[string]string{what: "Transport endpoint is not connected"}
 		if err := n.ensureNetwork(t.Context()); err == nil {
-			t.Fatalf("%s has failed, and nobody says so", what)
+			t.Errorf("%s has failed, and nobody says so", what)
+		}
+		if got := n.dropIns(a); got != 3 && what != "daemon-reload" {
+			t.Errorf("%s has failed: %d drop-ins", what, got)
+		}
+		n.fail = map[string]string{}
+		if n.mustEnsure(); n.dropIns(a) != 3 || !n.enabled[networkUnit] || !n.running[networkUnit] {
+			t.Errorf("%s has failed before: %d drop-ins, enabled %v, running %v", what, n.dropIns(a), n.enabled[networkUnit], n.running[networkUnit])
 		}
 	}
-	if n.dropIns(a) != 3 {
-		t.Errorf("%d drop-ins", n.dropIns(a))
-	}
-	n.fail = map[string]string{}
+	// Somebody turns it off. The next look turns it on again, and those after it ask for nothing.
+	delete(n.enabled, networkUnit)
+	n.reset()
+	n.run = n
 	n.mustEnsure()
+	n.mustEnsure()
+	if all := strings.Join(n.lines(), "\n"); !n.enabled[networkUnit] || strings.Count(all, "enable "+networkUnit) != 1 {
+		t.Errorf("enabled %v:\n%s", n.enabled[networkUnit], all)
+	}
 }
 
 // Without an answer about each site there are no new rules: one would be cut off from what it needs.

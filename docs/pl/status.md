@@ -108,6 +108,8 @@ Przy każdym logowaniu ten klucz dostaje JSON i nic więcej, niezależnie od teg
 ssh watch@ADDRESS
 ```
 
+Jeśli z SSH mogą się łączyć [tylko niektóre adresy](firewall.md#who-reaches-ssh), dodaj też adres systemu monitoringu.
+
 Aby to cofnąć, wykonaj `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch && sudo userdel watch`. Jeśli `userdel` mówi, że jakiś proces nadal używa konta, ostatnie logowanie skończyło się dopiero przed kilkoma sekundami: za chwilę wykonaj `sudo userdel watch`. To konto i tak nie może już nic zrobić.
 
 ### Nagios i podobne systemy

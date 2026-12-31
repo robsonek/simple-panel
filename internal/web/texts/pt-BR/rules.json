@@ -76,6 +76,7 @@
   },
   "redirected_twice": "O caminho {path} é redirecionado duas vezes.",
   "circle": "Isso forma um ciclo: {paths}.",
+  "many_reach_port": {"one": "Uma porta pode ficar aberta para no máximo {n} endereço ou rede.", "many": "Uma porta pode ficar aberta para no máximo {n} de endereços e redes.", "other": "Uma porta pode ficar aberta para no máximo {n} endereços e redes."},
   "many_blocked": {
     "one": "Um site pode bloquear no máximo {n} endereço ou rede.",
     "many": "Um site pode bloquear no máximo {n} de endereços e redes.",

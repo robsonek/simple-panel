@@ -64,6 +64,7 @@
   "many_redirects": {"one": "Web může mít nejvýše {n} přesměrování.", "few": "Web může mít nejvýše {n} přesměrování.", "many": "Web může mít nejvýše {n} přesměrování.", "other": "Web může mít nejvýše {n} přesměrování."},
   "redirected_twice": "Cesta {path} je přesměrovaná dvakrát.",
   "circle": "Přesměrování tvoří smyčku: {paths}.",
+  "many_reach_port": {"one": "Port může být otevřený nejvýše pro {n} adresu nebo síť.", "few": "Port může být otevřený nejvýše pro {n} adresy a sítě.", "many": "Port může být otevřený nejvýše pro {n} adresy a sítě.", "other": "Port může být otevřený nejvýše pro {n} adres a sítí."},
   "many_blocked": {"one": "Web může blokovat nejvýše {n} adresu nebo síť.", "few": "Web může blokovat nejvýše {n} adresy a sítě.", "many": "Web může blokovat nejvýše {n} adresy a sítě.", "other": "Web může blokovat nejvýše {n} adres a sítí."},
   "many_left_out": {"one": "Výjimku z hesla může mít nejvýše {n} adresa nebo síť.", "few": "Výjimku z hesla mohou mít nejvýše {n} adresy a sítě.", "many": "Výjimku z hesla může mít nejvýše {n} adresy a sítě.", "other": "Výjimku z hesla může mít nejvýše {n} adres a sítí."},
   "gate_for_nobody": "Heslo by se nepožadovalo od nikoho s adresou {kind}. Místo toho ho odeberte.",

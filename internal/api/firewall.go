@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/netip"
+	"slices"
 
 	"github.com/robsonek/simple-panel/internal/ident"
 )
@@ -24,9 +25,46 @@ const (
 type FirewallApply struct {
 	Rules []FirewallRule
 
+	// SSH is who reaches it afterwards, or nil to leave that as it is: only the server knows it, so a panel that was installed again
+	// does not open it to everybody.
+	SSH *FirewallSSH
+
 	// Others are the rules of somebody else that go, as FirewallStatus names them. If there is another one by then, nothing is done: nobody
 	// was asked about it. It must be there even if it is empty.
 	Others []string
+}
+
+// FirewallSSH says who reaches SSH, at each port of the SSH server.
+type FirewallSSH struct {
+	From []netip.Prefix // or everybody, if it is empty. It must be there
+}
+
+// Check returns what is wrong with it, or nil.
+func (s FirewallSSH) Check() error {
+	if s.From == nil {
+		return errors.New("it is missing who reaches SSH")
+	}
+	return CheckFirewallNetworks(s.From)
+}
+
+// CheckFirewallNetworks returns what is wrong with a list of addresses that reach a port, or nil. It has to be in its shortest form: only
+// then can somebody tell from two lists who comes and who goes.
+func CheckFirewallNetworks(networks []netip.Prefix) error {
+	if len(networks) > MaxFirewallRules {
+		return ident.Rule("a port can be open to at most %d addresses and networks", MaxFirewallRules)
+	}
+	for _, network := range networks {
+		if err := ident.CheckNetwork(network); err != nil {
+			return err
+		}
+	}
+	if ident.CoveredFamily(networks) != "" {
+		return ident.ErrEverybody
+	}
+	if !slices.Equal(ident.Shortest(networks), networks) {
+		return errors.New("a list of addresses is not in its shortest form")
+	}
+	return nil
 }
 
 // FirewallRule lets connections in.
@@ -69,6 +107,10 @@ type FirewallStatus struct {
 	Fixed  []FixedPort
 	Rules  []FirewallRule  // those of the list of the panel that are there, also if the present panel does not know them
 	Others []FirewallOther // which go with the next change
+
+	// Unsure are the ports of SSH, of the websites and of the list, such as "3000/tcp", of which another rule lets in others or keeps out a
+	// whole entry of their list.
+	Unsure []string
 
 	// Differs are rules that only the files of ufw have or only the kernel, after a change that has failed halfway.
 	Differs []string

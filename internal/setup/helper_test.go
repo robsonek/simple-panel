@@ -784,6 +784,9 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 	case "unmask":
 		h.enabled[unit] = "disabled"
+		if path := "/etc/systemd/system/" + unit; h.isMask(path) {
+			h.remove(path)
+		}
 	case "mask":
 		h.enabled[unit], h.units[unit] = "masked", "inactive"
 	case "is-active":
@@ -826,6 +829,12 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		}
 	}
 	return sysrun.Result{}, nil
+}
+
+// isMask reports whether a path is what "systemctl mask" makes.
+func (h *host) isMask(path string) bool {
+	target, err := os.Readlink(h.at(path))
+	return err == nil && target == "/dev/null"
 }
 
 // touchSSH gives the files of sshd another time.

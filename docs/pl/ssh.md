@@ -66,7 +66,7 @@ Pliki do witryny kopiuj jako użytkownik tej witryny. Jeśli skopiuje je adminis
    echo 'Port 2222' | sudo tee /etc/ssh/sshd_config.d/10-port.conf
    ```
 
-2. Uruchom `sudo simple-panel setup`, zanim SSH odczyta ten plik. Polecenie otworzy nowy port w zaporze. Na końcu zgłosi błąd, bo SSH jeszcze nie używa tego portu.
+2. Uruchom `sudo simple-panel setup`, zanim SSH odczyta ten plik. Polecenie otworzy nowy port w zaporze, dla tych samych osób co dotychczasowy. Na końcu zgłosi błąd, bo SSH jeszcze nie używa tego portu.
 3. Uruchom `sudo systemctl reload ssh`. Nie zamykaj swojej sesji i zaloguj się w drugiej: `ssh -p 2222` i adres jak dotąd.
 4. Uruchom `sudo simple-panel setup` jeszcze raz. Zamknie to poprzedni port.
 

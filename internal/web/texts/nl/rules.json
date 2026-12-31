@@ -64,6 +64,7 @@
   "many_redirects": {"one": "Een website kan hoogstens {n} omleiding hebben.", "other": "Een website kan hoogstens {n} omleidingen hebben."},
   "redirected_twice": "{path} wordt twee keer omgeleid.",
   "circle": "Hiermee ontstaat een lus: {paths}.",
+  "many_reach_port": {"one": "Een poort kan voor hoogstens {n} adres of netwerk open zijn.", "other": "Een poort kan voor hoogstens {n} adressen en netwerken open zijn."},
   "many_blocked": {"one": "Een website kan hoogstens {n} adres of netwerk blokkeren.", "other": "Een website kan hoogstens {n} adressen en netwerken blokkeren."},
   "many_left_out": {"one": "Voor hoogstens {n} adres of netwerk kan het wachtwoord achterwege blijven.", "other": "Voor hoogstens {n} adressen en netwerken kan het wachtwoord achterwege blijven."},
   "gate_for_nobody": "Niemand met een {kind}-adres zou om het wachtwoord worden gevraagd. Verwijder dan liever het wachtwoord.",

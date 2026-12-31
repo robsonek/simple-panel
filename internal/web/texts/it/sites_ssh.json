@@ -58,5 +58,6 @@
   "ask_stays": {"one": "**Continua a lasciar entrare qualcuno:** una chiave presente solo sul server.", "many": "**Continuano a lasciar entrare qualcuno:** {n} chiavi presenti solo sul server.", "other": "**Continuano a lasciar entrare qualcuno:** {n} chiavi presenti solo sul server."},
   "ask_ends": "**Terminano:** tutte le sessioni SSH aperte del sito, perché non ha chiavi.",
   "ask_ends_maybe": "**Terminano:** tutte le sessioni SSH aperte del sito, se il server non ha per questo sito una chiave che il pannello non conosce.",
-  "ask_goes_on": "**Sessioni SSH aperte:** proseguono. Terminano tutte solo se sono ancora aperte sessioni di una chiave rimossa, o se non è certo che il server tenga separati i siti."
+  "ask_goes_on": "**Sessioni SSH aperte:** proseguono. Terminano tutte solo se sono ancora aperte sessioni di una chiave rimossa, o se non è certo che il server tenga separati i siti.",
+  "only_some": "Solo alcuni indirizzi possono raggiungere SSH su questo server. La pagina [Firewall](firewall) dice quali."
 }

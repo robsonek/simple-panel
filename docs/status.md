@@ -108,6 +108,8 @@ The key gets the JSON at each login, and nothing else, whatever the other side a
 ssh watch@ADDRESS
 ```
 
+If only some addresses can [reach SSH](firewall.md#who-reaches-ssh), add that of the monitoring system.
+
 To take it back, run `sudo rm -r /var/lib/watch /etc/sudoers.d/simple-panel-watch && sudo userdel watch`. If `userdel` says that a process still uses the account, its last login has ended only seconds ago: run `sudo userdel watch` a moment later. It can do nothing any more by then.
 
 ### Nagios and what works like it
