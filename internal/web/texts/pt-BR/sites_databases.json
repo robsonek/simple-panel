@@ -77,6 +77,7 @@
   "direct_locked": "No momento, o painel não deixa ninguém entrar. Ele verifica novamente a cada minuto.",
   "direct_locked_why": "O painel não deixa ninguém entrar até que isto seja resolvido: {problem}",
   "direct_unknown": "Não é certo quem o firewall deixa entrar. [Ir para Firewall](firewall)",
+  "direct_not_off": "Não é certo que ninguém mais entre. O painel tenta de novo a cada minuto.",
   "direct_turn_on": "Ativar",
   "direct_turn_off": "Desativar",
   "direct_change": "Alterar",

@@ -72,7 +72,7 @@ Co warto wiedzieć:
 - **Witryna może zobaczyć, kto się łączy.** Wyzwalacz w bazie danych może zapisać, z jakiego adresu ktoś coś zmienił. Może to zrobić także ten, kto włamie się do witryny.
 - **To, co powstało przez ten dostęp, potrzebuje jego praw.** Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić go na **Tylko czytać**: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.
 
-Aby zmienić adresy, wybierz **Zmień** obok bazy danych. Są tam też **Nowe hasło** i **Wyłącz**. Jeśli ktoś coś przez to traci, wszystkie połączenia przez ten dostęp zostają przerwane, a kto nadal może, łączy się ponownie.
+Aby zmienić adresy, wybierz **Zmień** obok bazy danych. Są tam też **Nowe hasło** i **Wyłącz**. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie. Połączony może zostać tylko adres, który jest jeszcze na liście innej bazy danych: przerywa to **Nowe hasło**.
 
 ## Inne bazy danych
 

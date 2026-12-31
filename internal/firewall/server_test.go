@@ -115,6 +115,27 @@ func TestDatabasesAreOpenForNobodyElse(t *testing.T) {
 	}
 }
 
+// Two databases that are open for one half of the internet each are open to everybody. The file must not say that: nobody could read it again,
+// and nothing about the firewall would work until root has repaired it.
+func TestAFileThatNobodyCouldReadIsNotWritten(t *testing.T) {
+	h := newHost(t)
+	s := h.server()
+	office := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	if err := errors.Join(s.save(Wanted{SSH: office}), s.OpenDatabases(t.Context(), office, []int{22})); err != nil {
+		t.Fatal(err)
+	}
+	was := h.file()
+	if err := s.OpenDatabases(t.Context(), []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, []int{22}); !errors.Is(err, ident.ErrEverybody) {
+		t.Errorf("everybody: %v", err)
+	}
+	if now := h.file(); !reflect.DeepEqual(now, was) || h.LetsIn("203.0.113.9", 3306, "tcp") {
+		t.Errorf("%+v, and before %+v", now, was)
+	}
+	if err := s.OpenDatabases(t.Context(), nil, []int{22}); err != nil || h.LetsIn("192.0.2.7", 3306, "tcp") {
+		t.Errorf("to close it afterwards: %v", err)
+	}
+}
+
 // The page says that somebody gets in only if that is certain.
 func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 	for by, tt := range map[string]struct{ on, open, unsure bool }{

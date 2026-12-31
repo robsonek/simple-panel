@@ -61,6 +61,7 @@
   "direct_locked": "Le panneau ne laisse entrer personne pour le moment. Il vérifie de nouveau chaque minute.",
   "direct_locked_why": "Le panneau ne laisse entrer personne tant que ceci n’est pas résolu : {problem}",
   "direct_unknown": "On ne sait pas avec certitude qui le pare-feu laisse entrer. [Aller à la page Pare-feu](firewall)",
+  "direct_not_off": "Il n’est pas certain que plus personne n’entre. Le panneau réessaie toutes les minutes.",
   "direct_turn_on": "Activer",
   "direct_turn_off": "Désactiver",
   "direct_change": "Modifier",

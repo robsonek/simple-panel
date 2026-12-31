@@ -167,8 +167,12 @@ func TestAFailureThatTheLookHasFinished(t *testing.T) {
 	p.submit(path+"/direct/off", p.get(path).form(path+"/direct/change"))
 	p.finish(store.JobInterrupted, "")
 	wantText(t, "still on", p.get(path), failed)
-	p.change(func(db *api.Database) { db.Remote.From = nil })
-	if text := p.get(path).text(); strings.Contains(text, failed) {
+	p.change(func(db *api.Database) { db.Remote.From, db.Remote.Trouble = nil, api.RemoteUnknown })
+	const notOff = "It is not certain that nobody gets in any more. The panel tries again every minute."
+	wantText(t, "not off yet", p.get(path), "shop Not known "+notOff+" "+failed+" Turn on")
+	wantText(t, "the overview", p.get(strings.TrimSuffix(path, "/databases")+"?now=1"), notOff)
+	p.change(func(db *api.Database) { db.Remote.Trouble = "" })
+	if text := p.get(path).text(); strings.Contains(text, failed) || strings.Contains(text, notOff) {
 		t.Errorf("off: %s", text)
 	}
 }
@@ -426,6 +430,10 @@ func TestDirectAccessInAnotherLanguage(t *testing.T) {
 					p.post(path+"/direct/off", "version", p.version(), "name", "shop", "id", "id-shop", "passwords", fmt.Sprint(len(before)*2)))
 				p.finish(store.JobFailed, "")
 				pages = append(pages, p.get(path))
+				if len(before) > 0 {
+					p.change(func(db *api.Database) { db.Remote.From, db.Remote.Trouble = nil, api.RemoteUnknown })
+					pages = append(pages, p.get(path))
+				}
 			}
 			for _, page := range pages {
 				if found := englishOn(page, "shop_u", "shop", "blog", "a.example", "admin", "localhost", "MariaDB", "SSH", "SFTP", "SSL", "KB", dbPassword, "remote"); len(found) > 0 {

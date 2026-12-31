@@ -52,20 +52,32 @@ func (s Server) Read() (want Wanted, there bool, err error) {
 	if err := json.Unmarshal(data, &want); err != nil {
 		return want, false, fmt.Errorf("%s: %w", Path, err)
 	}
-	for _, network := range slices.Concat(want.SSH, want.Databases) {
-		if err := ident.CheckNetwork(network); err != nil {
-			return want, false, fmt.Errorf("%s: %w", Path, err)
-		}
-	}
-	for _, r := range want.Rules {
-		if err := r.Check(); err != nil {
-			return want, false, fmt.Errorf("%s: %w", Path, err)
-		}
+	if err := want.check(); err != nil {
+		return want, false, fmt.Errorf("%s: %w", Path, err)
 	}
 	return want, true, nil
 }
 
+// check returns what is wrong with what the file says or is to say, or nil.
+func (w Wanted) check() error {
+	for _, network := range slices.Concat(w.SSH, w.Databases) {
+		if err := ident.CheckNetwork(network); err != nil {
+			return err
+		}
+	}
+	for _, r := range w.Rules {
+		if err := r.Check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// save is the only one that writes the file, and never one that nobody could read.
 func (s Server) save(want Wanted) error {
+	if err := want.check(); err != nil {
+		return fmt.Errorf("this cannot be what the firewall is to have, so nothing was saved: %w", err)
+	}
 	data, err := json.MarshalIndent(want, "", "  ")
 	if err != nil {
 		return err

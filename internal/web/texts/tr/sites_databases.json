@@ -61,6 +61,7 @@
   "direct_locked": "Panel şu anda kimseyi içeri almıyor. Her dakika yeniden bakar.",
   "direct_locked_why": "Panel şu sorun çözülene kadar kimseyi içeri almaz: {problem}",
   "direct_unknown": "Güvenlik duvarının kimi içeri aldığı kesin değil. [Güvenlik duvarı sayfasına git](firewall)",
+  "direct_not_off": "Artık kimsenin giremediği kesin değil. Panel her dakika yeniden dener.",
   "direct_turn_on": "Aç",
   "direct_turn_off": "Kapat",
   "direct_change": "Değiştir",

@@ -56,6 +56,7 @@
   "direct_locked": "Das Panel lässt im Moment niemanden herein. Es sieht jede Minute wieder nach.",
   "direct_locked_why": "Das Panel lässt niemanden herein, bis das gelöst ist: {problem}",
   "direct_unknown": "Es steht nicht fest, wen die Firewall hereinlässt. [Zur Seite Firewall](firewall)",
+  "direct_not_off": "Es steht nicht fest, dass niemand mehr hereinkommt. Das Panel versucht es jede Minute erneut.",
   "direct_turn_on": "Einschalten",
   "direct_turn_off": "Ausschalten",
   "direct_change": "Ändern",

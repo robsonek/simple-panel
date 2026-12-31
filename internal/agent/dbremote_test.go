@@ -327,6 +327,17 @@ func (s *server) remotePassword(name string) (string, error) {
 	return secret.Password, err
 }
 
+// record changes the record alone, as if the agent had ended right after that.
+func (s *server) record(change func(databases)) {
+	s.t.Helper()
+	dbs, err := s.loadDatabases()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	change(dbs)
+	s.mustDo(s.saveDatabases(dbs))
+}
+
 // openTo opens a database to these addresses, or closes it without any.
 func (s *server) openTo(name string, readOnly bool, from ...string) error {
 	of, _ := s.remoteOfNow(name)
@@ -455,6 +466,97 @@ func TestWhoeverIsTakenOffTheListIsThrownOut(t *testing.T) {
 				t.Errorf("off %t, cut at %d: %v, open to %v, and connected are %q", off, cut, err, now.From, m.visitors["shop-remote"])
 			}
 		}
+	}
+}
+
+// Whoever waits for the lock gets it as soon as the operation gives it back, and can have it for half an hour. By then the record and what
+// it closes are the same, so the operation must not need it once more.
+func TestNobodyGetsTheLockBeforeSomebodyIsOut(t *testing.T) {
+	for name, tt := range map[string]struct {
+		do    func(s *server) error
+		stays []string // connected to blog, which is only closed for the address of shop
+	}{
+		"off":      {func(s *server) error { return s.openTo("shop", false) }, nil},
+		"narrower": {func(s *server) error { return s.openTo("shop", false, "198.51.100.7") }, nil},
+		"reads":    {func(s *server) error { return s.openTo("shop", true, "198.51.100.7", "203.0.113.9") }, []string{"203.0.113.9"}},
+		"password": {func(s *server) error { _, err := s.remotePassword("shop"); return err }, []string{"203.0.113.9"}},
+		"deletion": {func(s *server) error {
+			_, err := s.dropDatabase(s.t.Context(), s.dbDrop(s.t, "a.test", "shop"), quiet)
+			return err
+		}, nil},
+		"restart": {func(s *server) error {
+			return s.noteRemote(s.t.Context(), func(dbs databases) { dbs.Databases["shop"] = dbs.Databases["shop"].openTo(nil, false) })
+		}, nil},
+	} {
+		s, m := remoteServer(t)
+		s.createDB(t, "a.test", "blog", "blog")
+		password, of := s.mustOpen("shop", "203.0.113.9", "198.51.100.7"), s.mustOpen("blog", "192.0.2.1")
+		m.visit("shop", password, "203.0.113.9")
+		m.visit("blog", of, "203.0.113.9") // the firewall cannot tell them apart
+		if len(m.visitors["shop-remote"])+len(m.visitors["blog-remote"]) != 2 {
+			t.Fatal("nobody is connected")
+		}
+		// From the moment at which the record is written, whoever asks for the lock finds that somebody else has it.
+		write, release := s.Agent.write, func() {}
+		s.Agent.write = func(path string, data []byte, mode fs.FileMode, uid, gid int) error {
+			if path == s.at(databasesPath) {
+				s.Agent.write = write
+				_ = os.Remove(s.at(changeLock)) // which is there if the operation has it. That is its own from now on
+				var err error
+				if release, err = s.acquire(t.Context(), changeLock); err != nil {
+					t.Error(err)
+				}
+			}
+			return write(path, data, mode, uid, gid)
+		}
+		if err := tt.do(s); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if len(m.visitors["shop-remote"]) > 0 || !slices.Equal(m.visitors["blog-remote"], tt.stays) {
+			t.Errorf("%s: connected are %q", name, m.visitors)
+		}
+		release()
+	}
+}
+
+// If only the firewall has not finished, the restart was not in vain: the look opens the port, and nothing is taken back.
+func TestTheFirstAccessWhileTheFirewallIsBusy(t *testing.T) {
+	s, m := remoteServer(t)
+	password, err := s.remotePassword("shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.fw.Disturb = func([]string) error { return errors.New("busy") }
+	wantCode(t, "ufw is busy", s.openTo("shop", false, "203.0.113.9"), rpc.CodeFailed, "not all of this is done yet, and the panel tries again within a minute")
+	if m.bound != "*" || m.starts != 1 || m.comesIn("shop", password, true) != "" {
+		t.Errorf("MariaDB at %s after %d starts, he can %q", m.bound, m.starts, m.comesIn("shop", password, true))
+	}
+	m.fw.Disturb = nil
+	if err := s.look(); err != nil || m.comesIn("shop", password, true) == "" || m.starts != 1 {
+		t.Errorf("a minute later: %v, he can %q", err, m.comesIn("shop", password, true))
+	}
+}
+
+// "Off" is only said if MariaDB says the same.
+func TestAnAccessThatIsNotOffYet(t *testing.T) {
+	s, m := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	s.record(func(dbs databases) { dbs.Databases["shop"] = dbs.Databases["shop"].openTo(nil, false) })
+	if trouble := s.trouble("shop"); trouble != api.RemoteUnknown {
+		t.Errorf("the account is still open: %q", trouble)
+	}
+	if err := s.look(); err != nil || s.trouble("shop") != "" {
+		t.Errorf("a minute later: %v, %q", err, s.trouble("shop"))
+	}
+	run := s.mariadb
+	s.mariadb = func(statements string) (string, error) {
+		if strings.Contains(statements, "CONCAT(User, '@', Host)") {
+			return "", errors.New("no answer")
+		}
+		return run(statements)
+	}
+	if trouble := s.trouble("shop"); trouble != api.RemoteUnknown {
+		t.Errorf("no answer: %q, MariaDB at %s", trouble, m.bound)
 	}
 }
 
@@ -1088,7 +1190,7 @@ func TestThePortOfMariaDB(t *testing.T) {
 	if sites := all.openSites(); fmt.Sprint(sites) != "[a.test b.test]" {
 		t.Errorf("open for %v", sites)
 	}
-	want("open", []string{"203.0.113.9"}, []string{"203.0.113.10", "2001:db8::1"}, "allow from 203.0.113.9 to any port 3306 proto tcp comment simple-panel: databases, he can: \"\", MariaDB at *")
+	want("open", []string{"203.0.113.9"}, []string{"203.0.113.10", "2001:db8::1"}, "allow from 203.0.113.9 to any port 3306 proto tcp comment simple-panel: databases, he can: \"\", MariaDB at 127.0.0.1")
 	s.mustOpen("blog", "203.0.113.9", "2001:db8::/64")
 	steps = nil
 	want("two", []string{"203.0.113.9", "2001:db8::1"}, []string{"203.0.113.10"})
@@ -1143,9 +1245,7 @@ func TestThePortOfMariaDB(t *testing.T) {
 		t.Errorf("%v, he could %q meanwhile, and afterwards %q", err, could, m.comesIn("shop", password, true))
 	}
 	// The same if the agent ends right after the record, and the look goes on: the closed one is out first.
-	if err := s.noteRemote(t.Context(), func(dbs databases) { dbs.Databases["shop"] = dbs.Databases["shop"].openTo(nil, false) }); err != nil {
-		t.Fatal(err)
-	}
+	s.record(func(dbs databases) { dbs.Databases["shop"] = dbs.Databases["shop"].openTo(nil, false) })
 	if err := s.look(); err != nil || could != "" || m.fw.LetsIn("198.51.100.7", 3306, "tcp") {
 		t.Errorf("closed by the look: %v, he could %q meanwhile", err, could)
 	}
@@ -1283,6 +1383,15 @@ func TestRandomRemoteAccess(t *testing.T) {
 			if loadErr != nil {
 				t.Fatal(loadErr)
 			}
+			nobodyLeft := func(when string) {
+				for _, name := range names {
+					for _, from := range m.visitors[name+"-remote"] {
+						if db := dbs.Databases[name]; !db.Remote.on() || m.firewall != "active" || !ident.Covers(dbs.networks(), netip.PrefixFrom(netip.MustParseAddr(from), netip.MustParseAddr(from).BitLen())) {
+							t.Fatalf("%s: %s somebody is still connected to %s from %s: %+v", at, when, name, from, db.Remote)
+						}
+					}
+				}
+			}
 			// The one way in which MariaDB can stay down: another program has the port, and the agent has ended before it has started MariaDB
 			// again after a restart that did not work, or before that restart, and somebody else has restarted it. The owner reads that it does
 			// not run.
@@ -1296,6 +1405,10 @@ func TestRandomRemoteAccess(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// An operation that has succeeded leaves nothing to the look: somebody else can have the lock for half an hour.
+			if err == nil && !ended && slices.Contains([]string{"on", "off", "password", "delete"}, what) {
+				nobodyLeft("at once")
+			}
 			for range 2 { // and a minute later
 				if err := errors.Join(s.finishRestores(t.Context()), s.look()); err != nil {
 					t.Fatalf("%s: afterwards: %v", at, err)
@@ -1307,13 +1420,7 @@ func TestRandomRemoteAccess(t *testing.T) {
 			if there[name] = there[name] || what == "restore"; what == "restore" && err == nil && !ended {
 				there["shop"], there["blog"] = true, true
 			}
-			for _, name := range names { // before a new password throws out everybody
-				for _, from := range m.visitors[name+"-remote"] {
-					if db := dbs.Databases[name]; !db.Remote.on() || m.firewall != "active" || !slices.ContainsFunc(dbs.networks(), func(n netip.Prefix) bool { return n.Contains(netip.MustParseAddr(from)) }) {
-						t.Fatalf("%s: somebody is still connected to %s from %s: %+v", at, name, from, db.Remote)
-					}
-				}
-			}
+			nobodyLeft("later") // before a new password throws out everybody
 			for _, name := range names {
 				if _, ok := dbs.Databases[name]; !ok {
 					if there[name] = false; m.accounts[name+"-remote"] != nil {

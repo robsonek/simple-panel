@@ -72,7 +72,7 @@ What to know about it:
 - **The site can see who comes.** A trigger in the database can write down from which address somebody has changed something. Whoever breaks into the site can do that as well.
 - **What is made through it needs its rights.** That is so for views, triggers, routines and events. As long as there are any, it cannot be changed to **Only read**: the job names them. Create them again as the user of the application first.
 
-To change the addresses, choose **Change** beside the database. **New password** and **Turn off** are there as well. If one of these takes something away from somebody, all who are connected through this access are disconnected, and whoever still may connects again.
+To change the addresses, choose **Change** beside the database. **New password** and **Turn off** are there as well. If one of these takes something away from somebody, his connections end. Those of others can end with them, also at other databases, and connect again at once. Only an address that is still on the list of another database can stay connected: **New password** ends that as well.
 
 ## Other databases
 

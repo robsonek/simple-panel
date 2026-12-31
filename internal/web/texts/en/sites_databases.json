@@ -61,6 +61,7 @@
   "direct_locked": "The panel keeps everybody out at the moment. It looks again every minute.",
   "direct_locked_why": "The panel keeps everybody out until this is solved: {problem}",
   "direct_unknown": "It is not certain whom the firewall lets in. [Go to Firewall](firewall)",
+  "direct_not_off": "It is not certain that nobody gets in any more. The panel tries again every minute.",
   "direct_turn_on": "Turn on",
   "direct_turn_off": "Turn off",
   "direct_change": "Change",

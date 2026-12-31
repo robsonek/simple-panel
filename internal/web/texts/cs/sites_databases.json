@@ -56,6 +56,7 @@
   "direct_locked": "Panel teď nikoho nepouští dovnitř. Každou minutu to kontroluje znovu.",
   "direct_locked_why": "Panel nikoho nepustí dovnitř, dokud se nevyřeší toto: {problem}",
   "direct_unknown": "Není jisté, koho firewall pouští dovnitř. [Přejít na stránku Firewall](firewall)",
+  "direct_not_off": "Není jisté, že se už nikdo nepřipojí. Panel to zkouší znovu každou minutu.",
   "direct_turn_on": "Zapnout",
   "direct_turn_off": "Vypnout",
   "direct_change": "Změnit",

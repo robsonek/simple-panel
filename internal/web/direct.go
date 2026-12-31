@@ -74,11 +74,14 @@ func (r directRow) FieldID() string { return "addresses-" + r.Name.String() }
 
 func (r directRow) User() string { return api.RemoteUser(r.Name.String()) }
 
-// Trouble says why nobody gets in although the database is open, or returns nil.
+// Trouble says why nobody gets in although the database is open, or that somebody may although it is off. Otherwise it returns nil.
 func (r directRow) Trouble() texts.Text { return directTrouble(r.Database) }
 
 func directTrouble(db api.Database) texts.Text {
 	if !isOpen(db) {
+		if db.Remote != nil && db.Remote.Trouble != "" {
+			return texts.Of("sites_databases.direct_not_off")
+		}
 		return nil
 	}
 	switch db.Remote.Trouble {
@@ -114,7 +117,7 @@ func (r directRow) State() statusLabel {
 		return statusLabel{texts.Of("sites_databases.direct_on"), "status-orange"} // to the others
 	case r.On() && slices.Contains([]string{api.RemoteNoFirewall, api.RemoteNoRule, api.RemoteNotListening, api.RemoteNoIPv6, api.RemoteLocked}, r.Remote.Trouble):
 		return statusLabel{texts.Of("sites_databases.direct_closed"), "status-orange"}
-	case r.On() && r.Remote.Trouble != "":
+	case r.Remote != nil && r.Remote.Trouble != "":
 		return directNotKnown
 	case r.On():
 		return statusLabel{texts.Of("sites_databases.direct_on"), "status-green"}
@@ -172,10 +175,10 @@ func directRows(usable []databaseRow, changes map[databaseKey]directChange, addr
 
 // hasDirect reports whether an access is as a job was to make it, and works.
 func hasDirect(db api.Database, req api.DBRemote) bool {
-	if !isOpen(db) {
-		return req.Off
+	if directTrouble(db) != nil || isOpen(db) == req.Off {
+		return false
 	}
-	return slices.Equal(db.Remote.From, req.From) && db.Remote.ReadOnly == req.ReadOnly && db.Remote.Trouble == ""
+	return req.Off || slices.Equal(db.Remote.From, req.From) && db.Remote.ReadOnly == req.ReadOnly
 }
 
 // directRequest is what somebody wants to do with the direct access to a database.

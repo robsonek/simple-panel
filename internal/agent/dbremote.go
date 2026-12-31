@@ -270,21 +270,14 @@ func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
 	return a.firewall(nil).Closes(ctx)
 }
 
-// changeRemote implements api.OpDBRemote: it changes the record, and the rest is that of the regular look.
-func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
-	none, err := a.setRemoteRestarting(ctx, req, p)
-	if err != nil {
-		return none, err
-	}
-	if err := a.settleRemote(ctx, p); err != nil {
-		return none, rpc.Failed("not all of this is done yet, and the panel tries again within a minute: "+err.Error(), err)
-	}
-	return none, nil
-}
+// unsettled is what setRemote returns if the record is changed, and the look has to finish the rest.
+type unsettled struct{ error }
 
-// setRemoteRestarting is setRemote for whoever has no lock. If MariaDB has to be restarted for it, nobody has changeLock meanwhile, and the
-// operation then begins again with all of its checks.
-func (a *Agent) setRemoteRestarting(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
+func (u unsettled) Unwrap() error { return u.error }
+
+// changeRemote implements api.OpDBRemote. If MariaDB has to be restarted for it, nobody has changeLock meanwhile, and the operation then
+// begins again with all of its checks.
+func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
 	set := exclusively(a, a.setRemote)
 	none, err := set(ctx, req, p)
 	if _, restart := errors.AsType[occupied](err); !restart {
@@ -302,8 +295,8 @@ func (a *Agent) setRemoteRestarting(ctx context.Context, req api.DBRemote, p rpc
 		if err == nil {
 			_, err = set(ctx, req, p)
 		}
-		if err == nil {
-			return nil
+		if _, later := errors.AsType[unsettled](err); later || err == nil {
+			return err
 		}
 		p("Taking everything back")
 		if back := a.closeAgain(context.WithoutCancel(ctx)); back != nil {
@@ -321,7 +314,8 @@ func (db database) openTo(from []netip.Prefix, readOnly bool) database {
 	return db
 }
 
-// setRemote changes who gets in to a database. The caller has changeLock. It returns occupied if MariaDB has to be restarted first.
+// setRemote changes who gets in to a database. The caller has changeLock, and must not give it back before the record and what it closes are
+// the same: somebody else could have it for half an hour then. It returns occupied if MariaDB has to be restarted first.
 func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress) (struct{}, error) {
 	var none struct{}
 	if err := req.Check(); err != nil {
@@ -367,7 +361,11 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 		p("Opening the database " + name + " only to the addresses that were asked for")
 	}
 	a.shareConnections(ctx, dbs, db.Site)
-	return none, a.renewMariaDB(ctx) // for its next start
+	file := a.renewMariaDB(ctx) // for its next start
+	if err := a.settleWithLock(ctx, p); err != nil {
+		return none, unsettled{rpc.Failed("not all of this is done yet, and the panel tries again within a minute: "+err.Error(), errors.Join(err, file))}
+	}
+	return none, file
 }
 
 // checkRemote refuses to open a database as long as that cannot work.
@@ -517,8 +515,10 @@ func (a *Agent) describeRemote(ctx context.Context, dbs databases, site ident.Do
 	trouble, reason := "", ""
 	var accounts []string
 	var unknown error
-	if dbs.open() {
-		trouble = a.whyNobody(ctx, dbs)
+	if dbs.anyRemote() {
+		if dbs.open() {
+			trouble = a.whyNobody(ctx, dbs)
+		}
 		if accounts, unknown = a.accountsOutside(ctx); unknown != nil {
 			slog.Warn("cannot tell which accounts are open to other addresses", "error", unknown)
 		}
@@ -537,7 +537,11 @@ func (a *Agent) describeRemote(ctx context.Context, dbs databases, site ident.Do
 			continue
 		}
 		db.Remote = &api.RemoteAccess{From: r.From, ReadOnly: r.ReadOnly, Passwords: r.Passwords}
+		isLocked := !slices.Contains(accounts, api.RemoteUser(db.Name.String())+"@%")
 		if !r.on() {
+			if unknown != nil || !isLocked { // the record says that it is off, and MariaDB does not
+				db.Remote.Trouble = api.RemoteUnknown
+			}
 			continue
 		}
 		db.Remote.Trouble = trouble
@@ -549,7 +553,7 @@ func (a *Agent) describeRemote(ctx context.Context, dbs databases, site ident.Do
 		}
 		if unknown != nil {
 			db.Remote.Trouble = api.RemoteUnknown
-		} else if !slices.Contains(accounts, api.RemoteUser(db.Name.String())+"@%") {
+		} else if isLocked {
 			db.Remote.Trouble, db.Remote.Reason = api.RemoteLocked, reason
 		}
 	}
