@@ -87,7 +87,7 @@
   "firewall_open": "Güvenlik duvarı, hiçbir kuralın kapsamadığı her şeye izin veriyor",
   "firewall_text": "O zaman bu sunucuda bir portu dinleyen her programa dışarıdan ulaşılabilir, sitelerin programlarına da.",
   "database_access": "Veritabanlarına doğrudan erişim olması gerektiği gibi değil",
-  "database_access_text": "Açık olduğu hâlde kimse giremiyor ya da kapalı olduğu hâlde biri hâlâ girebilir: {databases}. Nedeni sitenin **Veritabanları** sekmesinde yazar.",
+  "database_access_text": "Erişim açık olduğu hâlde kimse giremiyor ya da kapalı olduğu hâlde birisi hâlâ girebiliyor olabilir: {databases}. Nedeni sitenin **Veritabanları** sekmesinde yazar.",
 
   "ssh_exceptions": "Bu sunucuda SSH istisnalar yapıyor; bunlar bazı kişilerin parolayla veya root olarak girmesine izin veriyor",
   "ssh_exceptions_text": "Panel kimlerin girebildiğini söyleyemez. Bunu istemiyorsanız şu satırları kaldırın:",

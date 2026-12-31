@@ -87,7 +87,7 @@
   "firewall_open": "A firewall deixa entrar tudo o que nenhuma regra abrange",
   "firewall_text": "Assim, é possível aceder do exterior a todos os programas deste servidor que estejam à escuta numa porta, incluindo os dos sites.",
   "database_access": "O acesso direto às bases de dados não está como devia",
-  "database_access_text": "Ninguém entra, embora esteja ativado, ou talvez alguém ainda entre, embora esteja desativado: {databases}. O separador **Bases de dados** do site diz porquê.",
+  "database_access_text": "Ninguém entra, embora o acesso esteja ativado, ou talvez alguém ainda consiga entrar, embora esteja desativado: {databases}. O separador **Bases de dados** do site diz porquê.",
 
   "ssh_exceptions": "O SSH neste servidor abre exceções, que deixam entrar algumas pessoas com palavra-passe ou como root",
   "ssh_exceptions_text": "O painel não sabe quais. Se não quiser isso, remova estas linhas:",

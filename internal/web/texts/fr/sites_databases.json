@@ -62,7 +62,7 @@
   "direct_locked_why": "Le panneau ne laisse entrer personne tant que ceci n’est pas résolu : {problem}",
   "direct_unknown": "On ne sait pas avec certitude qui le pare-feu laisse entrer. [Aller à la page Pare-feu](firewall)",
   "direct_not_off": "Il se peut que quelqu’un entre encore. Le panneau réessaie toutes les minutes.",
-  "direct_not_queued": "Le mot de passe ci-dessous est valable, mais l’accès direct n’a pas été activé. Choisissez de nouveau **Activer** : le mot de passe reste le même.",
+  "direct_not_queued": "Le mot de passe ci-dessous est valable, mais l’accès direct n’a pas été activé. Choisissez de nouveau **Activer** : le mot de passe reste le même.",
   "direct_turn_on": "Activer",
   "direct_turn_off": "Désactiver",
   "direct_change": "Modifier",
