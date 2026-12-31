@@ -335,11 +335,11 @@ func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Pro
 	if req.NoWiderNetwork {
 		ctx = context.WithValue(ctx, noWiderKey{}, true)
 	}
-	_, err := a.applyCertified(ctx, req.SiteSpec, p)
+	done, err := a.applyCertified(ctx, req.SiteSpec, p)
 	if err != nil && req.Before != nil && a.hasName(req.SiteSpec) {
 		err = rpc.InForce(err)
 	}
-	return struct{}{}, err
+	return done, err
 }
 
 // hasName reports whether the server calls a site as spec does, or may do that.
