@@ -44,18 +44,16 @@ func (s *Setup) closePorts(ctx context.Context) error {
 		return err
 	}
 	if s.finished() && !there {
-		s.note(firewall.Path + " is gone, so the firewall begins anew: SSH is open to everybody. Your ports come back with \"Apply the rules again\" on the page Firewall")
+		s.note(firewall.Path + " is gone, so the firewall begins anew. SSH stays open to those for whom it was. Your ports come back with \"Apply the rules again\" on the page Firewall")
 	}
 	ports, err := s.sshPorts(ctx)
 	if err != nil {
 		return err
 	}
-	if len(s.sshAlone) > 0 {
-		err = server.Open(ctx, nil)
-	} else if err = s.letsAllIn(ctx, server, want); err == nil {
-		err = server.Clean(ctx, want, ports)
+	if err := s.letsAllIn(ctx, server, want); err != nil {
+		return err
 	}
-	if err != nil {
+	if err := server.Clean(ctx, want, ports); err != nil {
 		return err
 	}
 	state, err := server.Look(ctx, want, ports)
@@ -67,14 +65,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 	}
 	if state.On && state.StaysOn && state.Refuses {
 		return nil
-	}
-	if len(s.sshAlone) > 0 {
-		s.firewallLeftOff = true
-		off := "off"
-		if state.On {
-			off = "off after the next start of the system, or lets in whatever no rule is about"
-		}
-		return fmt.Errorf("the firewall is %s, and the setup leaves that so, because it does not know for certain at which ports SSH has to stay open: %s", off, strings.Join(s.sshAlone, "; "))
 	}
 	if s.finished() {
 		s.note("Turning on the firewall, which was off")
@@ -92,7 +82,6 @@ func (s *Setup) closePorts(ctx context.Context) error {
 func (s *Setup) letsAllIn(ctx context.Context, server firewall.Server, want firewall.Wanted) error {
 	sessions, err := s.loggedIn(ctx)
 	if err != nil && len(want.SSH) > 0 {
-		s.firewallLeftOff = true
 		return fmt.Errorf("the firewall stays as it is, because it is not known who is logged in over SSH, and only some addresses get in at the next login: %w. Look at \"systemctl status systemd-logind\", and then run this command again", err)
 	}
 	for _, session := range sessions {
@@ -101,7 +90,6 @@ func (s *Setup) letsAllIn(ctx context.Context, server firewall.Server, want fire
 		} else if in {
 			continue
 		}
-		s.firewallLeftOff = true
 		way := "Put this address on the list for SSH first, on the page Firewall. Or end that session, with whatever runs in it: sudo loginctl terminate-session " + session.id
 		if len(want.SSH) == 0 {
 			way = "The firewall has no rules for IPv6: set IPV6=yes in /etc/default/ufw"

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -31,7 +30,7 @@ func (s *Setup) finish(ctx context.Context) error {
 		if !first && !s.record.NoGate && !s.gateHasPassword() {
 			problems = append(problems, fmt.Sprintf("there is no password in %s, so nobody can log in to the panel; for a new one, run: sudo simple-panel access reset", gatePasswords))
 		}
-		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ") + s.alsoChanged()
+		text := "the server is not ready:\n  - " + strings.Join(problems, "\n  - ")
 		if s.noAccount(ctx) {
 			text += "\nThe panel has no account yet. For a link to create one all the same, run: sudo simple-panel user add LOGIN"
 		}
@@ -78,23 +77,6 @@ func (s *Setup) noAccount(ctx context.Context) bool {
 	return err == nil && !slices.ContainsFunc(strings.Split(list, "\n")[1:], func(line string) bool { return !strings.Contains(line, " not yet, ") }) // that has only a link
 }
 
-// changes returns what the owner has changed since the setup, see Run.
-func (s *Setup) changes() []string {
-	var changes []string
-	for _, key := range slices.Sorted(maps.Keys(s.named)) {
-		changes = append(changes, s.named[key])
-	}
-	return changes
-}
-
-// alsoChanged is what an error says about changes, "" if there are none.
-func (s *Setup) alsoChanged() string {
-	if len(s.named) == 0 {
-		return ""
-	}
-	return "\nSomebody has also changed this, which the setup leaves as it is:\n  - " + strings.Join(s.changes(), "\n  - ")
-}
-
 // summary is what the administrator needs to know at the end. Empty secrets are
 // left out.
 func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (string, error) {
@@ -110,15 +92,7 @@ func (s *Setup) summary(ctx context.Context, gate, emergency, token string) (str
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 
-	if len(s.named) == 0 {
-		line("\nThe server is ready.\n")
-	} else {
-		line("\nThe server is ready, except for:\n")
-		for _, change := range s.changes() {
-			line("  - %s", change)
-		}
-		line("")
-	}
+	line("\nThe server is ready.\n")
 	line("THE PANEL")
 	for _, url := range urls {
 		line("  Address:       %s/", url)

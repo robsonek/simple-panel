@@ -66,7 +66,7 @@ Copy files into a site with the login of the site. If the administrator has copi
    echo 'Port 2222' | sudo tee /etc/ssh/sshd_config.d/10-port.conf
    ```
 
-2. Run `sudo simple-panel setup`, before SSH reads this file. It opens the new port in the firewall. Then it stops, because SSH does not use the port yet.
+2. Run `sudo simple-panel setup`, before SSH reads this file. It opens the new port in the firewall. It ends with an error, because SSH does not use the port yet.
 3. Run `sudo systemctl reload ssh`. Keep your session open, and log in with another one: `ssh -p 2222` and the address as before.
 4. Run `sudo simple-panel setup` again. It closes the port from before.
 

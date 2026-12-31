@@ -168,15 +168,15 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	switch {
 	case err != nil:
 		return nil, err
-	case !isOn && !s.firewallLeftOff: // the step has told it, with the reason
+	case !isOn:
 		problems = append(problems, "the firewall is off")
 	case isOn && !state.Refuses:
 		problems = append(problems, "the firewall lets in whatever no rule is about")
 	}
-	if isOn && !state.StaysOn && !s.firewallLeftOff {
+	if isOn && !state.StaysOn {
 		problems = append(problems, "the firewall is off after the next start of the system")
 	}
-	if closed := closedPorts(state, true); len(closed) > 0 && len(s.sshAlone) == 0 {
+	if closed := closedPorts(state, true); len(closed) > 0 {
 		problems = append(problems, "the firewall does not let in port "+strings.Join(closed, " and "))
 	}
 	return problems, nil

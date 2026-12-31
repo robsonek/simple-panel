@@ -80,13 +80,7 @@ type Setup struct {
 	stepNow int
 	steps   []step
 
-	named  map[string]string // rules of the firewall that the owner has made, which stay
-	failed []string          // steps of a later run that ended with an error
-
-	firewallLeftOff bool // see closePorts
-
-	// sshAlone are the reasons for which the firewall leaves the ports of SSH alone. There are none any more.
-	sshAlone []string
+	failed []string // steps of a later run that ended with an error
 
 	// Tests replace these.
 	root       string
@@ -129,7 +123,7 @@ type Setup struct {
 // it does.
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
-		run: r, out: out, named: map[string]string{},
+		run: r, out: out,
 		owner:        func(uid, gid int) (int, int) { return uid, gid },
 		ensureRepo:   apt.EnsureRepo,
 		install:      apt.Install,

@@ -36,11 +36,13 @@ type Server struct {
 	Say   func(string)
 }
 
-// Read returns what the firewall is to have. The setup writes the file, so there is only false before that.
+// Read returns what the firewall is to have. The setup writes the file, so there is only false before that, or if the file is gone. Then the
+// rules of ufw tell whom SSH is for: it must not be open to everybody because of that.
 func (s Server) Read() (want Wanted, there bool, err error) {
 	data, err := os.ReadFile(filepath.Join(s.Root, Path))
 	if errors.Is(err, fs.ErrNotExist) {
-		return want, false, nil
+		want.SSH, err = s.limitOfSSH()
+		return want, false, err
 	}
 	if err != nil {
 		return want, false, err
@@ -59,6 +61,30 @@ func (s Server) Read() (want Wanted, there bool, err error) {
 		}
 	}
 	return want, true, nil
+}
+
+// limitOfSSH returns for whom the rules of the panel let in SSH, or nothing if that is everybody or if there is none.
+func (s Server) limitOfSSH() (from []netip.Prefix, err error) {
+	f, err := readFiles(s.Root)
+	if errors.Is(err, fs.ErrNotExist) { // the setup installs ufw
+		return nil, nil
+	}
+	for _, l := range f.lines {
+		if l.comment != sshComment || l.action != "allow" {
+			continue
+		}
+		if l.from == "" {
+			return nil, err
+		}
+		network, badErr := ident.ParseNetwork(l.from)
+		if badErr != nil {
+			return nil, badErr
+		}
+		if !slices.Contains(from, network) {
+			from = append(from, network)
+		}
+	}
+	return from, err
 }
 
 func (s Server) save(want Wanted) error {

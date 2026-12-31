@@ -239,13 +239,25 @@ func TestSetupAfterARuleForSSHByHand(t *testing.T) {
 			t.Errorf("%s:\n%s", rule, h.out)
 		}
 	}
-	// The file of the panel is gone. It begins anew, and says so.
-	h := ready(t)
-	if err := os.Remove(h.at("/etc/simple-panel/firewall.json")); err != nil {
-		t.Fatal(err)
-	}
-	if h.mustSetup(answers()); strings.Count(h.out.String(), "firewall.json is gone, so the firewall begins anew") != 1 || !h.fw.LetsIn(stranger, 22, "tcp") {
-		t.Errorf("%s", h.out)
+	// The file of the panel is gone. The list begins anew, and SSH is for those for whom it was: also for "ssh confirm", which only adds.
+	for _, limited := range []bool{true, false} {
+		h := ready(t)
+		if limited {
+			h.write(firewall.Path, `{"SSH": ["192.0.2.0/24", "2001:db8::/32"], "Rules": []}`)
+			h.mustSetup(answers())
+		}
+		h.remove(firewall.Path)
+		h.start(h.root)
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Error(err)
+		}
+		confirmed := h.rules()
+		if h.mustSetup(answers()); strings.Count(h.out.String(), "firewall.json is gone, so the firewall begins anew") != 1 || h.rules() != confirmed || h.fw.LetsIn(stranger, 22, "tcp") == limited || !h.fw.LetsIn(office, 22, "tcp") {
+			t.Errorf("limited %v, %q, after ssh confirm %q\n%s", limited, h.rules(), confirmed, h.out)
+		}
+		if h.mustSetup(answers()); strings.Contains(h.out.String(), "is gone") || h.rules() != confirmed {
+			t.Errorf("limited %v, once more: %q\n%s", limited, h.rules(), h.out)
+		}
 	}
 }
 
