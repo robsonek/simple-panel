@@ -337,7 +337,11 @@ echo done
 	}
 	small()
 
-	// Memory: the command ends, the result is recorded, the server goes on.
+	// Memory: the command ends, the result is recorded, the server goes on. Until then this small VM stands
+	// still for up to a quarter of a minute, so not while cron is to start job 9.
+	if s := time.Now().Second(); s > 30 && !exists("/var/www/a.test/minutes")() {
+		time.Sleep(time.Duration(65-s) * time.Second)
+	}
 	out = runNow(t, a, 8)
 	if out.Last.Signal != 0 && out.Last.Signal != 9 || out.Last.Signal == 0 && !strings.Contains(string(out.Output), "Killed") {
 		t.Errorf("job 8: %+v %q", out.Last, out.Output)
