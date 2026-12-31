@@ -276,6 +276,8 @@ sudo simple-panel backup restore --site shop.example.com
 
 If there are older backups, the command names the last one before the deletion. `sudo simple-panel backup list --site shop.example.com` shows all, and `--snapshot` with its ID restores another one. The site shows up in the panel by itself when you open the **Dashboard** or **Sites**. If the panel still lists it with other settings, the page of the site says so and offers to apply those.
 
+`--site` is what a site is called now. If another site has got the name of the deleted one meanwhile, `--site` means that other site. Then use `--first-name shop.example.com` in its place, with the name under which the deleted site was created: its backups stay under that name, and `sudo simple-panel backup list` shows it.
+
 To delete a site without a last backup, run `sudo simple-panel site delete shop.example.com --without-backup`. It asks for the name of the site; a script has to give `--yes`. The panel goes on listing a site that was deleted with this command, as "Not on the server". Its page leads to the restore if there is a backup, deletes the site there as well, or creates it anew and empty once you confirm that with a code.
 
 ## Removing backups by hand

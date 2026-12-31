@@ -64,7 +64,7 @@ func (a *Agent) networkInBackup(ctx context.Context, req api.SiteRestore) (reach
 		return reach, err // whoever has asked did not wait
 	}
 	command := a.commandIn(readingUnit, true, []string{"RuntimeMaxSec=" + fmt.Sprint(int(api.BackupNetworkWait/time.Second)), "OOMScoreAdjust=600"},
-		"backup", "network", "--site="+req.Site.String(), "--from="+req.Place, "--snapshot="+req.Snapshot)
+		"backup", "network", "--first-name="+req.Site.String(), "--from="+req.Place, "--snapshot="+req.Snapshot)
 	res, err := a.run.Run(ctx, command)
 	if strings.Contains(complaint(err), "already loaded") { // that of an agent before this one, for which nobody waits
 		a.stopReading(ctx)

@@ -7,7 +7,7 @@
 --pipe
 -- /usr/bin/simple-panel backup restore
 --no-wait
---site=a.test
+--first-name=a.test
 --from=local
 --snapshot=abababababababababababababababababababababababababababababababab
 --only-missing

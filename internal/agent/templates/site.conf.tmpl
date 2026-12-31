@@ -135,7 +135,7 @@ server {
         # The certificate is not for all names. Browsers do not keep this, because it can change with the next one.
         return 302 http{{if not .PlainDomain}}s{{end}}://{{.Domain}}$request_uri;
 {{- else}}
-        return 301 $scheme://{{.Domain}}$request_uri;
+        rewrite ^ /.simple-panel-main-domain last;
 {{- end}}
     }
 {{- end}}
@@ -171,6 +171,15 @@ server {
     limit_req zone=site_passwords burst=1200 delay=200;
 {{- end}}
 {{template "challenges" .}}
+{{- if and .MainDomainOnly (not (and .Redirect .Plain))}}
+
+    # Browsers may keep this only for a while, because the site can get another main domain.
+    location = /.simple-panel-main-domain {
+        internal;
+        expires 1h;
+        return 301 $scheme://{{.Domain}}$request_uri;
+    }
+{{- end}}
 {{- if not .Enabled}}
 
     location / {
@@ -269,3 +278,26 @@ server {
 {{- end}}
 {{- end}}
 }
+{{- if .Former}}
+
+# Names that the site had before. Browsers keep this only for a while, because the site can get them back. With 308, a form that
+# somebody sends stays one.
+server {
+    listen 80;
+    listen [::]:80;
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name{{range .Former}} {{.}}{{end}};
+    ssl_certificate {{.Certificate}};
+    ssl_certificate_key {{.Certificate}};
+{{- template "logs" .}}
+{{- template "guard" .}}
+{{template "challenges" .}}
+
+    location / {
+        expires 1h;
+        return 308 {{if .PlainDomain}}http{{else if .Redirect}}https{{else}}$scheme{{end}}://{{.Domain}}$request_uri;
+    }
+}
+{{- end}}

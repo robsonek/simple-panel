@@ -120,17 +120,17 @@ func (a *Agent) lockSiteWithin(ctx context.Context, domain ident.Domain, limit t
 	if release, err := a.acquireWithin(ctx, siteLock(domain), time.Second); err == nil || ctx.Err() != nil {
 		return release, err
 	}
-	what := "Waiting until another backup, restore or deletion of " + domain.String() + " has ended"
+	what := "Waiting until another backup, restore or deletion of " + a.called(domain) + " has ended"
 	// After a restore there is always one, and somebody who has chosen the wrong backup need not
 	// wait for it.
 	unit := backupUnit("backup", domain)
 	if shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit}); err == nil && jobRuns(shown[unit]) {
-		what = "Waiting until the backup of " + domain.String() + " has ended, which goes on in the background. If you do not need it, end it on the server: sudo systemctl stop " + unit
+		what = "Waiting until the backup of " + a.called(domain) + " has ended, which goes on in the background. If you do not need it, end it on the server: sudo systemctl stop " + unit
 	}
 	p(what)
 	release, err = a.acquireWithin(ctx, siteLock(domain), limit)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		return nil, rpc.Conflict(fmt.Sprintf("a backup, restore or deletion of %s is still running, try again once it has ended", domain))
+		return nil, rpc.Conflict(fmt.Sprintf("a backup, restore or deletion of %s is still running, try again once it has ended", a.called(domain)))
 	}
 	return release, err
 }
@@ -644,7 +644,7 @@ func (a *Agent) runBackup(ctx context.Context, req api.BackupRun, p rpc.Progress
 			p("A backup of this site is running already")
 			return none, nil
 		}
-		err = a.startCommand(ctx, unit, false, p, background, "backup", "run", "--site="+req.Site.String())
+		err = a.startCommand(ctx, unit, false, p, background, "backup", "run", "--first-name="+req.Site.String())
 	}
 	if err != nil {
 		return none, rpc.Failed("the backup could not be started", withStderr(err))
@@ -660,12 +660,12 @@ func (a *Agent) lastBackup(ctx context.Context, domain ident.Domain, p rpc.Progr
 		return err
 	}
 	err := a.startCommand(ctx, backupUnit("last-backup", domain), true, p, nil,
-		"backup", "run", "--site="+domain.String(), "--reason="+api.BackupBeforeDeletion)
+		"backup", "run", "--first-name="+domain.String(), "--reason="+api.BackupBeforeDeletion)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return rpc.Failed("the site was not deleted, because that was stopped. Its last backup goes on. Delete the site again", err)
 	case err != nil:
-		return rpc.Failed(fmt.Sprintf("the site was not deleted, because its last backup failed: %s\nIf its data can go, root can delete it without one: sudo simple-panel site delete %s --without-backup", commandComplaint(err), domain), withStderr(err))
+		return rpc.Failed(fmt.Sprintf("the site was not deleted, because its last backup failed: %s\nIf its data can go, root can delete it without one: %s", commandComplaint(err), a.commandFor(deletesSite, domain, "--without-backup")), withStderr(err))
 	}
 	return nil
 }
@@ -704,7 +704,7 @@ func (a *Agent) restoreMissing(ctx context.Context, req api.SiteRestore, p rpc.P
 	missing := func() error {
 		here, err := a.siteDomains()
 		if err == nil && slices.Contains(here, req.Site) && !a.halfRestored(req.Site) {
-			return rpc.Conflict(fmt.Sprintf("%s is on this server already, so nothing was restored", req.Site))
+			return rpc.Conflict(fmt.Sprintf("%s is on this server already, so nothing was restored", a.called(req.Site)))
 		}
 		return err
 	}
@@ -741,7 +741,7 @@ func (a *Agent) startRestore(ctx context.Context, site ident.Domain, args []stri
 	if err != nil {
 		return err
 	}
-	err = a.startCommand(ctx, backupUnit("restore", site), true, p, nil, append([]string{"backup", "restore", "--no-wait", "--site=" + site.String()}, args...)...)
+	err = a.startCommand(ctx, backupUnit("restore", site), true, p, nil, append([]string{"backup", "restore", "--no-wait", "--first-name=" + site.String()}, args...)...)
 	switch {
 	case err != nil && ctx.Err() != nil:
 		return rpc.Failed("The agent was stopped, but the restore goes on. What the panel shows about the backups of the site says what has become of it", err)

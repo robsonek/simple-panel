@@ -85,8 +85,8 @@ func vhostPath(domain ident.Domain) string {
 }
 
 type vhostData struct {
-	Domain                ident.Domain
-	Aliases               []ident.Domain
+	Domain                ident.Domain // the present name
+	Aliases, Former       []ident.Domain
 	Kind                  api.SiteKind
 	Enabled               bool
 	Certificate           string
@@ -125,14 +125,15 @@ type vhostRedirect struct {
 // vhostFile is the nginx configuration of a site.
 func vhostFile(spec api.SiteSpec, use certificateUse) file {
 	data := vhostData{
-		Domain:      spec.Domain,
+		Domain:      spec.Name(),
 		Aliases:     spec.Aliases,
+		Former:      spec.Former,
 		Kind:        spec.Kind,
 		Enabled:     spec.Enabled,
 		Certificate: use.path,
 		Redirect:    use.trusted && spec.Enabled,
 		Plain:       use.plain,
-		PlainDomain: slices.Contains(use.plain, spec.Domain.String()),
+		PlainDomain: slices.Contains(use.plain, spec.Name().String()),
 		LogDir:      siteLogs(spec.Domain),
 		ACMEDir:     acmeDir,
 		CustomDir:   filepath.Join(customDir, spec.Domain.String()),
@@ -261,18 +262,24 @@ func Unreachable(ip netip.Addr) bool {
 	return slices.ContainsFunc(unreachable, func(net netip.Prefix) bool { return net.Contains(ip.Unmap().WithZone("")) })
 }
 
-// vhostNames returns the names in the present virtual host of a site, if any.
+// vhostNames returns the names in the present virtual host of a site, if any. A name can be there more than once.
 func (a *Agent) vhostNames(domain ident.Domain) ([]string, error) {
-	data, err := os.ReadFile(a.at(vhostPath(domain)))
+	return a.servedIn(vhostPath(domain))
+}
+
+// servedIn returns the names in a virtual host, or nil if the file is not there.
+func (a *Agent) servedIn(path string) ([]string, error) {
+	data, err := os.ReadFile(a.at(path))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	var all []string
 	for line := range strings.Lines(string(data)) {
 		if names, ok := strings.CutPrefix(strings.TrimSpace(line), "server_name "); ok {
-			return strings.Fields(strings.TrimSuffix(names, ";")), nil
+			all = append(all, strings.Fields(strings.TrimSuffix(names, ";"))...)
 		}
 	}
-	return nil, nil
+	return all, nil
 }
 
 // testNginx has nginx read the configuration. Its complaint is part of the error.

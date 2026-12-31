@@ -47,6 +47,7 @@ func TestVhostWithAccessGolden(t *testing.T) {
 	php.Aliases = []ident.Domain{domain(t, "www.php.test")}
 	static, disabled, plain := staticSite(t, "static.test"), staticSite(t, "disabled.test"), staticSite(t, "plain.test")
 	plain.Aliases = []ident.Domain{domain(t, "www.plain.test")}
+	static.Aliases = []ident.Domain{domain(t, "www.static.test")}
 	disabled.Enabled = false
 	for name, spec := range map[string]api.SiteSpec{
 		"access-php": php, "access-static": static, "access-disabled": disabled, "access-plain": plain,
@@ -93,6 +94,15 @@ func leadsTo(t *testing.T, conf, scheme, host string) (status int, location stri
 				holds = false
 			case holds && strings.HasPrefix(line, "set "):
 				values[words[1]] = put.Replace(words[2])
+			case holds && strings.HasPrefix(line, "rewrite "): // to a location that only has this
+				_, there, _ := strings.Cut(server, "location = "+words[2]+" {")
+				if !strings.Contains(there[:strings.Index(there, "}")], "expires 1h;") {
+					t.Errorf("browsers keep this for good, and the site can get another name:\n%s", there)
+				}
+				_, there, _ = strings.Cut(there, "return ")
+				words = strings.Fields(there[:strings.Index(there, ";")])
+				status, _ := strconv.Atoi(words[0])
+				return status, put.Replace(words[1])
 			case holds && strings.HasPrefix(line, "return "):
 				status, _ := strconv.Atoi(words[1])
 				return status, put.Replace(words[2])
@@ -107,7 +117,7 @@ func leadsTo(t *testing.T, conf, scheme, host string) (status int, location stri
 // Wherever a visitor of this server comes from, it never sends him to https at a name that the certificate is not for, and browsers
 // forget what can change with the next certificate.
 func TestWhereEachNameEnds(t *testing.T) {
-	const a, www = "a.test", "www.a.test"
+	const a, www, was = "a.test", "www.a.test", "was.test"
 	for _, tt := range []struct {
 		covered  []string // nil for a certificate that browsers do not trust
 		mainOnly bool
@@ -131,8 +141,14 @@ func TestWhereEachNameEnds(t *testing.T) {
 					use.plain = append(use.plain, name)
 				}
 			}
+			// An earlier name leads to the present one, wherever that ends.
+			spec.Former = []ident.Domain{domain(t, was)}
 			conf := string(vhostFile(spec, use).data)
-			for i, from := range []string{"http://" + a, "http://" + www, "https://" + a, "https://" + www} {
+			ends := append(slices.Clone(tt.ends[:]), tt.ends[0], tt.ends[2])
+			if slices.Contains(use.plain, a) {
+				ends[5] = tt.ends[0]
+			}
+			for i, from := range []string{"http://" + a, "http://" + www, "https://" + a, "https://" + www, "http://" + was, "https://" + was} {
 				at := from
 				for step := 0; ; step++ {
 					scheme, host, _ := strings.Cut(at, "://")
@@ -145,15 +161,15 @@ func TestWhereEachNameEnds(t *testing.T) {
 					if use.trusted && scheme == "https" && !slices.Contains(tt.covered, host) {
 						t.Errorf("%v, main only %v: %s leads to %s, which has no certificate", tt.covered, tt.mainOnly, from, at)
 					}
-					if len(use.plain) > 0 && status != 302 {
+					if len(use.plain) > 0 && status != 302 && status != 308 { // which ends by itself, see the template
 						t.Errorf("%v, main only %v: browsers keep the way from %s to %s: %d", tt.covered, tt.mainOnly, from, at, status)
 					}
 					if step > 3 {
 						t.Fatalf("%v, main only %v: %s goes round in a circle", tt.covered, tt.mainOnly, from)
 					}
 				}
-				if at != tt.ends[i] {
-					t.Errorf("%v, main only %v, HTTP/3 %v: %s ends at %s, want %s", tt.covered, tt.mainOnly, http3, from, at, tt.ends[i])
+				if at != ends[i] {
+					t.Errorf("%v, main only %v, HTTP/3 %v: %s ends at %s, want %s", tt.covered, tt.mainOnly, http3, from, at, ends[i])
 				}
 			}
 		}
@@ -167,7 +183,7 @@ func TestChallengesAreExemptFromEverything(t *testing.T) {
 		for _, enabled := range []bool{true, false} {
 			for _, use := range []certificateUse{{}, {trusted: true}, {trusted: true, plain: []string{"www.a.test"}}} {
 				spec := kind
-				spec.Enabled, spec.Access = enabled, everyAccess()
+				spec.Enabled, spec.Access, spec.Former = enabled, everyAccess(), []ident.Domain{domain(t, "was.test")}
 				conf := string(vhostFile(spec, use).data)
 				for server := range strings.SplitSeq(conf, "\nserver {") {
 					if !strings.Contains(server, "listen 80;") {

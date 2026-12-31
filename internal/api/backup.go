@@ -239,6 +239,8 @@ type BackupSnapshot struct {
 	Reason string
 	// Lacking: MariaDB had lost a database of the site, so it has everything but that.
 	Lacking bool
+	// Name is what the site was called then, if that was not its domain.
+	Name string `json:",omitempty"`
 }
 
 // DeletedSite has backups, but is not on this server.

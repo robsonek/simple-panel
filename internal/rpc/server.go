@@ -418,6 +418,10 @@ func Waiting(ctx context.Context) (waiting context.Context, begin func() error) 
 	return client.ctx, client.err
 }
 
+// Begun returns ctx for what an operation still has to do once it has called begin: whoever waits with it does not ask for the client
+// any more.
+func Begun(ctx context.Context) context.Context { return context.WithValue(ctx, attachmentKey{}, nil) }
+
 // Attached returns ctx as the handler of a Handle operation gets it whose client waits for
 // the answer until client ends. It is for tests of handlers that use Waiting.
 func Attached(ctx, client context.Context) context.Context {

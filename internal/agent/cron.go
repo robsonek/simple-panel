@@ -818,7 +818,7 @@ func (a *Agent) changingSite(ctx context.Context, domain ident.Domain) (api.Site
 		return api.SiteSpec{}, 0, err
 	}
 	if kind == markDelete {
-		return api.SiteSpec{}, 0, rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", domain))
+		return api.SiteSpec{}, 0, rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", a.called(domain)))
 	}
 	if err := a.checkRestored(ctx, domain); err != nil {
 		return api.SiteSpec{}, 0, err

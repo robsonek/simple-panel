@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -470,6 +471,7 @@ func (a *Agent) lockRepository(ctx context.Context, r *repository, how int, wait
 type snapshot struct {
 	ID     string
 	Host   string // the domain of the site, or panelHost
+	Name   string `json:",omitempty"` // what the site was called, if that was not its domain
 	Time   time.Time
 	Size   int64
 	Reason string `json:",omitempty"` // api.BackupBeforeRestore, api.BackupBeforeDeletion or ""
@@ -484,6 +486,7 @@ func (s snapshot) deleted() bool { return s.Reason == api.BackupBeforeDeletion }
 const (
 	reasonTag  = "reason="
 	serverTag  = "server="
+	calledTag  = "called="
 	lackingTag = "lacking=database"
 
 	// A snapshot that lacks files, and that maybe cannot be deleted, is marked by another
@@ -608,6 +611,11 @@ func (a *Agent) readContents(ctx context.Context, r *repository, host string, no
 			}
 			if server, ok := strings.CutPrefix(tag, serverTag); ok {
 				snap.Server = server
+			}
+			if name, ok := strings.CutPrefix(tag, calledTag); ok {
+				if parsed, err := ident.ParseDomain(name); err == nil {
+					snap.Name = parsed.String()
+				}
 			}
 			snap.Lacking = snap.Lacking || tag == lackingTag
 		}

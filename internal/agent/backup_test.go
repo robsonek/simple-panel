@@ -421,7 +421,7 @@ func TestNoOperationEndangersBackups(t *testing.T) {
 		"db.create", "db.drop", "db.list", "db.outside", "db.remote", "db.remote_password", "db.reset_password", "disk.usage",
 		"files.list", "firewall.apply", "firewall.status", "logs.tail", "nginx.check", "notify.status", "panel.gate",
 		"php.extension-add", "php.extension-remove", "php.install", "php.list", "php.remove", "programs.apply", "programs.output", "programs.restart", "programs.status", "redis.apply", "redis.status", "server.addresses", "server.reboot", "server.settings", "server.status", "server.versions", "service.list", "service.restart",
-		"site.apply", "site.check", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.network", "site.restore", "site.status", "site.usage",
+		"site.apply", "site.check", "site.check-name", "site.check-target", "site.cloudflare", "site.delete", "site.hash-password", "site.list", "site.network", "site.restore", "site.status", "site.usage",
 		"sshkeys.apply", "sshkeys.status", "tls.check", "tls.issue", "tls.list", "tls.status", "tls.upload", "updates.install", "updates.list", "updates.look", "updates.mode",
 	}
 	// Before you add an operation here: it must not delete or expire a backup,
@@ -1396,7 +1396,7 @@ func TestASiteCreatedByHandLeavesTheBackupsOfTheLostOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Join(said, "\n")
-	if strings.Count(text, newest) != 2 || strings.Count(text, "sudo simple-panel backup list --site shop.test") != 2 {
+	if strings.Count(text, newest) != 2 || strings.Count(text, "sudo simple-panel backup list --first-name shop.test") != 2 {
 		t.Errorf("not twice: %s\n\n%s", newest, text)
 	}
 	if err := s.DeleteSite(t.Context(), shop.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {

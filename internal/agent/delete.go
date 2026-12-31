@@ -67,7 +67,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 		err = a.finishRestore(ctx, domain)
 		release() // the backup takes it itself
 		if err != nil {
-			return rpc.Failed(fmt.Sprintf("a restore of the site was cut off and cannot be undone yet, so there can be no last backup: %s. Root can delete the site without one: sudo simple-panel site delete %s --without-backup", plain(err), domain), err)
+			return rpc.Failed(fmt.Sprintf("a restore of the site was cut off and cannot be undone yet, so there can be no last backup: %s. Root can delete the site without one: %s", plain(err), a.commandFor(deletesSite, domain, "--without-backup")), err)
 		}
 		needed, err := a.needsLastBackup(domain)
 		if err != nil {
@@ -128,7 +128,7 @@ func (a *Agent) DeleteSite(ctx context.Context, domain ident.Domain, o DeleteOpt
 	if now, err := a.deletable(domain); err != nil {
 		return err
 	} else if now && !known {
-		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", domain))
+		return rpc.Conflict(fmt.Sprintf("%s has come to this server in the meantime, so nothing was deleted. Look at it first, and delete it again if it can go", a.called(domain)))
 	}
 	begun = true
 	if err := a.removeSite(ctx, domain, p); err != nil {
@@ -260,6 +260,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", removeAll(filepath.Dir(certificatePath(domain)))},
 		{"", func() error { return a.remove(passwordPath(domain)) }},
 		{"", func() error { return a.remove(markerPath(tlsMarker(domain))) }},
+		{"", func() error { return a.remove(markerPath(namesMarker(domain))) }},
 		{"", func() error { return a.remove(markerPath(renewMarker(domain))) }},
 		{"", func() error {
 			if err := a.forgetCertificate(ctx, domain); err != nil {
@@ -304,7 +305,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 // an attempt may have been interrupted right after it was removed.
 func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 	var txn sysrun.Txn
-	if err := txn.Remove(a.at(vhostPath(domain))); err != nil {
+	if err := errors.Join(txn.Remove(a.at(namesPath(domain))), txn.Remove(a.at(vhostPath(domain)))); err != nil {
 		return err
 	}
 	if err := a.testNginx(ctx); err != nil {

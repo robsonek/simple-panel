@@ -330,7 +330,7 @@ func TestARestoredSiteIsBackedUp(t *testing.T) {
 	started := func() int {
 		n := 0
 		for _, line := range s.lines() {
-			if strings.HasPrefix(line, systemdRun) && strings.Contains(line, " --no-block ") && strings.HasSuffix(line, " backup run --site=a.test") {
+			if strings.HasPrefix(line, systemdRun) && strings.Contains(line, " --no-block ") && strings.HasSuffix(line, " backup run --first-name=a.test") {
 				n++
 			}
 		}
@@ -351,7 +351,7 @@ func TestARestoredSiteIsBackedUp(t *testing.T) {
 		t.Error("the backup of the restored site is left out")
 	}
 	s.reset()
-	s.fail["backup run --site=a.test"] = "no room"
+	s.fail["backup run --first-name=a.test"] = "no room"
 	var said []string
 	if err := s.Restore(t.Context(), RestoreOptions{Site: site}, func(line string) { said = append(said, line) }); err != nil {
 		t.Errorf("the restore fails with its backup: %v", err)
@@ -359,7 +359,7 @@ func TestARestoredSiteIsBackedUp(t *testing.T) {
 	if text := strings.Join(said, "\n"); !strings.Contains(text, "the site was restored, but no backup") || !strings.Contains(text, "sudo simple-panel backup run --site a.test") {
 		t.Errorf("said %s", text)
 	}
-	delete(s.fail, "backup run --site=a.test")
+	delete(s.fail, "backup run --first-name=a.test")
 	// This would be one for each site at the same time, and they are as in their newest backup.
 	if err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
 		t.Fatal(err)

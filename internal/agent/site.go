@@ -32,6 +32,13 @@ func siteLogs(domain ident.Domain) string { return filepath.Join(siteLogDir, dom
 func phpLog(domain ident.Domain) string   { return filepath.Join(siteLogs(domain), "php.log") }
 func specPath(domain ident.Domain) string { return filepath.Join(specDir, domain.String()+".json") }
 
+func tooManyNames(spec api.SiteSpec) string {
+	if len(spec.Former) == 0 {
+		return fmt.Sprintf("a site can have at most %d aliases", api.MaxAliases)
+	}
+	return fmt.Sprintf("a site can have at most %d aliases and earlier names together, and this would be %d. Remove an alias, or do without an earlier name", api.MaxAliases, len(spec.Aliases)+len(spec.Former))
+}
+
 // validate refuses a spec that no server could accept.
 func validate(spec api.SiteSpec) error {
 	if len(spec.Domain.String()) > api.MaxSiteDomain {
@@ -40,12 +47,16 @@ func validate(spec api.SiteSpec) error {
 	if want := ident.DeriveSiteUser(spec.Domain); spec.User != want {
 		return rpc.Invalid(fmt.Sprintf("the user of %s must be %s", spec.Domain, want))
 	}
-	if len(spec.Aliases) > api.MaxAliases {
-		return rpc.Invalid(fmt.Sprintf("a site can have at most %d aliases", api.MaxAliases))
+	if len(spec.Aliases)+len(spec.Former) > api.MaxAliases {
+		return rpc.Invalid(tooManyNames(spec))
 	}
-	for i, alias := range spec.Aliases {
-		if alias == spec.Domain || slices.Contains(spec.Aliases[:i], alias) {
-			return rpc.Invalid(fmt.Sprintf("the name %s is given twice", alias))
+	if spec.Main == spec.Domain {
+		return rpc.Invalid("the present name of a site is only given if it is another one than the first")
+	}
+	names := spec.Names()
+	for i, name := range names {
+		if slices.Contains(names[:i], name) {
+			return rpc.Invalid(fmt.Sprintf("the name %s is given twice", name))
 		}
 	}
 	switch spec.Kind {
@@ -58,7 +69,7 @@ func validate(spec api.SiteSpec) error {
 	default:
 		return rpc.Invalid("the mode of the certificate must be selfsigned, letsencrypt or custom")
 	}
-	if err := spec.Access.Check(append([]ident.Domain{spec.Domain}, spec.Aliases...)); err != nil {
+	if err := spec.Access.Check(names); err != nil {
 		return rpc.Invalid(err.Error())
 	}
 	if (spec.PHP != nil) != (spec.Kind == api.KindPHP) {
@@ -129,6 +140,9 @@ func (a *Agent) checkNames(spec api.SiteSpec) error {
 	if err != nil {
 		return err
 	}
+	if first := spec.Domain.String(); slices.Contains(panel, first) && !slices.Contains(names, first) { // certificates go by it
+		return rpc.Conflict(fmt.Sprintf("the server knows the site %s by its first name %s, which is the address of the panel now, so this server cannot have both", spec.Name(), first))
+	}
 	for _, name := range panel {
 		if slices.Contains(names, name) {
 			return rpc.Conflict(name + " is the address of the panel, so no site can have it")
@@ -163,7 +177,7 @@ func (a *Agent) ownerOf(names []string, except ident.Domain) (owner ident.Domain
 		}
 		for _, name := range siteNames(*other) {
 			if slices.Contains(names, name) {
-				return other.Domain, rpc.Conflict(fmt.Sprintf("%s already belongs to the site %s", name, other.Domain)), nil
+				return other.Domain, rpc.Conflict(fmt.Sprintf("%s already belongs to the site %s", name, other.Name())), nil
 			}
 		}
 	}
@@ -185,7 +199,7 @@ func (a *Agent) ownerOf(names []string, except ident.Domain) (owner ident.Domain
 		}
 		for _, name := range taken {
 			if slices.Contains(names, name) {
-				return other, rpc.Conflict(fmt.Sprintf("%s still belongs to the site %s, whose last change was interrupted; repeat that one first", name, other)), nil
+				return other, rpc.Conflict(fmt.Sprintf("%s still belongs to the site %s, whose last change was interrupted; repeat that one first", name, a.called(other))), nil
 			}
 		}
 	}
@@ -205,10 +219,10 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 		return err
 	}
 	if kind == markDelete {
-		return rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", spec.Domain))
+		return rpc.Conflict(fmt.Sprintf("the deletion of %s was interrupted, delete it again first", spec.Name()))
 	}
 	if a.deletes(spec.Domain) {
-		return rpc.Conflict(fmt.Sprintf("the deletion of %s has begun, and goes on once its last backup has ended", spec.Domain))
+		return rpc.Conflict(fmt.Sprintf("the deletion of %s has begun, and goes on once its last backup has ended", spec.Name()))
 	}
 	if err := a.checkRestored(ctx, spec.Domain); err != nil {
 		return err
@@ -218,7 +232,7 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 	}
 	if _, known := accts.Users[spec.User.String()]; !known {
 		if ctx.Value(existingKey{}) != nil {
-			return rpc.Conflict(fmt.Sprintf("%s is not on this server any more, so nothing was changed: that would create it anew and empty. The page of the site says how to have it back", spec.Domain))
+			return rpc.Conflict(fmt.Sprintf("%s is not on this server any more, so nothing was changed: that would create it anew and empty. The page of the site says how to have it back", spec.Name()))
 		}
 		if ok, err := a.exists(siteHome(spec.Domain)); err != nil {
 			return err
@@ -226,12 +240,15 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 			return rpc.Conflict(siteHome(spec.Domain) + " exists but was not created by the panel")
 		}
 	}
-	if ctx.Value(newSiteKey{}) != nil && kind == "" { // what was cut off may be this creation
+	if ctx.Value(newSiteKey{}) != nil {
 		present, err := a.loadSpec(specPath(spec.Domain))
 		if err != nil {
 			return err
 		}
-		if present != nil && present.Fingerprint() != spec.Fingerprint() {
+		if present != nil && present.Name() != spec.Name() {
+			return rpc.Conflict(fmt.Sprintf("%s was the first name of the site %s, and the server still knows that site by it, so no other one can be created with it. Create this one with another name, and change its name to %[1]s afterwards", spec.Domain, present.Name()))
+		}
+		if present != nil && present.Fingerprint() != spec.Fingerprint() && kind == "" { // what was cut off may be this creation
 			return rpc.Conflict(fmt.Sprintf("%s is on this server already, with settings of its own, so it was not created and nothing was changed", spec.Domain))
 		}
 	}
@@ -247,12 +264,12 @@ func (a *Agent) checkState(ctx context.Context, spec api.SiteSpec, accts account
 	if instances, _, err := a.loadRedis(spec.User.String()); err != nil {
 		return err
 	} else if len(instances) > 0 {
-		return rpc.Conflict(fmt.Sprintf("%s has Redis, which only a site with PHP can have. Remove it on the tab Redis first", spec.Domain))
+		return rpc.Conflict(fmt.Sprintf("%s has Redis, which only a site with PHP can have. Remove it on the tab Redis first", spec.Name()))
 	}
 	if programs, _, err := a.loadPrograms(spec.User.String()); err != nil {
 		return err
 	} else if len(programs) > 0 {
-		return rpc.Conflict(fmt.Sprintf("%s has programs, which only a site with PHP can have. Delete them on the tab Programs first", spec.Domain))
+		return rpc.Conflict(fmt.Sprintf("%s has programs, which only a site with PHP can have. Delete them on the tab Programs first", spec.Name()))
 	}
 	return nil
 }
@@ -330,11 +347,12 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 	if before, err := a.loadSpec(specPath(spec.Domain)); err != nil || before == nil || before.TLS.Mode != spec.TLS.Mode || !sameNames(siteNames(*before), siteNames(spec)) {
 		when = chosen
 	}
-	_, err := exclusively(a, a.applySite)(ctx, spec, p)
-	if err == nil {
-		a.certifyApplied(ctx, spec, when, p)
+	ctx, err := a.applyNamed(ctx, spec, p)
+	if err != nil {
+		return struct{}{}, err
 	}
-	return struct{}{}, err
+	a.certifyApplied(ctx, spec, when, p)
+	return struct{}{}, nil
 }
 
 // applySite brings the server to a spec. The caller has changeLock.
@@ -594,13 +612,13 @@ func (a *Agent) prepareHome(ctx context.Context, spec api.SiteSpec, uid int, p r
 	return nil
 }
 
-// filesOfSite is siteFiles for a change of the site.
-func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int) ([]file, error) {
+// filesOfSite is siteFiles for a change of the site. fresh are certificates that are written with it.
+func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int, fresh ...file) ([]file, error) {
 	programs, err := a.programsToReload(spec)
 	if err != nil {
 		return nil, err
 	}
-	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec), programs, a.ownMailOf(spec))
+	return siteFiles(spec, uid, webGID, a.chooseCertificate(spec, fresh...), programs, a.ownMailOf(spec))
 }
 
 // configure writes the files of a site and has nginx and PHP-FPM use them.
@@ -609,15 +627,15 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	if err != nil {
 		return err
 	}
-	files, err := a.filesOfSite(spec, uid, webGID)
+	fresh, err := a.takeNames(spec)
 	if err != nil {
 		return err
 	}
-	certificate, _, err := a.certificateFile(spec)
+	files, err := a.filesOfSite(spec, uid, webGID, fresh...)
 	if err != nil {
 		return err
 	}
-	files = slices.Insert(files, len(files)-1, certificate)
+	files = slices.Insert(files, len(files)-1, fresh...)
 	c, err := a.newChange(spec.Domain.String(), files...)
 	if err != nil {
 		return err
@@ -688,7 +706,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 		if err := startPHP(); err != nil {
 			return err
 		}
-		if !c.changed(vhostPath(spec.Domain), certificate.path) {
+		if !c.changed(vhostPath(spec.Domain), certificatePath(spec.Domain), letsencryptPath(spec.Domain), namesPath(spec.Domain)) {
 			return a.startNginx(ctx, p)
 		}
 		p("Reloading nginx")
@@ -737,7 +755,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 				a.reloadPrevious(ctx, user, uid)
 			}
 		}
-		if c.changed(vhostPath(spec.Domain), certificate.path) {
+		if c.changed(vhostPath(spec.Domain), certificatePath(spec.Domain), letsencryptPath(spec.Domain), namesPath(spec.Domain)) {
 			// nginx may have read the new files in spite of the failure, also without the
 			// agent: a package or logrotate can reload it at any time.
 			err = errors.Join(err, a.afterUndo(c.workers, c.failed, a.forgetNginx(ctx)))

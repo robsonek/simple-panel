@@ -10,4 +10,4 @@
 --property=OOMScoreAdjust=600
 --no-block
 -- /usr/bin/simple-panel backup run
---site=a.test
+--first-name=a.test

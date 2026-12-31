@@ -432,6 +432,12 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 	if len(missing) > 0 {
 		tags = append(tags, lackingTag)
 	}
+	name := a.called(domain)
+	if name == domain.String() {
+		name = ""
+	} else {
+		tags = append(tags, calledTag+name)
+	}
 	for _, r := range roomy {
 		err := staged
 		var saved savedBackup
@@ -448,7 +454,7 @@ func (a *Agent) backUpSite(ctx context.Context, domain ident.Domain, reason stri
 		}
 		saves := err == nil
 		if saves {
-			snap := snapshot{ID: saved.ID, Host: domain.String(), Time: a.now().UTC(), Size: saved.Size, Reason: reason, Lacking: len(missing) > 0}
+			snap := snapshot{ID: saved.ID, Host: domain.String(), Name: name, Time: a.now().UTC(), Size: saved.Size, Reason: reason, Lacking: len(missing) > 0}
 			if err := a.addSnapshot(r, snap); err != nil {
 				slog.Error("the panel does not show a backup yet", "site", domain.String(), "error", err)
 			}
