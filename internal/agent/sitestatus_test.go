@@ -188,7 +188,7 @@ func TestASocketThatDidNotStartComesLater(t *testing.T) {
 		s.write(statusSocketPath(user), "[Socket]\n")
 		delete(s.enabled, statusUnit(user)+".socket")
 		s.fail[failing] = "no"
-		if _, err := s.applyCertified(t.Context(), shop, func(string) {}); err == nil || !strings.Contains(err.Error(), "asks how it is") {
+		if err := s.applyCertified(t.Context(), shop, func(string) {}); err == nil || !strings.Contains(err.Error(), "asks how it is") {
 			t.Errorf("%s fails: %v", failing, err)
 		}
 		delete(s.fail, failing)

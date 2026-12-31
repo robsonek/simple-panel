@@ -346,7 +346,7 @@ func TestOnlyASiteWithPHPHasRedis(t *testing.T) {
 	s.mustSetRedis(spec, []string{"main 256"})
 	before := s.snapshot()
 	without := staticSite(t, "a.test")
-	_, err := s.applyCertified(t.Context(), without, quiet)
+	err := s.applyCertified(t.Context(), without, quiet)
 	wantError(t, err, rpc.CodeConflict, "a.test has Redis, which only a site with PHP can have. Remove it on the tab Redis first")
 	if fmt.Sprint(s.snapshot()) != fmt.Sprint(before) {
 		t.Error("something was changed")
@@ -1097,7 +1097,7 @@ func TestASiteCanBeAppliedWhateverItsRedisDoes(t *testing.T) {
 		s.write(conf, strings.Replace(s.read(conf), "maxmemory 256mb", "maxmemory 64mb", 1)) // so it is to be told something
 		s.mustDo(s.mark(redisMarker(spec.User.String(), redisNamed(t, "main")), markApply))
 		var said []string
-		if _, err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
+		if err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		if !strings.Contains(strings.Join(said, "\n"), "Warning: Redis main stays as it was") {
@@ -1478,7 +1478,7 @@ func TestASiteWorksWithoutItsRedis(t *testing.T) {
 	s.systemctlCall([]string{"stop", unit})
 	s.redis.broken[unit], s.journal = true, "Can't open the log"
 	var said []string
-	if _, err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
+	if err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(strings.Join(said, "\n"), "Warning: Redis main does not start: Can't open the log") {

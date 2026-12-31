@@ -20,6 +20,9 @@
   "utc": "UTC",
   "nothing_yet": "Nada ainda.",
   "nothing_logged": "Nada foi registrado.",
+  "one_step": "Falta um passo",
+  "wordpress_address": "O WordPress ainda conhece só o endereço antigo. Entre por [SSH](ssh) e digite:",
+  "other_address": "Se o aplicativo conhece o próprio endereço, como o Laravel em `APP_URL`, altere-o lá.",
 
   "same_site": "As duas são sobre o site {domain}.",
   "same_version": "As duas são sobre o PHP {version}.",

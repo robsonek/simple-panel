@@ -47,6 +47,8 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		"/tls/hsts":        {fields: []string{"hsts", "on"}},
 		"/access/password": {[]string{"user", "bob", "password", sitePassword}, true}, "/access/password/delete": {},
 		"/tls/upload":            {[]string{"certificate", "x", "key", "x"}, true},
+		"/name":                  {fields: []string{"name", "new.example", "redirect", "on"}},
+		"/name/remove":           {fields: []string{"former", "was.example"}},
 		"/network/allow-port":    {fields: []string{"port", "9999"}},
 		"/network/allow-network": {fields: []string{"network", "10.0.0.5"}},
 		"/network/remove":        {fields: []string{"exception", "port 25 of this server"}},
@@ -57,6 +59,12 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		p.set(closed)
 		if action == "/access/password/delete" {
 			if _, err := p.Store.UpdateSite(t.Context(), p.site().ID, p.site().Version(), func(spec *api.SiteSpec) { spec.Access = withPassword("bob") }, "x", 0, p.time); err != nil {
+				t.Fatal(err)
+			}
+			p.done()
+		}
+		if action == "/name/remove" {
+			if _, err := p.Store.UpdateSite(t.Context(), p.site().ID, p.site().Version(), func(spec *api.SiteSpec) { spec.Former = []ident.Domain{domain("was.example")} }, "x", 0, p.time); err != nil {
 				t.Fatal(err)
 			}
 			p.done()

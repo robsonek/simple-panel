@@ -71,7 +71,21 @@ Jeśli ktoś ręcznie zmieni pliki konfiguracji witryny, panel zapisuje je od no
 
 ## Zmienianie witryny
 
-Na zakładce **Ustawienia** zmienisz inne nazwy, to, czym jest witryna, jej wersję PHP i katalog publiczny. Żadne pliki nie są przy tym przenoszone ani usuwane. **Zmień** obok rodzaju pokazuje inne rodzaje. Gdy wybierzesz **Zapisz i zastosuj**, następna strona mówi, co zmiana przerywa i co otwiera, a jeśli coś otwiera, prosi o kod. Inna wersja PHP uruchamia też ponownie [programy](programs.md) witryny, oprócz tych, które nie mają nic wspólnego z jej kodem. Nowa konfiguracja jest najpierw testowana, a jeśli serwer ją odrzuci, witryna działa dalej tak jak przedtem.
+Na zakładce **Ustawienia** zmienisz nazwę witryny, jej inne nazwy, to, czym jest witryna, jej wersję PHP i katalog publiczny. Żadne pliki nie są przy tym przenoszone ani usuwane. **Zmień** obok rodzaju pokazuje inne rodzaje. Gdy wybierzesz **Zapisz i zastosuj**, następna strona mówi, co zmiana przerywa i co otwiera, a jeśli coś otwiera, prosi o kod. Inna wersja PHP uruchamia też ponownie [programy](programs.md) witryny, oprócz tych, które nie mają nic wspólnego z jej kodem. Nowa konfiguracja jest najpierw testowana, a jeśli serwer ją odrzuci, witryna działa dalej tak jak przedtem.
+
+### Inna nazwa witryny
+
+1. Ustaw w DNS, żeby nowa nazwa prowadziła do tego serwera, tak jak przy nowej witrynie. Stara może nadal tu prowadzić.
+2. Na zakładce **Ustawienia** wybierz **Zmień** obok **Nazwa**, wpisz nową nazwę i wybierz **Dalej**. Jeśli nazwa jeszcze tu nie prowadzi, nic się nie zmienia, a strona pokazuje brakujący rekord DNS.
+3. Następna strona mówi, co zostaje, a co się zmienia. Jeśli nazwa jest dla witryny nowa, prosi o kod. Gdy to potwierdzisz, witryna najpierw dostaje certyfikat, a dopiero potem nazwę, bez przerwy w działaniu. Jeśli nie ma certyfikatu, wszystko zostaje tak, jak było, a operacja mówi dlaczego.
+
+Gdy pole **Kieruj odwiedzających starą nazwę na nową** jest zaznaczone, każdy, kto wejdzie na starą nazwę, trafi na tę samą stronę pod nową, dopóki stara nazwa prowadzi do tego serwera. Wcześniejsze nazwy są pod obecną, a **Usuń** kończy to dla jednej z nich. Jeśli `www.` starej nazwy też było nazwą witryny, dzieje się z nim to samo, a na jego miejsce wchodzi `www.` nowej nazwy, o ile tu prowadzi.
+
+**Na serwerze witryna zachowuje nazwę, pod którą ją utworzono.** Jej katalog w `/var/www`, użytkownik, bazy danych, zadania crona, programy, Redis i kopie zapasowe zostają bez zmian, więc nic w niej nie przestaje działać. Polecenia przyjmują obecną nazwę, na przykład `sudo simple-panel backup run --site NEW`.
+
+**Swój adres może znać także aplikacja.** Dla [WordPressa](wordpress.md#another-name-for-the-site) strona operacji pokazuje polecenia, które go zmieniają. W [Laravel](laravel.md#another-name-for-the-site) jest to jeden wiersz w `.env`. Do tego czasu linki na jej stronach mogą prowadzić do starej nazwy.
+
+Jeśli któreś z Twoich [własnych przekierowań](#redirects) prowadzi do starej nazwy, zmień je, gdy ta nazwa znika. Jeśli masz wgrany własny certyfikat, najpierw wgraj taki, który obejmuje też nową nazwę. Inna witryna może dostać starą nazwę, gdy ją tutaj usuniesz.
 
 ### Wyłączanie witryny
 

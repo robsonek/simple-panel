@@ -53,7 +53,20 @@ pack() {
 unpack() {
 	zstd -q -d -c "$1" | tar -C "$HOME" --sparse -xf -
 	rm "$1"
+	own_address_of_github
 	limactl list
+}
+
+# Some of these computers send api.github.com to a program of their own at 127.0.0.2. A VM would ask itself there, and
+# Composer gets the packages for the tests from that name. Lima reads this file for each VM that it starts.
+own_address_of_github() {
+	local address
+	[[ $(getent ahostsv4 api.github.com || true) == 127.* ]] || return 0
+	address=$(dig +short +time=5 +tries=3 api.github.com @1.1.1.1 | sed -n '/^[0-9.]*$/p')
+	address=${address%%$'\n'*}
+	[ -n "$address" ] || die "no address of api.github.com"
+	printf 'hostResolver:\n  hosts:\n    api.github.com: %s\n' "$address" >"$HOME/.lima/_config/override.yaml"
+	echo "api.github.com is $address in the VMs, and not an address of this computer"
 }
 
 run() {

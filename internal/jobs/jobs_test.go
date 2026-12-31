@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/rpc/rpctest"
 	"github.com/robsonek/simple-panel/internal/store"
@@ -197,6 +198,45 @@ func TestAnAgentErrorBecomesTheMessage(t *testing.T) {
 	for _, want := range []string{fmt.Sprintf("job=%d", id), "op=bad", "conflict"} {
 		if !strings.Contains(q.log.String(), want) {
 			t.Errorf("log %q does not contain %q", q.log, want)
+		}
+	}
+}
+
+// What the agent says is in force stays the wish of the panel. Without that, a site is called as before again.
+func TestAJobThatHasFailedWithItsNameInForce(t *testing.T) {
+	answer := error(nil)
+	q := newQueue(t, func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, answer })
+	q.start()
+	domain := func(name string) ident.Domain {
+		d, err := ident.ParseDomain(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	first := domain("old.example")
+	site, err := q.store.CreateSite(t.Context(), api.SiteSpec{Domain: first, User: ident.DeriveSiteUser(first), Kind: api.KindStatic, Enabled: true}, "Create", 0, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Wake()
+	q.wait(site.Job.ID, store.JobSucceeded)
+	for _, inForce := range []bool{false, true} {
+		const name = "new.example"
+		answer = &rpc.Error{Code: map[bool]string{true: rpc.CodeInForce, false: rpc.CodeConflict}[inForce], Message: "apply it again"}
+		before := site.Spec.Name().String()
+		if site, err = q.store.UpdateSite(t.Context(), site.ID, site.Job.ID, func(spec *api.SiteSpec) { spec.Main = domain(name) }, "Name", 0, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		q.Wake()
+		if job := q.wait(site.Job.ID, store.JobFailed); job.Message != "apply it again" {
+			t.Errorf("message %q", job.Message)
+		}
+		if site, err = q.store.SiteByID(t.Context(), site.ID); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]string{true: name, false: before}[inForce]; site.Spec.Name().String() != want {
+			t.Errorf("in force: %v, called %s, want %s", inForce, site.Spec.Name(), want)
 		}
 	}
 }

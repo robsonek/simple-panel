@@ -61,6 +61,8 @@
   "restore_site": "Przywróć witrynę {site} z kopii {backup} z {time}",
   "site_create": "Utwórz witrynę {site}",
   "site_change": "Zmień ustawienia witryny {site}",
+  "site_name": "Zmień nazwę witryny {site} na {name}",
+  "site_former": "Usuń wcześniejszą nazwę {name} witryny {site}",
   "site_apply": "Zastosuj ustawienia witryny {site}",
   "site_recreate": "Utwórz witrynę {site} od nowa",
   "site_delete": "Usuń witrynę {site}",

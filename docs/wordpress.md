@@ -54,6 +54,26 @@ If the site has another public directory than `public`, use that one in the comm
 
 To look at the site before you change the DNS, add its name to the `hosts` file of your computer, with the address of the new server.
 
+## Another name for the site
+
+WordPress keeps its address in the database. After you have [given the site another name](sites.md#another-name-for-a-site), its links still lead to the old one. The page of the job shows the commands with your names in them. Log in over SSH and enter them. Here, `OLD` and `NEW` stand for the names, and `OLD` has a `\` before each dot:
+
+```sh
+curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+php wp-cli.phar --path=public search-replace '//OLD(?![\w-]|\.\w)' '//NEW' --regex --all-tables-with-prefix --skip-columns=guid
+php wp-cli.phar --path=public cache flush
+```
+
+The first one fetches WP-CLI, the program of WordPress for the command line. The second one changes the address in all tables of this site, and says in how many places. With a large database that can take some minutes. The page has one such line for each name that WordPress can still know, such as the old one with `www.`. The last one empties the cache of WordPress, which keeps the address as well if you use [Redis](#a-faster-site-with-redis). Some page builders write addresses in another way and have a tool of their own for this.
+
+**Do it at once if only `www.` comes or goes**, for example from `example.com` to `www.example.com`. WordPress then sends everybody back to the name that it knows, and the server to the new one, so nobody gets in until you have run the commands. A browser that was there meanwhile can remember this until its cache is emptied.
+
+**If `WP_HOME` or `WP_SITEURL` stands in `wp-config.php`,** change the address there as well: it counts more than the one in the database.
+
+**The commands are not enough for a network of sites (multisite).** That also has its domain without `//` in the tables `wp_blogs` and `wp_site`, and in `wp-config.php` as `DOMAIN_CURRENT_SITE`, and does not open until all of them have the new one.
+
+If you restore the databases from a backup that is older than the new name, the old address is back. Then the same commands help again, except for the first one.
+
 ## Mails
 
 **WordPress needs a plugin to send mails here.** By itself it hands them to a program of the server, `sendmail`, which does not work in a site, whatever the site reaches in the network. Mostly somebody who has lost his password notices it first: "The email could not be sent. Your site may not be correctly configured to send emails." The [log of PHP](logs.md) then has "mail() has sent nothing", also if you have installed a mail server such as Postfix, see [Mails](php.md#mails).

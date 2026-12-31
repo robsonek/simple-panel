@@ -2,12 +2,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -136,7 +138,7 @@ func TestAnotherNameWithoutACertificate(t *testing.T) {
 		s.apply(spec)
 		conf, record := s.read(vhostPath(spec.Domain)), s.read(specPath(spec.Domain))
 		s.refuse = tt.refuse
-		_, err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet)
+		err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet)
 		wantError(t, err, rpc.CodeConflict, "the site keeps the name old.test, because there is no certificate for new.test.")
 		if !strings.Contains(err.Error(), tt.says) {
 			t.Errorf("%s: %v", what, err)
@@ -162,7 +164,7 @@ func TestAnotherNameThatIsRefusedAtTheEnd(t *testing.T) {
 		s.during = nil
 		s.apply(staticSite(t, "other.test"))
 	}
-	_, err := s.applyCertified(t.Context(), renamed, quiet)
+	err := s.applyCertified(t.Context(), renamed, quiet)
 	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
 	asBefore := func(what string) {
 		t.Helper()
@@ -185,7 +187,7 @@ func TestAnotherNameThatIsRefusedAtTheEnd(t *testing.T) {
 	asBefore("after the loop")
 
 	// What can be known before is said before anything happens.
-	_, err = s.applyCertified(t.Context(), renamed, quiet)
+	err = s.applyCertified(t.Context(), renamed, quiet)
 	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
 	php := phpSite(t, "old.test")
 	version, err := ident.ParsePHPVersion("8.1")
@@ -195,7 +197,7 @@ func TestAnotherNameThatIsRefusedAtTheEnd(t *testing.T) {
 	php.PHP.Version = version
 	renamed = called(t, spec, "new.test")
 	renamed.Kind, renamed.PHP = php.Kind, php.PHP
-	_, err = s.applyCertified(t.Context(), renamed, quiet)
+	err = s.applyCertified(t.Context(), renamed, quiet)
 	wantError(t, err, rpc.CodeConflict, "PHP 8.1")
 	s.wantOrders("refused at once")
 	asBefore("refused at once")
@@ -215,7 +217,7 @@ func TestACertificateForANameThatTheSiteDidNotGet(t *testing.T) {
 		s.apply(staticSite(t, "other.test"))
 	}
 	renamed.Aliases = append(slices.Clone(renamed.Aliases), domain(t, "other.test"))
-	_, err := s.applyCertified(t.Context(), renamed, quiet)
+	err := s.applyCertified(t.Context(), renamed, quiet)
 	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
 	if got := s.loadLineage("sp-old.test"); got == nil || !slices.Equal(got.names, []string{"new.test", "www.old.test"}) {
 		t.Fatalf("certbot has %+v", got)
@@ -338,7 +340,7 @@ func TestTheClientLeavesWhileANameIsCertified(t *testing.T) {
 		client, leave := context.WithCancel(t.Context())
 		s.during = func() { leave(); s.refuse = refuse }
 		renamed := called(t, spec, "new.test")
-		_, err := s.applyCertified(rpc.Attached(t.Context(), client), renamed, quiet)
+		err := s.applyCertified(rpc.Attached(t.Context(), client), renamed, quiet)
 		if refuse == "" {
 			if err != nil {
 				t.Error(err)
@@ -359,7 +361,7 @@ func TestTheClientLeavesWhileANameIsCertified(t *testing.T) {
 	s.reset()
 	client, leave := context.WithCancel(t.Context())
 	leave()
-	if _, err := s.applyCertified(rpc.Attached(t.Context(), client), called(t, spec, "new.test"), quiet); err == nil {
+	if err := s.applyCertified(rpc.Attached(t.Context(), client), called(t, spec, "new.test"), quiet); err == nil {
 		t.Error("it began")
 	}
 	s.wantOrders("for nobody")
@@ -394,7 +396,7 @@ func TestTheAgentIsKilledWhileANameIsCertified(t *testing.T) {
 			s.reset()
 			s.tendCertificates(t.Context())
 			s.wantOrders("the loop")
-			_, err := s.applyCertified(t.Context(), renamed, quiet)
+			err := s.applyCertified(t.Context(), renamed, quiet)
 			wantError(t, err, rpc.CodeConflict, "the site keeps the name old.test")
 			// So the name is free.
 			other := staticSite(t, "other.test")
@@ -539,7 +541,7 @@ func TestARefusedNameIsNoErrorOfTheCertificate(t *testing.T) {
 		s.during = func() { during(s) }
 		func() {
 			defer func() { _ = recover() }()
-			if _, err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet); err == nil {
+			if err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet); err == nil {
 				t.Errorf("%s: it has worked", what)
 			}
 		}()
@@ -555,7 +557,7 @@ func TestARefusedNameIsNoErrorOfTheCertificate(t *testing.T) {
 	s.apply(spec)
 	own := s.tls(spec).Error
 	s.refuse = "  Domain: new.test\n  Type:   caa\n  Detail: x\n"
-	if _, err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet); err == nil || own == "" || s.tls(spec).Error != own {
+	if err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet); err == nil || own == "" || s.tls(spec).Error != own {
 		t.Errorf("%v: %q and before %q", err, s.tls(spec).Error, own)
 	}
 }
@@ -568,7 +570,7 @@ func TestALimitDuringAChangeOfTheName(t *testing.T) {
 	s.apply(spec)
 	s.records["www.old.test"] = ownAddress
 	s.refuse = limitWordsOf(s.time.Add(48 * time.Hour))
-	_, err := s.applyCertified(t.Context(), called(t, spec, "new.test", "old.test"), quiet)
+	err := s.applyCertified(t.Context(), called(t, spec, "new.test", "old.test"), quiet)
 	wantError(t, err, rpc.CodeConflict, "Let's Encrypt itself refuses this for now")
 	s.reset()
 	for range 8 {
@@ -591,7 +593,7 @@ func TestAnotherNameWithManyAliases(t *testing.T) {
 		spec.Aliases = append(spec.Aliases, domain(t, name))
 	}
 	s.apply(spec)
-	_, err := s.applyCertified(t.Context(), called(t, spec, "new.test", "old.test"), quiet)
+	err := s.applyCertified(t.Context(), called(t, spec, "new.test", "old.test"), quiet)
 	wantError(t, err, rpc.CodeInvalid, "at most 50 aliases and earlier names together, and this would be 51")
 	s.apply(called(t, spec, "new.test"))
 }
@@ -718,7 +720,7 @@ func TestAnotherNameWithAnotherCertificate(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	renamed := called(t, spec, "new.test", "old.test")
-	_, err := s.applyCertified(t.Context(), renamed, quiet)
+	err := s.applyCertified(t.Context(), renamed, quiet)
 	wantError(t, err, rpc.CodeConflict, "your certificate is not for new.test, so browsers would refuse the site there, and nothing was changed")
 	chain, key = s.ca.issue(-time.Hour, 80*24*time.Hour, "old.test", "new.test")
 	if res, err := s.upload(spec, chain, key); err != nil || res.Refusal != "" {
@@ -738,7 +740,7 @@ func TestAnotherNameWithAnotherCertificate(t *testing.T) {
 	s.wantOrders("nobody has asked for any")
 	// The one that was uploaded for an earlier name is still there.
 	spec.TLS.Mode = api.TLSCustom
-	_, err = s.applyCertified(t.Context(), called(t, spec, "third.test"), quiet)
+	err = s.applyCertified(t.Context(), called(t, spec, "third.test"), quiet)
 	wantError(t, err, rpc.CodeConflict, "your certificate is not for third.test")
 	s.uses("self-signed as before", spec, api.TLSSelfSigned, false, "third.test")
 }
@@ -752,7 +754,7 @@ func TestANameGoesToAnotherSite(t *testing.T) {
 	old, fresh := leSite(t, "shop.test"), leSite(t, "new.shop.test")
 	s.apply(old)
 	s.apply(fresh)
-	_, err := s.applyCertified(t.Context(), called(t, fresh, "shop.test"), quiet)
+	err := s.applyCertified(t.Context(), called(t, fresh, "shop.test"), quiet)
 	wantError(t, err, rpc.CodeConflict, "shop.test already belongs to the site shop.test")
 	old, fresh = called(t, old, "old.shop.test"), called(t, fresh, "shop.test")
 	s.apply(old)
@@ -857,5 +859,53 @@ func TestRestoreAllSaysWhatSitesWereCalled(t *testing.T) {
 	}
 	if strings.Contains(text, "\nshop.test: stays away") {
 		t.Errorf("one name for two sites:\n%s", text)
+	}
+}
+
+// If something goes wrong once the site has its new name, or if it had that already, the panel must not take the name back. It would
+// bring the old one along with the next change, and another site could be promised the new one.
+func TestAnErrorAfterTheSiteHasItsNewName(t *testing.T) {
+	inForce := rpc.InForce(errors.New("x"))
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := phpSite(t, "old.test")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	s.apply(spec)
+	before := spec.AllNames()
+	apply := func(what string, spec api.SiteSpec, says, name string, kept bool) {
+		t.Helper()
+		_, err := s.applyRequested(t.Context(), api.SiteApply{SiteSpec: spec, Existing: true, Before: &before}, quiet)
+		if err == nil || !strings.Contains(err.Error(), says) || (reflect.TypeOf(err) == reflect.TypeOf(inForce)) != kept {
+			t.Errorf("%s: %T %v, want %q, in force: %v", what, err, err, says, kept)
+		}
+		if now, err := s.loadSpec(specPath(spec.Domain)); err != nil || now.Name().String() != name {
+			t.Errorf("%s: the server calls it %v, want %s, %v", what, now, name, err)
+		}
+	}
+	renamed := called(t, spec, "new.test", "old.test")
+	socket := statusUnit(spec.User.String()) + ".socket"
+	delete(s.records, "new.test")
+	apply("no certificate", renamed, "there is no certificate for new.test", "old.test", false)
+
+	s.records["new.test"] = ownAddress
+	s.write(statusSocketPath(spec.User.String()), "[Socket]\n") // or it would not be started again
+	delete(s.enabled, socket)
+	s.fail["enable sp-status-"] = "no"
+	apply("after the change", renamed, "asks how it is, apply it again", "new.test", true)
+	delete(s.fail, "enable sp-status-")
+
+	// The panel has stopped meanwhile, so it does not know that the server has the new name, and then something else is refused.
+	refused := renamed
+	php := *renamed.PHP
+	version, err := ident.ParsePHPVersion("8.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	php.Version = version
+	refused.PHP = &php
+	apply("another change", refused, "PHP 8.1", "new.test", true)
+	apply("a third name", called(t, spec, "third.test", "old.test", "new.test"), "there is no certificate for third.test", "new.test", false)
+	if _, err := s.applyRequested(t.Context(), api.SiteApply{SiteSpec: renamed, Existing: true, Before: &before}, quiet); err != nil {
+		t.Errorf("again: %v", err)
 	}
 }

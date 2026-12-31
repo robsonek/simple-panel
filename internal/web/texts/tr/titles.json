@@ -61,6 +61,8 @@
   "restore_site": "{site} sitesini {time} tarihli {backup} yedeğinden geri yükleme",
   "site_create": "{site} sitesini oluşturma",
   "site_change": "{site} sitesini değiştirme",
+  "site_name": "{site} sitesinin adını {name} olarak değiştirme",
+  "site_former": "{site} sitesinin önceki {name} adını kaldırma",
   "site_apply": "{site} sitesinin ayarlarını uygulama",
   "site_recreate": "{site} sitesini yeni baştan oluşturma",
   "site_delete": "{site} sitesini silme",

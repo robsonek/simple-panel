@@ -25,9 +25,9 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// opensAllTheTime opens https://NAME/ all the time, as a browser that knows the authority does. stop returns how often it got each answer: a status
-// with where it leads, or what was wrong.
-func opensAllTheTime(roots *x509.CertPool, name string) (stop func() map[string]int) {
+// opensAllTheTime opens https://NAME/ at this interval, as a browser that knows the authority does. stop returns how often it got each
+// answer: a status with where it leads, or what was wrong.
+func opensAllTheTime(roots *x509.CertPool, name string, every time.Duration) (stop func() map[string]int) {
 	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, "tcp", publicIP+":443")
@@ -40,7 +40,7 @@ func opensAllTheTime(roots *x509.CertPool, name string) (stop func() map[string]
 			select {
 			case <-end:
 				return
-			case <-time.After(25 * time.Millisecond):
+			case <-time.After(every):
 			}
 			all.Go(func() {
 				res, err := client.Get("https://" + name + "/")
@@ -151,14 +151,14 @@ func TestTLSAnotherName(t *testing.T) {
 	pid := php()
 
 	// The new name does not lead here: the site stays as it is.
-	stop := opensAllTheTime(roots, "old.test")
+	stop := opensAllTheTime(roots, "old.test", 25*time.Millisecond)
 	if err := apply(called(spec, "new.test", "old.test")); err == nil || !strings.Contains(err.Error(), "the site keeps the name old.test") {
 		t.Errorf("a name that leads elsewhere: %v", err)
 	}
 	wants("a name that leads elsewhere", stop(), "200")
 
 	points(t, "new.test", publicIP)
-	stop = opensAllTheTime(roots, "old.test")
+	stop = opensAllTheTime(roots, "old.test", 25*time.Millisecond)
 	if err := apply(called(spec, "new.test", "old.test")); err != nil {
 		t.Fatalf("%v\n%s", err, a.logged())
 	}
@@ -204,7 +204,7 @@ func TestTLSAnotherName(t *testing.T) {
 	for i, wait := range []time.Duration{100 * time.Millisecond, time.Second, 2500 * time.Millisecond} {
 		to := fmt.Sprintf("n%d.test", i)
 		points(t, to, publicIP)
-		stop, done := opensAllTheTime(roots, "old.test"), make(chan error, 1)
+		stop, done := opensAllTheTime(roots, "old.test", 25*time.Millisecond), make(chan error, 1)
 		renamed := called(spec, to, "old.test")
 		go func() { done <- apply(renamed) }()
 		time.Sleep(wait)

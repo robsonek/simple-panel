@@ -272,10 +272,12 @@ func (f *siteForm) fillAliases(spec *api.SiteSpec) (why texts.Text) {
 		if err != nil {
 			return ruleText(err)
 		}
-		if alias != spec.Name() && !slices.Contains(spec.Aliases, alias) && !slices.Contains(spec.Former, alias) {
+		if alias != spec.Name() && !slices.Contains(spec.Aliases, alias) {
 			spec.Aliases = append(spec.Aliases, alias)
 		}
 	}
+	// An earlier name that somebody enters here shows the site itself again.
+	spec.Former = slices.DeleteFunc(slices.Clone(spec.Former), func(name ident.Domain) bool { return slices.Contains(spec.Aliases, name) })
 	if len(spec.Aliases)+len(spec.Former) > api.MaxAliases {
 		return texts.Of("site_blocks.too_many_names", "n", api.MaxAliases)
 	}
@@ -326,6 +328,11 @@ func (f *siteForm) proposedAlias() (alias ident.Domain, ok bool) {
 	if err != nil {
 		return ident.Domain{}, false
 	}
+	return wwwOf(domain)
+}
+
+// wwwOf returns a domain with www. in front of it, if it is not a subdomain.
+func wwwOf(domain ident.Domain) (alias ident.Domain, ok bool) {
 	registrable, err := publicsuffix.EffectiveTLDPlusOne(domain.String())
 	if err != nil || registrable != domain.String() {
 		return ident.Domain{}, false

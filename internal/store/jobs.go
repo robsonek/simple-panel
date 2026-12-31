@@ -175,13 +175,23 @@ func (s *Store) AppendJobLog(ctx context.Context, jobID int64, now time.Time, li
 
 // FinishJob ends a running job. The status must be a final one. If the job has
 // deleted a site, the panel forgets that site. If it has applied one, the names that
-// the site gave up are available again.
+// the site gave up are available again. If one has failed that was to give a site another name, the site is called as before again.
 func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, message string, now time.Time) error {
 	switch status {
 	case JobSucceeded, JobFailed, JobInterrupted:
 	default:
 		return fmt.Errorf("finish job %d: %q is not a final status", jobID, status)
 	}
+	return s.endJob(ctx, jobID, status, message, now, status == JobFailed)
+}
+
+// FailJobInForce is FinishJob for one that has failed although the server has the name that it gives a site. The site keeps that here
+// as well, and to apply the settings again does the rest.
+func (s *Store) FailJobInForce(ctx context.Context, jobID int64, message string, now time.Time) error {
+	return s.endJob(ctx, jobID, JobFailed, message, now, false)
+}
+
+func (s *Store) endJob(ctx context.Context, jobID int64, status JobStatus, message string, now time.Time, takeBack bool) error {
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			"UPDATE jobs SET status = ?, message = ?, finished_at = ? WHERE id = ? AND status = 'running'",
@@ -192,10 +202,15 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 		if err := auditOutcome(ctx, tx, now, status, "id = ?", jobID); err != nil {
 			return err
 		}
-		if status == JobSucceeded {
-			if err := releaseNames(ctx, tx, jobID); err != nil {
-				return err
-			}
+		var names error
+		switch {
+		case status == JobSucceeded:
+			names = releaseNames(ctx, tx, jobID)
+		case takeBack:
+			names = takeNamesBack(ctx, tx, jobID)
+		}
+		if names != nil {
+			return names
 		}
 		return forgetDeletedSites(ctx, tx)
 	})

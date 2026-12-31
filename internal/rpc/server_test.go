@@ -550,6 +550,25 @@ func TestFailedKeepsItsCause(t *testing.T) {
 	}
 }
 
+// The client only learns that the request is in force. The log has the error with its cause, and the message a reference to it.
+func TestAnErrorOfWhatIsInForce(t *testing.T) {
+	s, log := newTestServer()
+	for op, err := range map[string]error{"failed": Failed("cannot start it", errors.New("the cause")), "conflict": Conflict("not now"), "unnamed": errors.New("another cause")} {
+		Handle(s, op, func(context.Context, struct{}, Progress) (int, error) { return 0, InForce(err) })
+	}
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+	for op, want := range map[string]string{"failed": "cannot start it (reference ", "conflict": "not now", "unnamed": "the operation failed (reference "} {
+		_, err := Call[struct{}, int](t.Context(), NewClient(path), op, struct{}{}, nil)
+		if e := asError(t, err, CodeInForce); !strings.HasPrefix(e.Message, want) || strings.Contains(e.Message, "cause") {
+			t.Errorf("%s: message %q, want %q", op, e.Message, want)
+		}
+	}
+	if text := log.String(); !strings.Contains(text, "the cause") || !strings.Contains(text, "another cause") || strings.Contains(text, CodeInForce) {
+		t.Errorf("the log: %s", text)
+	}
+}
+
 func TestOperationsAreLoggedWithoutTheRequest(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, log := newTestServer()

@@ -442,10 +442,18 @@ func recoverTo(err *error) {
 	}
 }
 
-// report logs the outcome of an operation and returns the error for the client,
-// or nil. It logs no messages except those of failures, because they may repeat
-// parts of the request.
+// report logs the outcome of an operation and returns the error for the client, or nil.
 func (s *Server) report(name string, d time.Duration, err error) *Error {
+	e := s.logged(name, d, err)
+	if _, ok := err.(*inForce); ok { //nolint:errorlint // InForce is the last that is said of an error, and errors.As can panic, see reported
+		return &Error{Code: CodeInForce, Message: e.Message}
+	}
+	return e
+}
+
+// logged is report with the code that the error has. It logs no messages except those of failures, because they may repeat
+// parts of the request.
+func (s *Server) logged(name string, d time.Duration, err error) *Error {
 	attrs := []any{"op", name, "duration", d}
 	if err == nil {
 		s.log.Info("operation", append(attrs, "result", "ok")...)

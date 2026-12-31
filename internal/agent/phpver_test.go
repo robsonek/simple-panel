@@ -442,7 +442,7 @@ func TestAVersionThatIsBeingRemovedIsGivenToNobody(t *testing.T) {
 		}
 		spec := phpSite(t, "a.test")
 		spec.PHP.Version = version.Version
-		if _, err := s.applyCertified(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), "PHP 8.5 is being removed") {
+		if err := s.applyCertified(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), "PHP 8.5 is being removed") {
 			t.Errorf("a site with that version: %v", err)
 		}
 		// A restore is another process, which cannot ask this one.
@@ -481,7 +481,7 @@ func TestAnOperationWaitsForALongOne(t *testing.T) {
 			release()
 		}(release)
 		var said []string
-		if _, err := s.applyCertified(t.Context(), staticSite(t, "a.test"), func(m string) { said = append(said, m) }); err != nil {
+		if err := s.applyCertified(t.Context(), staticSite(t, "a.test"), func(m string) { said = append(said, m) }); err != nil {
 			t.Fatal(err)
 		}
 		if len(said) == 0 || said[0] != "Waiting until something else that changes this server has ended" {
@@ -494,7 +494,7 @@ func TestAnOperationWaitsForALongOne(t *testing.T) {
 		defer release()
 		client, leave := context.WithTimeout(t.Context(), time.Minute)
 		defer leave()
-		_, err = s.applyCertified(rpc.Attached(t.Context(), client), staticSite(t, "b.test"), quiet)
+		err = s.applyCertified(rpc.Attached(t.Context(), client), staticSite(t, "b.test"), quiet)
 		wantErr(t, err, rpc.CodeNotStarted)
 		if ok, _ := s.exists(vhostPath(domain(t, "b.test"))); ok {
 			t.Error("done for a client that has left")

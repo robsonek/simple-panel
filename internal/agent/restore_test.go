@@ -1615,7 +1615,7 @@ func TestADamagedJournalIsNoEndOfARestore(t *testing.T) {
 				t.Errorf("%q, %s: %v", journal, name, err)
 			}
 		}
-		if _, err := s.applyCertified(t.Context(), phpSite(t, "a.test"), quiet); err == nil {
+		if err := s.applyCertified(t.Context(), phpSite(t, "a.test"), quiet); err == nil {
 			t.Errorf("%s: the site was applied", journal)
 		}
 	}

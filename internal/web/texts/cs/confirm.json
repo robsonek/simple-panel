@@ -30,6 +30,8 @@
   "do_change_the_program": "Změnit program",
   "do_change_the_schedule_of_the_backups": "Změnit plán zálohování",
   "do_change_the_site": "Změnit web",
+  "do_change_the_name": "Změnit název webu",
+  "do_remove_the_earlier_name": "Odebrat dřívější název",
   "do_change_who_reaches_ssh": "Změnit, kdo se může připojit k SSH",
   "do_change_who_reaches_the_port": "Změnit, kdo se může k portu připojit",
   "do_close_the_port": "Zavřít port",

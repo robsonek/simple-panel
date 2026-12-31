@@ -63,6 +63,9 @@ const (
 	// CodeGoesOn means that the agent stops, but what it has started goes on without it.
 	// The same request, sent again later, returns the outcome.
 	CodeGoesOn = "goes_on"
+
+	// CodeInForce means that something went wrong, but what the request asks for is in force, see InForce.
+	CodeInForce = "in_force"
 )
 
 // Error is an error reported by the agent. Its message is meant for the user.
@@ -90,6 +93,14 @@ func Conflict(message string) *Error { return &Error{Code: CodeConflict, Message
 func Failed(message string, cause error) *Error {
 	return &Error{Code: CodeFailed, Message: message, cause: cause}
 }
+
+// InForce says of an error that what the request asks for is in force all the same, so nobody may take it back. For the log it is
+// still the same error, and the client gets its message with CodeInForce.
+func InForce(err error) error { return &inForce{err} }
+
+type inForce struct{ error }
+
+func (e *inForce) Unwrap() error { return e.error }
 
 type request struct {
 	Op  string          `json:"op"`

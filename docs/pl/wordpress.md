@@ -54,6 +54,26 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
 
 Aby obejrzeć witrynę przed zmianą DNS, dodaj jej nazwę do pliku `hosts` na swoim komputerze, z adresem nowego serwera.
 
+## Inna nazwa witryny
+
+WordPress ma swój adres w bazie danych. Gdy [zmienisz nazwę witryny](sites.md#another-name-for-a-site), jego linki nadal prowadzą do starej. Strona operacji pokazuje polecenia z Twoimi nazwami. Zaloguj się przez SSH i wpisz je. Tutaj `OLD` i `NEW` oznaczają nazwy, a w `OLD` przed każdą kropką jest `\`:
+
+```sh
+curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+php wp-cli.phar --path=public search-replace '//OLD(?![\w-]|\.\w)' '//NEW' --regex --all-tables-with-prefix --skip-columns=guid
+php wp-cli.phar --path=public cache flush
+```
+
+Pierwsze pobiera WP-CLI, program WordPressa do wiersza poleceń. Drugie zmienia adres we wszystkich tabelach tej witryny i mówi, w ilu miejscach. Przy dużej bazie danych może to potrwać kilka minut. Na stronie jest osobny taki wiersz dla każdej nazwy, którą WordPress może jeszcze znać, na przykład starej z `www.`. Ostatnie opróżnia pamięć podręczną WordPressa, w której też jest adres, jeśli używasz [Redisa](#a-faster-site-with-redis). Niektóre kreatory stron zapisują adresy inaczej i mają do tego własne narzędzie.
+
+**Zrób to od razu, jeśli tylko dochodzi albo znika `www.`**, na przykład przy zmianie z `example.com` na `www.example.com`. WordPress odsyła wtedy wszystkich na nazwę, którą zna, a serwer na nową, więc nikt nie wejdzie, dopóki nie wykonasz poleceń. Przeglądarka, która była tam w tym czasie, może to pamiętać aż do wyczyszczenia jej pamięci podręcznej.
+
+**Jeśli w `wp-config.php` jest `WP_HOME` albo `WP_SITEURL`,** zmień adres także tam: liczy się bardziej niż ten w bazie danych.
+
+**Dla sieci witryn (multisite) te polecenia nie wystarczą.** Ma ona swoją domenę także bez `//` w tabelach `wp_blogs` i `wp_site` oraz w `wp-config.php` jako `DOMAIN_CURRENT_SITE`, i nie otworzy się, dopóki wszędzie nie będzie nowej.
+
+Jeśli przywrócisz bazy danych z kopii zapasowej starszej niż nowa nazwa, wróci stary adres. Wtedy pomogą te same polecenia oprócz pierwszego.
+
 ## Maile
 
 **WordPress potrzebuje tutaj wtyczki do wysyłania maili.** Sam przekazuje je programowi serwera, `sendmail`, który w witrynie nie działa, niezależnie od tego, z czym witryna może łączyć się w sieci. Zwykle zauważa to najpierw ktoś, kto zapomniał hasła. WordPress mówi wtedy, że maila nie udało się wysłać: „The email could not be sent. Your site may not be correctly configured to send emails.” W [logu PHP](logs.md) jest wtedy „mail() has sent nothing”, także jeśli na serwerze jest zainstalowany serwer poczty taki jak Postfix, zobacz [Maile](php.md#mails).

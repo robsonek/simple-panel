@@ -30,6 +30,8 @@
   "do_change_the_program": "Cambiar el programa",
   "do_change_the_schedule_of_the_backups": "Cambiar la frecuencia de las copias",
   "do_change_the_site": "Cambiar el sitio",
+  "do_change_the_name": "Cambiar el nombre del sitio",
+  "do_remove_the_earlier_name": "Quitar el nombre anterior",
   "do_change_who_reaches_ssh": "Cambiar quién llega a SSH",
   "do_change_who_reaches_the_port": "Cambiar quién llega al puerto",
   "do_close_the_port": "Cerrar el puerto",

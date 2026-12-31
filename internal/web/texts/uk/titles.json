@@ -61,6 +61,8 @@
   "restore_site": "Відновити сайт {site} з резервної копії {backup} від {time}",
   "site_create": "Створити сайт {site}",
   "site_change": "Змінити сайт {site}",
+  "site_name": "Змінити ім’я сайту {site} на {name}",
+  "site_former": "Прибрати попереднє ім’я {name} сайту {site}",
   "site_apply": "Застосувати налаштування сайту {site}",
   "site_recreate": "Створити сайт {site} заново",
   "site_delete": "Видалити сайт {site}",

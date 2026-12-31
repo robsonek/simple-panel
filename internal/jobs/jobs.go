@@ -252,6 +252,9 @@ func (q *Queue) run(ctx context.Context, job store.Job) error {
 			message = "The agent, which manages the server, is still that of an earlier version and does not know all of this yet, so nothing was changed. That is so for a moment during an update of the panel. Try it again. If it stays like that, run on the server: sudo systemctl restart simple-panel-agent"
 		}
 		q.keep(ctx, job.ID, func(ctx context.Context) error {
+			if reported.Code == rpc.CodeInForce {
+				return q.store.FailJobInForce(ctx, job.ID, message, time.Now())
+			}
 			return q.store.FinishJob(ctx, job.ID, store.JobFailed, message, time.Now())
 		})
 	case ctx.Err() != nil: // see Recover

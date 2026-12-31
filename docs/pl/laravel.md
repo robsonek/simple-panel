@@ -226,6 +226,15 @@ Jeśli nie uda się któryś z wierszy po `php artisan down`, na przykład migra
 
 Jeśli migracje zmieniają coś, czego potrzebuje jeszcze trwające zadanie, zatrzymaj wcześniej kolejkę: potrzebne wiersze, z Deployerem i bez niego, są w części [Wdrożenie, które musi zatrzymać kolejkę](deployment.md#a-deployment-that-has-to-stop-the-queue).
 
+## Inna nazwa witryny
+
+Gdy [zmienisz nazwę witryny](sites.md#another-name-for-a-site), zmień adres w wierszu `APP_URL` w pliku `.env` projektu. Z niego biorą się linki w mailach i te, które tworzą zadania. Potem zaloguj się przez SSH i wpisz:
+
+```sh
+php current/artisan config:clear
+simple-panel site reload
+```
+
 ## Gdy coś nie działa
 
 - **500 albo pusta strona.** Zajrzyj do `storage/logs/laravel.log` w projekcie i na zakładkę **Logi**.

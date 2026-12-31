@@ -744,6 +744,7 @@ func (s *server) siteSettingsPage(w http.ResponseWriter, r *http.Request) error 
 
 type siteSettings struct {
 	Form        siteForm
+	Naming      nameForm
 	Resend      bool       // the form can be sent again although a job runs
 	Locked      texts.Text // why the form cannot be used, see lockReason
 	OffOnly     bool       // Locked, but the site can still be turned off, and the form has nothing else
@@ -978,7 +979,7 @@ func siteOpens(before, after api.SiteSpec) []texts.Text {
 	}
 	// Another site may have given it up a moment ago, without a code: then its visitors get to
 	// this one, with their cookies.
-	if added := newNames(before.Aliases, after.Aliases); len(added) > 0 {
+	if added := newNames(before.Names(), after.Names()); len(added) > 0 {
 		add(texts.Of("sites_settings.ask_names", "names", added))
 	}
 	return does
@@ -1010,6 +1011,15 @@ func otherChanges(before, after api.SiteSpec) (changes []texts.Text) {
 	add := func(text texts.Text) { changes = append(changes, texts.Point(text)) }
 	if gone := newNames(after.Aliases, before.Aliases); len(gone) > 0 {
 		add(texts.Of("sites_settings.rest_names", "names", gone))
+	}
+	var back []string
+	for _, name := range after.Aliases {
+		if slices.Contains(before.Former, name) {
+			back = append(back, name.String())
+		}
+	}
+	if len(back) > 0 {
+		add(texts.Of("sites_settings.rest_former", "names", back))
 	}
 	switch goesOn := before.Enabled && after.Enabled; {
 	case before.PHP == nil:

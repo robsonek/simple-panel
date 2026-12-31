@@ -54,6 +54,7 @@ type visit struct {
 	bringsNetwork bool
 	question      texts.Text // what somebody has confirmed, or nil if he was asked nothing, see confirms
 
+	naming    *renaming    // what the form for another name does, see renamedSite
 	needsCode bool         // although the route only asks, see networkChange.Opens and askedAbout
 	firewall  *firewallJob // what an answer about the firewall does, or nil if nobody was asked
 }

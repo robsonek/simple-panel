@@ -78,6 +78,21 @@ func (s Site) New() bool {
 	return s.Creating() && json.Unmarshal(s.Job.Payload, &req) == nil && req.New
 }
 
+// unfinishedName returns what the site was called before a job that was to give it its present name and has not succeeded, or nil.
+func (s Site) unfinishedName() *api.SiteNames {
+	var req api.SiteApply
+	if s.Status() != SiteAttention || s.Job.Op != api.OpSiteApply || json.Unmarshal(s.Job.Payload, &req) != nil || req.Main != s.Spec.Main {
+		return nil // after a failure, the site can be called as before again
+	}
+	return req.Before
+}
+
+// Unnamed reports whether it is not certain yet that the server has the name of the site: the job for that, or the one that creates
+// the site, has not succeeded. As long as that is so, nobody can say what another name takes the place of.
+func (s Site) Unnamed() bool {
+	return s.Status() == SiteAttention && (s.Creating() || s.unfinishedName() != nil)
+}
+
 // Restored reports whether the last job was to bring the site back from a backup. Once that has
 // ended, the settings, cron jobs, SSH keys, instances of Redis and programs here are those from before. Nothing
 // may apply them then: if the site is back, those of the server take their place, see ReplaceSite.
@@ -177,7 +192,8 @@ func (s *Store) createSite(ctx context.Context, req api.SiteApply, title Title, 
 // ErrNotFound, ErrSiteBusy, ErrHasRedis, ErrHasPrograms and *ErrDomainTaken.
 //
 // Names that the site gives up stay its own until the job has succeeded, because the
-// server answers for them until then, and goes on to do so if the job fails.
+// server answers for them until then, and goes on to do so if the job fails. If that was to give the site another name, it is called
+// as before again then.
 func (s *Store) UpdateSite(ctx context.Context, id, version int64, change func(*api.SiteSpec), title Title, actorID int64, now time.Time) (Site, error) {
 	return s.updateSite(ctx, id, version, change, false, false, title, actorID, now)
 }
@@ -241,7 +257,7 @@ func (s *Store) updateSite(ctx context.Context, id, version int64, change func(*
 		if err := insertNames(ctx, tx, id, spec); err != nil {
 			return err
 		}
-		payload, err := json.Marshal(api.SiteApply{SiteSpec: spec, Existing: !create, New: isNew, NoWiderNetwork: noWider && !spec.Enabled})
+		payload, err := json.Marshal(api.SiteApply{SiteSpec: spec, Existing: !create, New: isNew, NoWiderNetwork: noWider && !spec.Enabled, Before: namesBefore(site, spec)})
 		if err != nil {
 			return err
 		}
@@ -335,6 +351,45 @@ func forgetDeletedSites(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM sites WHERE EXISTS (
 		SELECT 1 FROM jobs WHERE jobs.id = last_job_id AND op = ? AND status = 'succeeded')`, api.OpSiteDelete)
 	return err
+}
+
+// namesBefore returns what a site is called as long as the job for spec has not succeeded, or nil if that does not change its name.
+func namesBefore(site Site, spec api.SiteSpec) *api.SiteNames {
+	before := site.Spec.AllNames()
+	if names := site.unfinishedName(); names != nil {
+		before = *names // that one can still be what the server has, and what the application knows
+	}
+	if before.Main == spec.Main {
+		return nil
+	}
+	return &before
+}
+
+// takeNamesBack gives a site its earlier names again after a job that was to give it another one and has failed. The next change of
+// anything would bring the new one along otherwise.
+func takeNamesBack(ctx context.Context, tx *sql.Tx, jobID int64) error {
+	site, err := siteBy(ctx, tx, "last_job_id", jobID)
+	if errors.Is(err, ErrNotFound) || err == nil && site.Job.Op != api.OpSiteApply {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var req api.SiteApply
+	if err := json.Unmarshal(site.Job.Payload, &req); err != nil {
+		return err
+	}
+	if req.Before == nil {
+		return nil
+	}
+	data, err := json.Marshal(site.Spec.Called(*req.Before))
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE sites SET spec = ? WHERE id = ?", string(data), site.ID); err != nil {
+		return err
+	}
+	return releaseNames(ctx, tx, jobID)
 }
 
 // releaseNames makes the names available that a site has given up, once this job has

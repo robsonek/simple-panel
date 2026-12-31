@@ -335,12 +335,22 @@ func (a *Agent) applyRequested(ctx context.Context, req api.SiteApply, p rpc.Pro
 	if req.NoWiderNetwork {
 		ctx = context.WithValue(ctx, noWiderKey{}, true)
 	}
-	return a.applyCertified(ctx, req.SiteSpec, p)
+	err := a.applyCertified(ctx, req.SiteSpec, p)
+	if err != nil && req.Before != nil && a.hasName(req.SiteSpec) {
+		err = rpc.InForce(err)
+	}
+	return struct{}{}, err
+}
+
+// hasName reports whether the server calls a site as spec does, or may do that.
+func (a *Agent) hasName(spec api.SiteSpec) bool {
+	now, err := a.loadSpec(specPath(spec.Domain))
+	return err != nil || now != nil && now.Name() == spec.Name()
 }
 
 // applyCertified is applySite with the certificate. It takes changeLock itself, and not for the time
 // that a certificate needs.
-func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (struct{}, error) {
+func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Progress) error {
 	// Whoever changes something else than the names or the kind of certificate has not asked for one. If the present settings
 	// cannot be read, applySite says so.
 	when := afterward
@@ -349,10 +359,10 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 	}
 	ctx, err := a.applyNamed(ctx, spec, p)
 	if err != nil {
-		return struct{}{}, err
+		return err
 	}
 	a.certifyApplied(ctx, spec, when, p)
-	return struct{}{}, nil
+	return nil
 }
 
 // applySite brings the server to a spec. The caller has changeLock.

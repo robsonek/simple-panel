@@ -39,6 +39,7 @@ type jobView struct {
 	Wait     *jobs.Wait // what else it is waiting for, if anything
 	Why      texts.Text // it does that
 	Result   resultPage // once it has ended
+	Step     *nameStep  // that is left once a site has another name
 	Seen     string     // changes whenever there is something new to show
 	Fragment bool       // the block replaces an earlier one
 }
@@ -196,6 +197,9 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 	view := jobView{Job: job, Log: log, Seen: fmt.Sprintf("%s-%d", job.Status, len(log))}
 	if !view.Active() {
 		if view.Result, err = s.resultOf(r.Context(), job); err != nil {
+			return jobView{}, err
+		}
+		if view.Step, err = s.stepAfter(r.Context(), job, view.Result.Path); err != nil {
 			return jobView{}, err
 		}
 	}

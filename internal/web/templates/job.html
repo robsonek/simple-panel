@@ -41,6 +41,20 @@
       {{with .Result}}{{if .Path}}<p class="job-next"><a class="btn btn-primary" href="{{.Path}}">{{say .Label}}</a></p>{{end}}{{end}}
     </div>
   </section>
+  {{with .Step -}}
+  <section class="card-body" aria-labelledby="step-title">
+    <h2 id="step-title">{{text "job.one_step"}}</h2>
+    <div>
+      {{if .Commands -}}
+      <p>{{text "job.wordpress_address" "ssh" .SSH}}</p>
+      <pre class="commands" id="step-commands">{{.Commands}}</pre>
+      {{template "copy" (args "id" "step-commands")}}
+      {{- else -}}
+      <p class="mb-0">{{text "job.other_address"}}</p>
+      {{- end}}
+    </div>
+  </section>
+  {{end -}}
   <section class="card-body" aria-labelledby="log-title">
     <h2 id="log-title">{{text "job.log"}}</h2>
     {{if .Log -}}

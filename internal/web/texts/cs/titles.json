@@ -61,6 +61,8 @@
   "restore_site": "Obnovení webu {site} ze zálohy {backup} ze dne {time}",
   "site_create": "Vytvoření webu {site}",
   "site_change": "Změna webu {site}",
+  "site_name": "Změna názvu webu {site} na {name}",
+  "site_former": "Odebrání dřívějšího názvu {name} webu {site}",
   "site_apply": "Použití nastavení webu {site}",
   "site_recreate": "Opětovné vytvoření webu {site}",
   "site_delete": "Smazání webu {site}",

@@ -312,10 +312,13 @@ func TestRunScriptBuildsPackagesForThoseWhoNeedThem(t *testing.T) {
 }
 
 func TestRunScriptBuildsTheReleaseForThoseWhoNeedIt(t *testing.T) {
-	for pattern, want := range map[string]bool{"TestUpgradeFromVersion080": true, "TestPackageInstall": false} {
+	const first, later = "simple-panel_released.deb", "simple-panel_released-0.8.2.deb"
+	for pattern, want := range map[string][2]bool{
+		"TestUpgradeFromVersion080": {true, false}, "TestTLSUpgradeFromVersion082": {false, true}, "UpgradeFromVersion": {true, true}, "TestPackageInstall": {false, false},
+	} {
 		out, status, calls := runScript(t, "1", pattern, false)
-		if got := strings.Contains(calls, "simple-panel_released.deb"); status != 0 || got != want {
-			t.Errorf("%s: status %d, the package of the release was built = %v, want %v\n%s", pattern, status, got, want, out)
+		if got := [2]bool{strings.Contains(calls, first), strings.Contains(calls, later)}; status != 0 || got != want {
+			t.Errorf("%s: status %d, the packages of 0.8.0 and 0.8.2 were built: %v, want %v\n%s", pattern, status, got, want, out)
 		}
 	}
 }

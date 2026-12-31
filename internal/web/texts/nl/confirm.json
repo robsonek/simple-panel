@@ -30,6 +30,8 @@
   "do_change_the_program": "Programma wijzigen",
   "do_change_the_schedule_of_the_backups": "Back-upschema wijzigen",
   "do_change_the_site": "Website wijzigen",
+  "do_change_the_name": "Naam van de website wijzigen",
+  "do_remove_the_earlier_name": "Eerdere naam verwijderen",
   "do_change_who_reaches_ssh": "Wijzigen wie SSH kan bereiken",
   "do_change_who_reaches_the_port": "Wijzigen wie de poort kan bereiken",
   "do_close_the_port": "Poort sluiten",
