@@ -30,7 +30,6 @@ const (
 	needPHP       = "php"       // that its packages stay as they are
 	needSite      = "site "     // and the domain
 	needVersion   = "php "      // and the version
-	needEmail     = "email"     // that the last address is the one that counts
 )
 
 // needs reads what a job needs from its request.
@@ -76,8 +75,6 @@ func needs(job store.Job) []need {
 		list = append(list, need{needPackages, true}, need{needVersion + req.Version, true})
 	case api.OpProgramsApply, api.OpProgramRestart: // what starts runs with the PHP of the site
 		list = append(list, need{needPHP, false})
-	case api.OpTLSEmail:
-		list = append(list, need{needEmail, true})
 	}
 	if req.PHP != nil {
 		list = append(list, need{needPHP, false}, need{needVersion + req.PHP.Version, false})
@@ -113,13 +110,12 @@ const (
 	StopsDatabases Reason = "databases"   // which one of them needs
 	OnePackageJob  Reason = "packages"    // changes them, and no service is restarted meanwhile
 	PHPIsUpdated   Reason = "php"         // so nothing starts with it
-	SameEmail      Reason = "email"       // for Let's Encrypt
 	OneChange      Reason = "one change"  // at a time
 	EnoughLongOnes Reason = "enough long" // see MaxLong
 )
 
 // Reasons has all of them.
-var Reasons = []Reason{SameSite, SameVersion, RunsAlone, StopsDatabases, OnePackageJob, PHPIsUpdated, SameEmail, OneChange, EnoughLongOnes}
+var Reasons = []Reason{SameSite, SameVersion, RunsAlone, StopsDatabases, OnePackageJob, PHPIsUpdated, OneChange, EnoughLongOnes}
 
 // plan returns the waiting jobs that can start now, and for each of the others what it waits
 // for. unfinished are all jobs that wait or run, the oldest first.
@@ -188,6 +184,5 @@ func because(other store.Job, what string) Wait {
 		needDatabases: StopsDatabases,
 		needPackages:  OnePackageJob,
 		needPHP:       PHPIsUpdated,
-		needEmail:     SameEmail,
 	}[what]}
 }

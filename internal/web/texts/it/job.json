@@ -25,7 +25,6 @@
   "stops_databases": "Una delle due ha bisogno di MariaDB, che l’altra può arrestare.",
   "one_package_job": "I pacchetti possono essere modificati da una sola operazione alla volta, e intanto non viene riavviato alcun servizio.",
   "php_is_updated": "I pacchetti di PHP sono in aggiornamento.",
-  "same_email": "Entrambe cambiano l’indirizzo e-mail per Let’s Encrypt.",
   "one_change": "Il server esegue una modifica alla volta.",
   "enough_long_ones": {"one": "Può essere in corso al massimo {n} operazione che può durare a lungo.", "many": "Possono essere in corso insieme al massimo {n} operazioni che possono durare a lungo.", "other": "Possono essere in corso insieme al massimo {n} operazioni che possono durare a lungo."},
   "go_to_page": "Vai alla pagina {page}",

@@ -25,7 +25,6 @@
   "stops_databases": "Una de ellas necesita MariaDB, y la otra puede detenerlo.",
   "one_package_job": "Solo una operación a la vez puede cambiar paquetes, y mientras tanto no se reinicia ningún servicio.",
   "php_is_updated": "Se están actualizando los paquetes de PHP.",
-  "same_email": "Ambas cambian la dirección de correo para Let's Encrypt.",
   "one_change": "El servidor hace un solo cambio a la vez.",
   "enough_long_ones": {"one": "Como máximo {n} operación que puede tardar mucho se ejecuta a la vez.", "many": "Como máximo {n} de operaciones que pueden tardar mucho se ejecutan a la vez.", "other": "Como máximo {n} operaciones que pueden tardar mucho se ejecutan a la vez."},
   "go_to_page": "Ir a la página {page}",

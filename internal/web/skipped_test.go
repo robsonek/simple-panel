@@ -282,12 +282,8 @@ func (p *serverPanel) wantNothingTakenForGone(more map[string]func() (undo func(
 			}
 		}
 	}
-	// New certificates and another address are ordered.
-	email, err := ident.ParseEmail("ola@example.com")
-	if err != nil {
-		p.t.Fatal(err)
-	}
-	ordered := []store.NewJob{{Op: api.OpTLSEmail, Title: "x", Payload: mustJSON(p.t, api.TLSEmail{Email: email})}}
+	// New certificates are ordered.
+	var ordered []store.NewJob
 	for _, site := range sites {
 		ordered = append(ordered, store.NewJob{Op: api.OpTLSIssue, Title: "x", Payload: mustJSON(p.t, api.SiteRef{Domain: site.Spec.Domain})})
 	}
@@ -399,10 +395,6 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	email, err := ident.ParseEmail("ola@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
 	// A restore turns the site off for as long as it takes.
 	off := func(p *fullSitePanel) {
 		p.services.Services[4].State, p.services.Services[4].Since = api.ServiceStopped, p.time.Add(-time.Hour)
@@ -467,10 +459,6 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 		"a site gets its first certificate": {func(p *fullSitePanel) {
 			p.certs.Certificates[1] = api.UsedCertificate{Site: &p.site.Spec.Domain}
 			apply(p)
-		}, 0},
-		"Let's Encrypt gets another address": {func(p *fullSitePanel) {
-			p.status.Email, p.status.EmailPending = "ola@example.com", true
-			job(p, api.OpTLSEmail, api.TLSEmail{Email: email})
 		}, 0},
 	} {
 		p := newFullSitePanel(t)

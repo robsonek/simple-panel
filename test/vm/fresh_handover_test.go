@@ -29,7 +29,7 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 		output(t, "/usr/bin/systemctl", "restart", "ssh.service")
 		path, public := newKey(t, "firstadmin")
 		key = path
-		out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+		out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 		for _, name := range []string{"UID_MAX", "GID_MAX"} { // or the next account after a site has the number of one
 			if lines := regexp.MustCompile(`(?m)^`+name+`\s.*$`).FindAllString(string(readOptional("/etc/login.defs")), -1); len(lines) != 1 || strings.Fields(lines[0])[1] != "19999" {
 				t.Errorf("the highest number of an account: %q", lines)

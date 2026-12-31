@@ -27,7 +27,6 @@
   "stops_databases": "Birine MariaDB gerekiyor, diğeri ise onu durdurabilir.",
   "one_package_job": "Paketleri aynı anda yalnızca bir işlem değiştirebilir ve bu sırada hiçbir hizmet yeniden başlatılmaz.",
   "php_is_updated": "PHP paketleri güncelleniyor.",
-  "same_email": "İkisi de Let's Encrypt için e-posta adresini değiştiriyor.",
   "one_change": "Sunucu aynı anda tek bir değişiklik yapar.",
   "enough_long_ones": {"one": "Uzun sürebilen işlemlerden aynı anda en fazla {n} tanesi çalışır.", "other": "Uzun sürebilen işlemlerden aynı anda en fazla {n} tanesi çalışır."},
 

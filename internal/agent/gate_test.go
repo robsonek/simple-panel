@@ -46,7 +46,7 @@ func (s *server) wantGate(when string, users ...string) {
 
 func TestTheGateCanBeTurnedOnAndOff(t *testing.T) {
 	s := installed(t)
-	const setup = `{"Domain": "panel.example", "Email": "a@example.com", "AdminUser": "admin", "NoGate": true, "Finished": true}`
+	const setup = `{"Domain": "panel.example", "AdminUser": "admin", "NoGate": true, "Finished": true}`
 	s.write(SetupPath, setup)
 	if !s.RenewFiles(t.Context()) {
 		t.Fatalf("%+v", s.renewal)

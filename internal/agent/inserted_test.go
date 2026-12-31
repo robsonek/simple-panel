@@ -32,7 +32,6 @@ var templateData = map[string]any{
 	"program.service":     programTemplate{},
 	"network.nft":         networkData{},
 	"network.service":     "",
-	"nftables.service":    "",
 	"network-site.conf":   false,
 	"redis.conf":          redisTemplate{},
 	"redis.service":       redisTemplate{},

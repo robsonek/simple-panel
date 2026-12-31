@@ -117,18 +117,6 @@
   <div class="card-body">
     <h2 id="more-title">{{text "server.more"}}</h2>
     <ul class="rows">
-      {{if .Server -}}
-      <li id="email-title">
-        {{with index .About "email-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
-        <details class="fold-row"{{if .EmailError}} open{{end}}>
-          <summary><span class="row-line"><span>{{text "server.email"}}</span> <span class="fact">{{if .Server.EmailUnknown}}{{text "server.not_known"}}{{else}}{{or .Server.Email (text "server.no_address_yet")}}{{end}}</span> <span class="btn btn-sm">{{text "server.change"}}</span></span></summary>
-          <form method="post" action="/server/email">
-            {{template "field" (args "name" "email" "label" (text "server.email_address") "value" .Email "maxlength" 254 "autocomplete" "email" "error" .EmailError "hint" (text "server.email_hint"))}}
-            <button class="btn">{{text "server.change_address"}}</button>
-          </form>
-        </details>
-      </li>
-      {{- end}}
       {{with .Access -}}
       {{$form := $view.Gate -}}
       <li id="gate-title">

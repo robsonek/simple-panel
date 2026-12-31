@@ -100,15 +100,8 @@ func (a *Agent) machine() api.ServerStatus {
 	s := api.ServerStatus{CPUs: runtime.NumCPU(), Boot: a.bootID(), Reboot: a.rebootNeeded(), Load: [3]float64{-1, -1, -1}}
 	if setup, err := a.panelSetup(); err != nil {
 		slog.Warn("cannot read the record of the setup", "error", err)
-		s.EmailUnknown = true
 	} else {
-		s.Email, s.Panel = setup.Email, setup.Domain
-	}
-	if kind, err := a.unfinished(emailMarker); err != nil {
-		slog.Warn("cannot tell whether Let's Encrypt has the e-mail address", "error", err)
-		s.EmailUnknown = true
-	} else {
-		s.EmailPending = kind != ""
+		s.Panel = setup.Domain
 	}
 	s.MemoryMB, s.FreeMB = a.memoryMB()
 	if data, err := os.ReadFile(a.at("/proc/loadavg")); err == nil {
@@ -414,10 +407,14 @@ func (a *Agent) mayReboot(ctx context.Context) (release func(), err error) {
 	return releaseAll, nil
 }
 
+// DamagedSetup is the error about a SetupPath that cannot be read.
+func DamagedSetup(err error) error {
+	return &sysrun.DamagedError{Path: SetupPath, Err: err, Lost: "It asks again for what it was told, such as the domain of the panel"}
+}
+
 // panelSetup is what the agent needs of SetupPath. Before the setup it is empty.
 type panelSetup struct {
 	Domain ident.Domain `json:",omitzero"` // at which the panel answers, or unset
-	Email  string       // for Let's Encrypt
 	// NoGate: nginx asks for no password in front of the panel. It is this way round so that a record without
 	// a word about it never takes a password away.
 	NoGate  bool
@@ -436,7 +433,8 @@ func (a *Agent) panelSetup() (panelSetup, error) {
 		return setup, err
 	}
 	if err := json.Unmarshal(data, &setup); err != nil {
-		return panelSetup{}, fmt.Errorf("%s: %w", SetupPath, err)
+		damaged := DamagedSetup(err)
+		return panelSetup{}, rpc.Failed(damaged.Error(), damaged)
 	}
 	return setup, nil
 }

@@ -281,7 +281,7 @@ For the first release, or to try a new installation, on a clean Debian 13:
 curl -fsSL https://packages.example.com/install.sh | sudo bash
 ```
 
-The setup asks for the domain of the panel, an e-mail address and your public SSH key. Then:
+The setup asks for the domain of the panel and your public SSH key. Then:
 
 ```sh
 simple-panel version

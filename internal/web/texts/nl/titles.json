@@ -34,7 +34,6 @@
   "updates_install": "Updates van {sources} installeren",
   "updates_off": "Automatische updates van {source} uitschakelen",
   "updates_on": "Automatische updates van {source} inschakelen",
-  "email": "E-mailadres voor Let's Encrypt wijzigen in {email}",
   "gate": "Wachtwoord vóór het paneel instellen, met gebruikersnaam {user}",
   "gate_except": "Wijzigen wie het wachtwoord vóór het paneel moet invoeren, met gebruikersnaam {user}",
   "gate_off": "Wachtwoord vóór het paneel verwijderen",

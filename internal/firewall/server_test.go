@@ -1171,3 +1171,28 @@ func (h *host) others(want Wanted, ssh []int) (names []string) {
 	}
 	return names
 }
+
+// Without the file, the list for SSH is what the rules of ufw say, in the form in which the page writes it.
+func TestTheListForSSHWithoutItsFile(t *testing.T) {
+	h := newHost(t)
+	networks := func(texts ...string) (list []netip.Prefix) {
+		for _, text := range texts {
+			list = append(list, netip.MustParsePrefix(text))
+		}
+		return list
+	}
+	for _, tt := range []struct{ wanted, read []netip.Prefix }{
+		{networks("2001:db8::/32", "198.51.100.7/32", "192.0.2.128/25", "192.0.2.0/25"), networks("192.0.2.0/24", "198.51.100.7/32", "2001:db8::/32")},
+		{nil, nil},
+	} {
+		if err := h.server().Clean(t.Context(), Wanted{SSH: tt.wanted}, []int{22, 2222}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(h.root, Path)); err != nil {
+			t.Fatal(err)
+		}
+		if want, there, err := h.server().Read(); err != nil || there || !slices.Equal(want.SSH, tt.read) {
+			t.Errorf("%v is read as %v, %v, %v", tt.wanted, want.SSH, there, err)
+		}
+	}
+}

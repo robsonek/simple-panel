@@ -1122,15 +1122,21 @@ func checkShellIsTaken(t *testing.T, ola visitorOf, public string) {
 	// forget returns an open session that is not in the sandbox.
 	forget := func() (ended chan error) {
 		t.Helper()
-		if err := os.Rename(siteDropIn, away); err != nil {
-			t.Fatal(err)
-		}
-		reload()
-		if err := os.Rename(away, siteDropIn); err != nil {
-			t.Fatal(err)
-		}
-		if shell() != "/bin/sh" {
-			t.Fatalf("the shell is %s, so this proves nothing", shell())
+		for again := false; ; again = true {
+			if err := os.Rename(siteDropIn, away); err != nil {
+				t.Fatal(err)
+			}
+			reload()
+			if err := os.Rename(away, siteDropIn); err != nil {
+				t.Fatal(err)
+			}
+			if shell() == "/bin/sh" {
+				break
+			}
+			if again {
+				t.Fatalf("the shell is %s, so this proves nothing", shell())
+			}
+			mustApply(t, a) // the agent has looked right in between, which it does every five minutes
 		}
 		session, _, out := ola.start("ls -d /var/www/b.test; echo in; sleep 600") // which nobody may list
 		eventually(t, "there is a session without the sandbox", func() bool { return strings.Contains(out.String(), "in\n") })
@@ -1391,7 +1397,7 @@ func TestSetupSiteSSH(t *testing.T) {
 	outsideNetwork(t)
 	adminKey, adminPublic := newKey(t, "admin")
 	key, public := newKey(t, "ola")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", adminPublic)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", adminPublic)
 	admin := func(command string) string {
 		t.Helper()
 		out, err := ssh(t, clientIP(3), "admin@"+serverIP, proof{key: adminKey}, command)

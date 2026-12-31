@@ -113,18 +113,20 @@ type sandbox struct {
 	t                        *testing.T
 	script, tmp              string
 	keyring, source, pinning string
+	terminal                 string // what somebody types
 }
 
 func newSandbox(t *testing.T, aptGet string) sandbox {
 	t.Helper()
 	root := t.TempDir()
 	s := sandbox{server: newServer(t, "0", "debian", "13", "amd64"), t: t, tmp: filepath.Join(root, "tmp"),
-		keyring: filepath.Join(root, "keyring.asc"), source: filepath.Join(root, "simple-panel.sources"), pinning: filepath.Join(root, "simple-panel.pref")}
+		keyring: filepath.Join(root, "keyring.asc"), source: filepath.Join(root, "simple-panel.sources"), pinning: filepath.Join(root, "simple-panel.pref"), terminal: filepath.Join(root, "tty")}
+	s.types("y\n")
 	if err := os.Mkdir(s.tmp, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s.script = renderedInstall(t)
-	for name, path := range map[string]string{"keyring": s.keyring, "source_list": s.source, "preferences": s.pinning} {
+	for name, path := range map[string]string{"keyring": s.keyring, "source_list": s.source, "preferences": s.pinning, "terminal": s.terminal} {
 		line := regexp.MustCompile(`(?m)^` + name + `=.*$`)
 		if !line.MatchString(s.script) {
 			t.Fatalf("install.sh sets no %s", name)
@@ -143,6 +145,47 @@ func newSandbox(t *testing.T, aptGet string) sandbox {
 		}
 	}
 	return s
+}
+
+func (s sandbox) types(answer string) {
+	s.t.Helper()
+	if err := os.WriteFile(s.terminal, []byte(answer), 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// One question comes before anything changes, and nothing but a yes goes on.
+func TestInstallAsksFirst(t *testing.T) {
+	const question = "Is this a fresh Debian 13? SimplePanel sets up this server in its own way and overwrites\nthe settings that are there. [y/N] "
+	for name, tt := range map[string]struct {
+		answer       string
+		prepare      func(s sandbox)
+		args         []string
+		asks, goesOn bool
+	}{
+		"yes":               {answer: "Yes\n", asks: true, goesOn: true},
+		"y":                 {answer: "y\n", asks: true, goesOn: true},
+		"no":                {answer: "n\n", asks: true},
+		"only return":       {answer: "\n", asks: true},
+		"the end":           {asks: true},
+		"something else":    {answer: "yellow\n", asks: true},
+		"no terminal":       {prepare: func(s sandbox) { os.Remove(s.terminal) }},
+		"interrupted":       {answer: "n\n", prepare: func(s sandbox) { os.WriteFile(s.source, []byte("x"), 0o600) }, goesOn: true},
+		"without questions": {answer: "n\n", args: []string{"--non-interactive"}, goesOn: true},
+	} {
+		s := newSandbox(t, "exit 0")
+		s.types(tt.answer)
+		if tt.prepare != nil {
+			tt.prepare(s)
+		}
+		out, ran, err := s.run(t, s.script, tt.args...)
+		if strings.Contains(out, question) != tt.asks || (err == nil) != tt.goesOn || strings.Contains(ran, "apt-get") != tt.goesOn || strings.Contains(ran, "simple-panel setup") != tt.goesOn {
+			t.Errorf("%s: %v\n%s\n%s", name, err, out, ran)
+		}
+		if !tt.goesOn && (s.files() != [3]string{} || !strings.Contains(out, "nothing was changed") && name != "no terminal") {
+			t.Errorf("%s: something was changed: %s", name, out)
+		}
+	}
 }
 
 // files are those install.sh writes; "" means that one is not there.
@@ -295,7 +338,7 @@ func TestInstallTruncatedDoesNothing(t *testing.T) {
 	// it writes anything on the machine of this test.
 	s := newServer(t, "0", "debian", "13", "armhf")
 	script := renderedInstall(t)
-	if _, ran, _ := s.run(t, script, "--email", "a@example.com"); !strings.Contains(ran, "dpkg") {
+	if _, ran, _ := s.run(t, script, "--domain", "a.example.com"); !strings.Contains(ran, "dpkg") {
 		t.Fatalf("the whole script ran nothing, so this test proves nothing:\n%s", ran)
 	}
 	var cuts []int
@@ -307,7 +350,7 @@ func TestInstallTruncatedDoesNothing(t *testing.T) {
 		cuts = append(cuts, n)
 	}
 	for _, n := range cuts {
-		if out, ran, _ := s.run(t, script[:n], "--email", "a@example.com"); ran != "" {
+		if out, ran, _ := s.run(t, script[:n], "--domain", "a.example.com"); ran != "" {
 			t.Errorf("cut after %d bytes, it ran:\n%s%s\nend of the script: %q", n, ran, out, script[max(0, n-40):n])
 		}
 	}

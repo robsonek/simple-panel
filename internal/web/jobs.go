@@ -176,8 +176,6 @@ func whyItWaits(wait jobs.Wait) texts.Text {
 		return texts.Of("job.one_package_job")
 	case jobs.PHPIsUpdated:
 		return texts.Of("job.php_is_updated")
-	case jobs.SameEmail:
-		return texts.Of("job.same_email")
 	case jobs.OneChange:
 		return texts.Of("job.one_change")
 	case jobs.EnoughLongOnes:

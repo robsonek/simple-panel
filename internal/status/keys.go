@@ -62,7 +62,6 @@ var Keys = map[string]string{
 	"program-differs":    "a program is missing, was not deleted, is not known to the panel, or has other settings than there",
 	"files-outdated":     "files of the panel could not be written",
 	"files-attention":    "something else about the files of the panel is not as it should be",
-	"email-pending":      "Let's Encrypt may still have the earlier e-mail address",
 	"notify-failed":      "no mails about problems go out",
 	"notify-stopped":     "nobody looks for problems to send a mail about",
 	"updates-unknown":    "it is not known which updates are pending",

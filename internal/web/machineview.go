@@ -191,7 +191,7 @@ func (h *health) unknownHere() []unchecked {
 		}
 	}
 	if h.Server == nil { // the same answer has all of this
-		for _, what := range []texts.Text{texts.Of("unchecked.load_and_memory"), texts.Of("unchecked.email")} {
+		for _, what := range []texts.Text{texts.Of("unchecked.load_and_memory")} {
 			add(what, h.whyNot(texts.Of("unchecked.disks")))
 		}
 	}

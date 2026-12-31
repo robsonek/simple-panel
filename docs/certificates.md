@@ -1,6 +1,6 @@
 # Certificates
 
-With a certificate, browsers open a site over `https` without a warning. The panel gets one from Let's Encrypt for every new site, and renews it by itself.
+With a certificate, browsers open a site over `https` without a warning. The panel gets one from Let's Encrypt for every new site, and renews it by itself. If one ends soon nevertheless, the panel warns you, on the **Dashboard** and [by mail](notifications.md): Let's Encrypt writes to nobody.
 
 ## Getting a certificate
 
@@ -52,4 +52,4 @@ The certificates that the panel orders or makes have a key on the elliptic curve
 
 ## The certificate of the panel
 
-It comes in the same way, if the panel has a domain. See [Another domain or e-mail address](access.md#another-domain-or-e-mail-address).
+It comes in the same way, if the panel has a domain. See [Another domain](access.md#another-domain).

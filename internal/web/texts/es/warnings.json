@@ -254,8 +254,6 @@
   "mails_fail_text": "Hasta entonces, los problemas nuevos solo aparecen aquí. Si los ajustes son correctos, el próximo intento se hará automáticamente. Para corregirlos, usa `notify setup` en lugar de `notify test`. Ejecuta en el servidor:",
   "nobody_looks": "No se están buscando problemas de los que avisar por correo",
   "nobody_looks_text": "El temporizador que lo hace está desactivado, o lleva una hora sin dar resultado. Hasta que eso se resuelva, los problemas nuevos solo aparecen aquí. Para activarlo de nuevo, ejecuta en el servidor:",
-  "email_pending": "Puede que Let's Encrypt aún tenga la dirección de correo anterior",
-  "email_pending_text": "El panel tiene {email}, pero la cuenta en Let's Encrypt aún no la ha recibido, o no se sabe. Cambia la dirección de nuevo. El último intento dice qué lo impidió.",
   "files_old": "No se pudieron escribir algunos archivos del panel",
   "files_old_text": "Siguen como estaban, así que los sitios funcionan como antes. El panel lo intenta de nuevo por sí solo.",
   "files_odd": "Algo en los archivos del panel no está como debería"

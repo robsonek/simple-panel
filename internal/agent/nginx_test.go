@@ -111,7 +111,7 @@ func TestUpdateNginxBaseAfterAnUpgrade(t *testing.T) {
 	if done := s.RenewFiles(t.Context()); !done || len(s.lines()) > 0 || s.read(nginxConf) == want {
 		t.Errorf("before the end of the setup: %v, %q", done, s.lines())
 	}
-	s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+	s.write(SetupPath, `{"Finished": true}`)
 	// The name servers are not part of the version: at the start of the system they
 	// may not be known yet.
 	s.write("/etc/resolv.conf", "")
@@ -172,7 +172,7 @@ func TestUploadsWaitForTheVirtualHostOfThePanel(t *testing.T) {
 	s := newServer(t)
 	s.running[nginxService] = true
 	d := domain(t, "panel.example")
-	s.write(SetupPath, `{"Domain": "panel.example", "Email": "a@example.com", "Finished": true}`)
+	s.write(SetupPath, `{"Domain": "panel.example", "Finished": true}`)
 	s.write(PanelVhost, strings.Replace(string(PanelVhostConf(PanelHost{Domain: d})), "proxy_request_buffering", "# proxy_request_buffering", 1))
 	site := staticSite(t, "a.test")
 	s.apply(site)
@@ -267,7 +267,7 @@ func TestARenewalWritesTheNameServersOfTheSystem(t *testing.T) {
 		s.running[nginxService] = true
 		spec := proxySite(t, "name.test", "http://app.example.com")
 		s.apply(spec)
-		s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+		s.write(SetupPath, `{"Finished": true}`)
 		s.write(nginxConf, strings.Replace(s.read(nginxConf), "resolver 127.0.0.53;", "resolver ns.example.com 10.0.0.300;", 1))
 		s.write("/etc/resolv.conf", resolv)
 		var log strings.Builder
@@ -303,7 +303,7 @@ func TestNginxKeepsItsNameServersWhileThereAreNoOthers(t *testing.T) {
 		for _, gone := range []bool{false, true} {
 			s := newServer(t)
 			s.running[nginxService] = true
-			s.write(SetupPath, `{"Email": "a@example.com", "Finished": true}`)
+			s.write(SetupPath, `{"Finished": true}`)
 			s.write(nginxConf, strings.Replace(s.read(nginxConf), "    resolver 127.0.0.53;\n", tt.line, 1))
 			s.write("/etc/resolv.conf", "")
 			if gone {

@@ -18,7 +18,7 @@ Pliki samego panelu nie są na to miejscem: zapisuje je od nowa w ciągu sześci
 | Logi innych programów | `/etc/logrotate.d/own` | Przy następnej rotacji |
 | Aktualizacje | `/etc/apt/apt.conf.d/99-own` | Przy następnym uruchomieniu |
 
-Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB, dzięki któremu z bazami danych nie można połączyć się z zewnątrz. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
+Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB: panel ustawia go sam. Dzięki niemu z bazami danych nie można połączyć się z zewnątrz, a gdy któraś ma [bezpośredni dostęp](databases.md#direct-access), dba o to zapora. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
 
 ## Dyrektywy dla nginx
 
@@ -94,7 +94,7 @@ Potem uruchom ponownie fail2ban na stronie **Serwer** w części **Usługi**.
 
 ## Reguły nftables
 
-Jeśli oprócz zapory panelu używasz reguł `nftables`, umieść je we własnej tabeli. Tabela `simple_panel` należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. `flush ruleset` usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem `sudo ufw reload && sudo systemctl restart fail2ban`. Przez chwilę, a jeśli agent nie działa, to dopóki znów nie zacznie działać, witryny [mogą łączyć się ze wszystkim](sites.md#what-a-site-reaches).
+Jeśli oprócz zapory panelu używasz reguł `nftables`, umieść je we własnej tabeli. Wczytuj ją własną usługą: instalator wyłącza `nftables.service` i `firewalld.service`, które przy starcie lub zatrzymaniu usuwają reguły wszystkich innych. Tabela `simple_panel` należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. `flush ruleset` usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem `sudo ufw reload && sudo systemctl restart fail2ban`. Przez chwilę, a jeśli agent nie działa, to dopóki znów nie zacznie działać, witryny [mogą łączyć się ze wszystkim](sites.md#what-a-site-reaches).
 
 W dwóch przypadkach Twoja własna konfiguracja może odciąć witrynę od czegoś więcej, niż robi to panel:
 

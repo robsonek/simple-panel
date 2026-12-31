@@ -26,7 +26,6 @@
   "all_files": "tutti i file del pannello",
   "files_not_yet": "L’agente si è appena avviato e non li ha ancora controllati tutti.",
   "notify": "le notifiche per e-mail",
-  "email": "l’indirizzo e-mail per Let’s Encrypt",
   "settings": "le impostazioni del server",
   "clock": "se l’orologio è esatto",
   "clock_soon": "Il server si è appena avviato, e ci vogliono alcuni minuti prima che l’orologio sia regolato.",

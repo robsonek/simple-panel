@@ -106,7 +106,7 @@ func TestSSHConfirm(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	answers := []string{"setup", "--non-interactive", "--domain", "panel.test", "--email", "admin@example.com", "--admin-key", public}
+	answers := []string{"setup", "--non-interactive", "--domain", "panel.test", "--admin-key", public}
 	block("Match Group admin\nAllowGroups wheel\n")
 	if text, err := simplePanel(answers...); err == nil || !strings.Contains(text, `does not let the user admin in: `+blocks+` has the line "AllowGroups wheel" below "Match Group admin"`) {
 		t.Errorf("a block for the group of the administrator: %v\n%s", err, text)
@@ -269,16 +269,43 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	mustRun(t, "setup", "--non-interactive")
 	checkSSHClosed(t, true)
+	// It is gone, and passwords would be on again after the next start of sshd. The setup says so and leaves SSH alone.
+	time.Sleep(1100 * time.Millisecond) // systemd says when sshd was reloaded in seconds
+	if err := os.Remove(dropIn); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, dropIn+" is gone") || strings.Contains(out, "reload ssh") || exists(dropIn)() {
+		t.Errorf("the setup without the file of the panel: %v\n%s", err, out)
+	}
+	if out, err := refusedLogin("admin", proof{password: emergency}); err == nil || !strings.Contains(out, "Permission denied (publickey)") {
+		t.Errorf("a password, after the file of the panel was gone: %v %s", err, out)
+	}
+	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err != nil {
+		t.Errorf("confirm without the file of the panel: %v\n%s", err, text)
+	}
+	checkSSHClosed(t, true)
 	// Somebody has let root in again on purpose.
 	if err := os.WriteFile(dropIn, []byte("ExposeAuthInfo yes\nPasswordAuthentication no\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "SSH accepted logins of root again") {
-		t.Errorf("the setup does not say that it turned something off again:\n%s", out)
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "SSH accepts passwords or logins of root again") {
+		t.Errorf("the setup does not say that something is on again: %v\n%s", err, out)
+	}
+	if out, err := login("root", proof{key: rootKey}, "true"); err != nil {
+		t.Errorf("the setup has shut root out: %v %s", err, out)
+	}
+	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err != nil {
+		t.Errorf("confirm once more: %v\n%s", err, text)
 	}
 	checkSSHClosed(t, true)
 	if out, err := refusedLogin("root", proof{key: rootKey}); err == nil {
 		t.Errorf("root can log in again: %s", out)
+	}
+	// The server is started without an SSH server, and somebody runs the setup at the console.
+	output(t, "/usr/bin/systemctl", "stop", "ssh.service")
+	mustRun(t, "setup", "--non-interactive")
+	if out, err := login("admin", proof{key: key}, "true"); err != nil {
+		t.Errorf("SSH does not run again: %v %s", err, out)
 	}
 	// A Match block that would let root in is found, wherever it is.
 	if err := os.WriteFile("/etc/ssh/elsewhere.conf", []byte("Match User root\nPermitRootLogin yes\n"), 0o644); err != nil {
@@ -301,7 +328,7 @@ func TestSSHConfirm(t *testing.T) {
 	}
 	output(t, "/usr/bin/systemctl", "reload", "ssh.service")
 	eventually(t, "admin with a password", func() bool { _, err := login("admin", proof{password: emergency}, "true"); return err == nil })
-	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "\nThe server is ready.\n") || strings.Contains(string(out), "Letting sshd read its files again") {
+	if out := mustRun(t, "setup", "--non-interactive"); !strings.Contains(string(out), "\nThe server is ready.\n") {
 		t.Errorf("a Match block of the owner:\n%s", out)
 	}
 	if text, err := login("admin", proof{key: key}, "sudo simple-panel ssh confirm"); err == nil || !strings.Contains(text, "/etc/ssh/elsewhere.conf") {
@@ -328,7 +355,7 @@ func moveSSH(t *testing.T, key string, from, to int) {
 	}
 	refuses := func(name, text string, err error) {
 		t.Helper()
-		for _, want := range []string{fmt.Sprintf("listens on port %d,", from), fmt.Sprintf("says port %d", to), "open in the firewall"} {
+		for _, want := range []string{fmt.Sprintf("listens on port %d,", from), fmt.Sprintf("say port %d", to), "systemctl reload ssh"} {
 			if err == nil || !strings.Contains(text, want) {
 				t.Errorf("%s while sshd has not read its new port: no %q: %v\n%s", name, want, err, text)
 			}
@@ -380,25 +407,6 @@ func moveSSH(t *testing.T, key string, from, to int) {
 			t.Errorf("rules after \"ufw %s\" and the setup:\n%s", action, rules)
 		}
 	}
-
-	// A second SSH server that somebody has started on purpose. A later run respects that: it
-	// leaves SSH and its ports alone, does everything else, and names it.
-	second := exec.Command("/usr/sbin/sshd", "-D", "-p", "2300", "-o", "PidFile=none")
-	if err := second.Start(); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, "the second sshd listens", func() bool { return reachesHere(2300) })
-	text, err = simplePanel("setup", "--non-interactive")
-	for _, want := range []string{"Leaving SSH and its ports in the firewall alone", "The server is ready, except for:", fmt.Sprintf("another SSH server (PID %d", second.Process.Pid), "-p 2300", "port 2300"} {
-		if err != nil || !strings.Contains(text, want) {
-			t.Errorf("a second sshd: no %q: %v\n%s", want, err, text)
-		}
-	}
-	if rules := output(t, "/usr/sbin/ufw", "show", "added"); !strings.Contains(rules, fmt.Sprintf("allow %d/tcp", to)) || strings.Contains(rules, "2300") {
-		t.Errorf("rules after a run with a second sshd:\n%s", rules)
-	}
-	second.Process.Kill()
-	second.Wait()
 }
 
 func reachesHere(port int) bool {
@@ -495,7 +503,7 @@ func TestFail2ban(t *testing.T) {
 	}
 	_, public := newKey(t, "admin")
 	// An earlier run was killed before it got to the administrator.
-	record := fmt.Sprintf(`{"Email": "admin@example.com", "AdminUser": "admin", "AdminKey": %q, "EmergencyPassword": true, "NoGate": true}`, public)
+	record := fmt.Sprintf(`{"AdminUser": "admin", "AdminKey": %q, "EmergencyPassword": true, "NoGate": true}`, public)
 	if err := os.WriteFile("/etc/simple-panel/setup.json", []byte(record), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -632,46 +640,21 @@ func forge(t *testing.T, site api.SiteSpec, name, line string) {
 // checkRefusals tries servers on which the setup would lock somebody out.
 func checkRefusals(t *testing.T, public string) {
 	t.Helper()
-	const option, dropIn = "/etc/systemd/system/ssh.service.d/sp-test.conf", "/etc/ssh/sshd_config.d/10-sp-test.conf"
-	if err := os.MkdirAll(filepath.Dir(option), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		path, content string
-		restart       bool
-		want          []string
-	}{
-		{option, "[Service]\nExecStart=\nExecStart=/usr/sbin/sshd -D -p 2200\n", true, []string{"listens on port 2200", "says port 22"}},
-		{dropIn, "Port 2222\n", false, []string{"listens on port 22,", "says port 2222"}},
-		{dropIn, "AllowUsers root\n", true, []string{dropIn, `"AllowUsers root admin"`}},
-		{dropIn, "DenyUsers *@*\n", true, []string{dropIn, "delete it"}},
-	} {
-		if err := os.WriteFile(tt.path, []byte(tt.content), 0o644); err != nil {
+	const dropIn = "/etc/ssh/sshd_config.d/10-sp-test.conf"
+	for content, want := range map[string]string{"AllowUsers root\n": `"AllowUsers root admin"`, "DenyUsers *@*\n": "delete it"} {
+		if err := os.WriteFile(dropIn, []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		restart := func() {
-			output(t, "/usr/bin/systemctl", "daemon-reload")
-			output(t, "/usr/bin/systemctl", "reset-failed", "ssh.service") // so many restarts are not allowed
-			output(t, "/usr/bin/systemctl", "restart", "ssh.service")
-		}
-		if tt.restart {
-			restart()
-		}
 		before := etc(t)
-		text, err := simplePanel("setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
-		for _, want := range tt.want {
-			if err == nil || !strings.Contains(text, want) {
-				t.Errorf("with %q: no %q: %v\n%s", tt.content, want, err, text)
-			}
-		}
+		text, err := simplePanel("setup", "--non-interactive", "--admin-key", public)
 		if changed := different(before, etc(t)); len(changed) > 0 {
 			t.Errorf("the refused setup changed %v", changed)
 		}
-		if err := os.Remove(tt.path); err != nil {
-			t.Fatal(err)
+		if err == nil || !strings.Contains(text, dropIn) || !strings.Contains(text, want) {
+			t.Errorf("with %q: %v\n%s", content, err, text)
 		}
-		if tt.restart {
-			restart()
+		if err := os.Remove(dropIn); err != nil {
+			t.Fatal(err)
 		}
 	}
 }
@@ -680,20 +663,6 @@ func TestSetupInterrupted(t *testing.T) {
 	freshInstall(t)
 	_, public := newKey(t, "eve")
 
-	// A server that is already in use is refused before anything changes.
-	busy, err := net.Listen("tcp", ":80")
-	if err != nil {
-		t.Fatal(err)
-	}
-	before := etc(t)
-	text, err := simplePanel("setup", "--non-interactive", "--email", "eve@example.com", "--admin-key", public)
-	if err == nil || !strings.Contains(text, "port 80 is in use by vm.test (PID ") || !strings.Contains(text, "Nothing was changed") {
-		t.Errorf("with something on port 80: %v\n%s", err, text)
-	}
-	if changed := different(before, etc(t)); len(changed) > 0 {
-		t.Errorf("the refused setup changed %v", changed)
-	}
-	busy.Close()
 	checkRefusals(t, public)
 
 	// An administrator who was there before.
@@ -717,7 +686,6 @@ func TestSetupInterrupted(t *testing.T) {
 	first := startOnTerminal(t, "simple-panel setup </dev/null")
 	first.answer("Domain of the panel", "panel..test")
 	first.answer("invalid domain", "panel.test")
-	first.answer("E-mail address", "eve@example.com")
 	first.answer("public SSH key", public)
 	first.killAt("[ 2/15]")
 	for _, stop := range []struct {
@@ -736,6 +704,20 @@ func TestSetupInterrupted(t *testing.T) {
 		{"[15/15]", 0, syscall.SIGKILL},
 	} {
 		runUntil(t, stop.step, stop.after, stop.sig)
+		if stop.step != "[ 9/15]" {
+			continue
+		}
+		// Now the file of the setup for sshd is there. Another port that sshd has not read is no reason to have it read it.
+		const port = "/etc/ssh/sshd_config.d/10-sp-test.conf"
+		if err := os.WriteFile(port, []byte("Port 2222\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if text, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(text, "listens on port 22, and its files in /etc/ssh say port 2222") || !reachesHere(22) || reachesHere(2222) {
+			t.Errorf("another port in the files: %v\n%s", err, text)
+		}
+		if err := os.Remove(port); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// As if restic had been killed after the key of the repository and before its config.
 	if err := os.Remove("/var/backups/simple-panel/config"); err != nil {
@@ -804,11 +786,16 @@ type typist struct {
 	in     io.Writer
 	screen lockedBuffer
 	seen   int
+	limit  time.Duration // for each wait
 }
 
-func startOnTerminal(t *testing.T, command string) *typist {
+// startOnTerminal starts a command of a shell, with others in front of it such as runuser.
+func startOnTerminal(t *testing.T, command string, front ...string) *typist {
 	t.Helper()
-	p := &typist{t: t, cmd: exec.Command("/usr/bin/script", "--quiet", "--return", "--command", command, "/dev/null")}
+	args := append(front, "/usr/bin/script", "--quiet", "--return", "--command", command, "/dev/null")
+	// Between two texts, a command may open a place for backups and read what is in it.
+	p := &typist{t: t, cmd: exec.Command(args[0], args[1:]...), limit: time.Minute}
+	p.cmd.Dir = "/"
 	in, err := p.cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -824,14 +811,30 @@ func startOnTerminal(t *testing.T, command string) *typist {
 // wait waits for a text after what was seen before.
 func (p *typist) wait(text string) {
 	p.t.Helper()
-	// Between two texts, a command may open a place for backups and read what is in it.
-	within(p.t, time.Minute, fmt.Sprintf("%q on the terminal", text), func() bool {
-		i := strings.Index(p.screen.String()[p.seen:], text)
-		if i >= 0 {
+	for deadline := time.Now().Add(p.limit); ; time.Sleep(200 * time.Millisecond) {
+		screen := p.screen.String()
+		if i := strings.Index(screen[p.seen:], text); i >= 0 {
 			p.seen += i + len(text)
+			return
 		}
-		return i >= 0
-	})
+		if time.Now().After(deadline) {
+			p.t.Fatalf("no %q on the terminal within %v:\n%s", text, p.limit, screen)
+		}
+	}
+}
+
+// ends waits until the command has ended, and returns all that was on the screen.
+func (p *typist) ends(limit time.Duration) (string, error) {
+	p.t.Helper()
+	ended := make(chan error, 1)
+	go func() { ended <- p.cmd.Wait() }()
+	select {
+	case err := <-ended:
+		return strings.ReplaceAll(p.screen.String(), "\r", ""), err
+	case <-time.After(limit):
+		p.t.Fatalf("not at its end within %v:\n%s", limit, p.screen.String())
+		return "", nil
+	}
 }
 
 func (p *typist) answer(question, answer string) {

@@ -128,7 +128,7 @@ func TestServerInstallFromRepo(t *testing.T) {
 	outsideNetwork(t)
 	startedByAdmin(t)
 	_, public := newKey(t, "admin")
-	out, err := oneLine(t, "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	out, err := oneLine(t, "--non-interactive", "--admin-key", public)
 	if err != nil {
 		t.Fatalf("install.sh: %v\n%s", err, out)
 	}
@@ -302,8 +302,10 @@ func checkManualMode(t *testing.T, b *browser, older string) {
 		}
 	}
 	// The setup keeps the choice.
-	if out, err := simplePanel("setup"); !strings.Contains(out, "automatic updates from the repositories of nginx are turned off") {
-		t.Errorf("the setup, again: %v\n%s", err, out)
+	mustRun(t, "setup")
+	wantPage(t, "dashboard after the setup", b.get(t, "/"), "Automatic updates of nginx are turned off")
+	if debug := unattendedUpgrade(t, "--dry-run", "--debug"); strings.Contains(debug, "site=nginx.org") {
+		t.Errorf("the setup has turned them on again:\n%s", debug)
 	}
 	stopAptTimers(t)
 	b.does(t, "turn on automatic updates of nginx", "/server/updates/mode", url.Values{"source": {"nginx"}, "mode": {"auto"}})

@@ -42,14 +42,14 @@ func TestSetupStartedByRoot(t *testing.T) {
 	passwordsForSSH(t)
 	startedBy(t, "")
 	before := people(t)
-	if text, err := simplePanel("setup", "--non-interactive", "--email", "a@example.com"); err == nil || !strings.Contains(text, "--admin-key") || !strings.Contains(text, "The administrator of this server is root") {
+	if text, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(text, "--admin-key") || !strings.Contains(text, "The administrator of this server is root") {
 		t.Errorf("without a key that lets him in: %v\n%s", err, text)
 	}
 	// sshd takes the first line with a key, so the same one again would not help him.
-	if text, err := simplePanel("setup", "--non-interactive", "--email", "a@example.com", "--admin-key", hint); err == nil || !strings.Contains(text, "line 1 of "+keys+" has it already, and there it only runs a command") {
+	if text, err := simplePanel("setup", "--non-interactive", "--admin-key", hint); err == nil || !strings.Contains(text, "line 1 of "+keys+" has it already, and there it only runs a command") {
 		t.Errorf("with the key of the provider: %v\n%s", err, text)
 	}
-	out := mustRun(t, "setup", "--non-interactive", "--email", "a@example.com", "--admin-key", public)
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	t.Logf("simple-panel setup:\n%s", out)
 	if !strings.Contains(string(out), "ssh root@") {
 		t.Error("the end does not name root")
@@ -118,7 +118,7 @@ func TestSetupStartedWithAPasswordForSudo(t *testing.T) {
 		t.Helper()
 		return ssh(t, clientIP(2), "ola@"+serverIP, proof{key: key}, "echo "+password+" | sudo -S "+command)
 	}
-	out, err := sudo("simple-panel setup --non-interactive --email a@example.com")
+	out, err := sudo("simple-panel setup --non-interactive")
 	t.Logf("simple-panel setup:\n%s", out)
 	if err != nil || !strings.Contains(out, "The administrator of this server is ola, who has started this with sudo") || !strings.Contains(out, "ssh ola@") {
 		t.Fatalf("%v", err)

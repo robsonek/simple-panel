@@ -34,7 +34,6 @@
   "updates_install": "Instalar as atualizações: {sources}",
   "updates_off": "Desativar as atualizações automáticas: {source}",
   "updates_on": "Ativar as atualizações automáticas: {source}",
-  "email": "Alterar para {email} o endereço de e-mail para o Let's Encrypt",
   "gate": "Definir a palavra-passe à entrada do painel, com o nome de utilizador {user}",
   "gate_except": "Alterar a quem é pedida a palavra-passe à entrada do painel, com o nome de utilizador {user}",
   "gate_off": "Remover a palavra-passe à entrada do painel",

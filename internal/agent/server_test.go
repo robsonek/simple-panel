@@ -280,7 +280,7 @@ func TestServerStatusTellsOfAnotherPort(t *testing.T) {
 
 func TestPanelDomainBelongsToNoSite(t *testing.T) {
 	s := newServer(t)
-	s.write(SetupPath, `{"Domain": "panel.example.com", "Email": "a@example.com"}`)
+	s.write(SetupPath, `{"Domain": "panel.example.com"}`)
 	before := s.snapshot()
 	alias := phpSite(t, "example.com")
 	alias.Aliases = []ident.Domain{domain(t, "PANEL.example.com")}
@@ -297,7 +297,7 @@ func TestPanelDomainBelongsToNoSite(t *testing.T) {
 	s.apply(phpSite(t, "example.com"))
 
 	// Without a domain the panel only has an address.
-	s.write(SetupPath, `{"Email": "a@example.com"}`)
+	s.write(SetupPath, `{}`)
 	s.apply(phpSite(t, "panel.example.com"))
 	// Nobody knows whether a name is free if this cannot be read.
 	s.write(SetupPath, `{`)

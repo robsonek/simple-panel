@@ -21,7 +21,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **PHP:** versions 7.4 and 8.0 to 8.6 side by side, one chosen for each site, with its own limits. The panel says until when PHP itself supports each of them.
 - **Deployments** without an interruption, for example with Deployer: a site reloads its own PHP, and lets running requests end.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
-- **Databases:** MariaDB, with databases and users that belong to a site.
+- **Databases:** MariaDB, with databases and users that belong to a site. You reach them from elsewhere through SSH, or directly from the addresses that you choose.
 - **Redis:** one or two for each site, for its cache and for its queue and sessions, which no other site reaches.
 - **Programs that run all the time,** such as Laravel Horizon or a queue worker: they survive crashes and restarts, get the new code after a deployment, which can also pause them, and finish their job first.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
@@ -29,7 +29,8 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Disk space:** what each site and the backups take, and a warning before a disk is full.
 - **Mails when something needs you,** through any mail provider, and one more when it is over.
 - **Signing in** with a password and a code, or with a passkey: your fingerprint, your face or the PIN of your device. If you like, only some addresses reach the panel, or nginx asks for another password first.
-- **Firewall**, services, pending updates, a restart of the server, and an audit log of who has done what.
+- **Firewall:** you open a port to everybody or only to the addresses that you choose, and choose who reaches SSH in the same way.
+- **The server:** services, pending updates, a restart, and an audit log of who has done what.
 
 Packages come from the projects themselves: PHP from [packages.sury.org](https://packages.sury.org/php/), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Updates are installed by themselves every day, also those of the panel, and a security update of the others does not wait for a new version of it.
 
@@ -37,13 +38,19 @@ It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for custome
 
 ## Installation
 
-You need a clean Debian 13 on a virtual or physical machine and not in a container, amd64 or arm64, with at least 2 GB of memory. Run this there, as a user who can use `sudo`:
+You need a fresh Debian 13 on a virtual or physical machine and not in a container, amd64 or arm64, with at least 2 GB of memory. Run this there as the first command, as root:
 
 ```sh
-curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
+apt update && apt install -y curl && curl -fsSL https://robsonek.github.io/simple-panel/install.sh | bash
 ```
 
-If you are root, `| bash` is enough, and a small Debian needs `apt install curl` first. Whoever starts it is the administrator of the server from then on, and no other user is created for that. It asks for a domain for the panel, if you have one, an e-mail address for Let's Encrypt and, if you cannot log in with a key yet, your public SSH key. At the end it shows the address of the panel, a link with which you create your account, the command for logging in over SSH, and the recovery key of the backups. Save all of it at once, because it is not shown again. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the details, and the two steps that make the server safe afterwards.
+Or as another user who can use `sudo`:
+
+```sh
+sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
+```
+
+It asks for a domain for the panel, if you have one, and, if you cannot log in with a key yet, for your public SSH key. At the end it shows the address of the panel, a link with which you create your account, and the recovery key of the backups. Save all of it at once. [Installation](https://robsonek.github.io/simple-panel/docs/installation.html) has the two steps that make the server safe afterwards.
 
 ## Documentation
 

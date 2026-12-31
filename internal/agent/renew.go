@@ -80,7 +80,7 @@ func partOf(path string) string {
 		return updatesPart
 	case path == renewalHook:
 		return hookPart
-	case path == networkPath || path == nftablesDropIn:
+	case path == networkPath:
 		return networkPart
 	}
 	return ""
@@ -647,7 +647,7 @@ func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
 	if there, err := a.exists(networkPath); err != nil {
 		return nil, err
 	} else if there {
-		files = append(files, networkUnitFile(), nftablesFile())
+		files = append(files, networkUnitFile())
 	}
 	if ok, err := a.exists(renewalHook); err != nil {
 		return nil, err

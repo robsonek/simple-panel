@@ -199,9 +199,6 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"NetworkIdle":    {inStatus(func(s *api.ServerStatus) { s.NetworkProblem, s.NetworkInPlace, s.NetworkIdle = "x", true, "a.example" }, stays, "Sites do not start")},
 		"NetworkWaited":  {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Sites did not start with the server")},
 		"Panel":          noDoubt("nothing on this page shows it"),
-		"Email":          {inStatus(func(s *api.ServerStatus) { s.Email = "" }, stays, "Mail for Let's Encrypt None yet")},
-		"EmailUnknown":   {inStatus(func(s *api.ServerStatus) { s.EmailUnknown = true }, stays, "Mail for Let's Encrypt Not known")},
-		"EmailPending":   {inStatus(func(s *api.ServerStatus) { s.EmailPending = true }, stays, "Let's Encrypt may still have the earlier e-mail address")},
 	},
 }
 
@@ -212,7 +209,7 @@ var doubtsElsewhere = map[string]doubt{
 	"services": {func(p *serverPanel) { p.silent[api.OpServiceList] = true }, calmPHP, "could not be checked: the services"},
 	"updates":  {func(p *serverPanel) { p.silent[api.OpUpdatesList] = true }, calmLists, "could not be checked: the updates"},
 	"state": {func(p *serverPanel) { p.silent[api.OpServerStatus] = true }, calmAdvice,
-		"could not be checked: the disks, the load, the memory, and whether the server has to be restarted and the e-mail address for Let's Encrypt."},
+		"could not be checked: the disks and the load, the memory, and whether the server has to be restarted."},
 }
 
 func calmServer(t *testing.T) *serverPanel {

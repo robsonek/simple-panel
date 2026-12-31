@@ -3,13 +3,16 @@ package setup
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/http"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/agent"
-	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/firewall"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -156,6 +159,82 @@ func (h *host) gateIs(on bool) {
 	asks := strings.Contains(h.loaded["nginx.service"], "auth_basic_user_file")
 	if record := !strings.Contains(h.read(agentSetupPath), `"NoGate": true`); there != on || asks != on || record != on || strings.Contains(h.read(panelConf), "auth_basic_user_file") != on {
 		h.t.Errorf("the gate is not %v: password %v, nginx %v, record %v", on, there, asks, record)
+	}
+}
+
+// Without its record, the setup takes no server for a new one that it has set up: nothing that protects it goes.
+func TestLaterSetupWithoutItsRecord(t *testing.T) {
+	for _, gate := range []bool{true, false} {
+		h := ready(t)
+		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+			t.Fatal(err)
+		}
+		if gate {
+			h.withGate()
+			next := *h.record
+			next.Ungated = agent.Ungated{netip.MustParsePrefix("198.51.100.7/32")}
+			if err := h.save(next); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := h.AllowAccess(t.Context(), must(ParseNetworks([]string{"192.0.2.0/24"}))); err != nil {
+			t.Fatal(err)
+		}
+		h.statuses = func(string) int { return http.StatusForbidden } // this server is not in the list
+		h.write(firewall.Path, `{"SSH": ["192.0.2.0/24"], "Rules": [{"Port": "8080", "Proto": "tcp", "From": "192.0.2.0/24"}]}`)
+		h.mustSetup(*h.Earlier())
+		h.enabled[backupTimer.unit] = "disabled"
+		h.write("/etc/ssh/sshd_config.d/90-later.conf", "MaxAuthTries 3\n")
+		password, list, rules, loaded := h.optional(gatePasswords), h.read(allowList), h.rules(), h.loaded[sshService]
+		h.remove(agentSetupPath)
+		h.mustSetup(answers())
+		out := h.out.String()
+		h.gateIs(gate)
+		if h.optional(gatePasswords) != password || h.read(allowList) != list || h.rules() != rules || h.fw.LetsIn(stranger, 22, "tcp") || !h.fw.LetsIn(office, 8080, "tcp") || h.enabled[backupTimer.unit] != "disabled" || h.loaded[sshService] != loaded {
+			t.Errorf("gate %v, something is another one: %q, units %v\n%s", gate, h.rules(), h.enabled, out)
+		}
+		if strings.Contains(h.read(panelConf), "198.51.100.7") || strings.Contains(out, "Emergency password") {
+			t.Errorf("gate %v:\n%s\n%s", gate, h.read(panelConf), out)
+		}
+		if strings.Count(out, "Warning: "+agentSetupPath+" is gone") != 1 || !strings.Contains(out, "The domain of the panel was panel.example.com. ") {
+			t.Errorf("gate %v, nobody says it:\n%s", gate, out)
+		}
+		if domain, lost := h.LostRecord(); !lost || domain.String() != "panel.example.com" {
+			t.Errorf("lost %v, domain %q", lost, domain)
+		}
+	}
+	// With the password gone as well, only the virtual host says that there was one. There is a new one then.
+	h := ready(t)
+	h.withGate()
+	h.remove(agentSetupPath)
+	h.remove(gatePasswords)
+	h.mustSetup(answers())
+	h.gateIs(true)
+	h.field("Password:")
+	// The key that the administrator gives now is there afterwards, although a later setup brings none back.
+	h = ready(t)
+	h.remove(agentSetupPath)
+	h.remove("/home/admin/.ssh/authorized_keys")
+	h.mustSetup(answers())
+	if keys := h.read("/home/admin/.ssh/authorized_keys"); keys != testKey+"\n" {
+		t.Errorf("keys %q", keys)
+	}
+	// One that cannot be read is not taken for a missing one.
+	h.write(agentSetupPath, "{")
+	before := h.snapshot()
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "run the setup again: sudo mv "+agentSetupPath+" "+agentSetupPath+".old; sudo simple-panel setup. It asks again") || !maps.Equal(before, h.snapshot()) {
+		t.Errorf("a damaged record: %v", err)
+	}
+	// What the message says is a way out, for the list of the firewall as well.
+	h.remove(agentSetupPath)
+	h.mustSetup(answers())
+	for _, content := range []string{"", "{", `{"SSH": ["0.0.0.0/33"]}`, `{"Rules": [{"Port": "80"}]}`} {
+		h.write(firewall.Path, content)
+		if err := h.setup(answers()); err == nil || strings.Count(err.Error(), "sudo mv "+firewall.Path+" "+firewall.Path+".old; sudo simple-panel setup. SSH stays open") != 1 {
+			t.Errorf("%q: %v", content, err)
+		}
+		h.remove(firewall.Path)
+		h.mustSetup(answers())
 	}
 }
 
@@ -376,19 +455,6 @@ func TestResetUser(t *testing.T) {
 	}
 }
 
-func TestSetEmail(t *testing.T) {
-	h := ready(t)
-	email := must(ident.ParseEmail("new@example.com"))
-	if err := h.SetEmail(t.Context(), email); err != nil || !slices.Contains(h.lines(), "/test/email new@example.com") || !strings.Contains(h.out.String(), "is new@example.com now") || h.audited[len(h.audited)-1] != "tls.email new@example.com" {
-		t.Errorf("%v\n%s%q %q", err, h.out, h.lines(), h.audited)
-	}
-	h.fail["/test/email"] = "no"
-	audited := len(h.audited)
-	if err := h.SetEmail(t.Context(), email); err == nil || len(h.audited) != audited {
-		t.Errorf("a failure: %v %q", err, h.audited)
-	}
-}
-
 func TestAccounts(t *testing.T) {
 	h := ready(t)
 	h.accounts = []string{"bob"}
@@ -412,7 +478,6 @@ func TestCommandsNeedAFinishedSetup(t *testing.T) {
 		"access allow": h.AllowAccess(t.Context(), nil),
 		"access reset": h.ResetGate(t.Context()),
 		"user reset":   h.ResetUser(t.Context(), "bob"),
-		"email":        h.SetEmail(t.Context(), must(ident.ParseEmail("a@example.com"))),
 		"user add":     h.AddUser(t.Context(), "bob"),
 		"user delete":  h.DeleteUser(t.Context(), "bob"),
 		"user list":    h.ListUsers(t.Context()),

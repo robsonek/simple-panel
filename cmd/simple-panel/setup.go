@@ -22,7 +22,6 @@ import (
 // are nil.
 type setupOptions struct {
 	domain         *ident.Domain // unset for no domain
-	email          *string
 	adminKey       *ident.SSHKey
 	nonInteractive bool
 }
@@ -56,7 +55,6 @@ func parseSetup(args []string, stderr io.Writer) (setupOptions, error) {
 	flags := flag.NewFlagSet("simple-panel setup", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Func("domain", "the panel answers at `NAME`, or only at the address of the server if empty", given(&o.domain, parsePanelDomain))
-	flags.Func("email", "`address` for messages of Let's Encrypt", given(&o.email, setup.ParseEmail))
 	flags.Func("admin-key", "public SSH `key` for whoever starts this, as in a .pub file, if he has none on the server yet", given(&o.adminKey, ident.ParseSSHKey))
 	flags.BoolVar(&o.nonInteractive, "non-interactive", false, "do not ask for missing values")
 	if err := flags.Parse(args); err != nil {
@@ -114,35 +112,22 @@ func (o setupOptions) ask(earlier *setup.Answers, who admin, terminal func() (io
 	if o.domain != nil {
 		a.Domain = *o.domain
 	}
-	if o.email != nil {
-		a.Email = *o.email
-	}
 	if o.adminKey != nil {
 		a.AdminKey = *o.adminKey
 	}
 	askDomain := earlier == nil && o.domain == nil
-	var missing []string
-	if a.Email == "" {
-		missing = append(missing, "--email")
-	}
 	needsKey := a.AdminKey == (ident.SSHKey{}) && !who.hasKey
-	if needsKey {
-		missing = append(missing, "--admin-key")
+	if o.nonInteractive && needsKey {
+		return a, errors.New("the flag --admin-key is missing: SSH has no key yet with which " + who.name + " can log in")
 	}
-	if o.nonInteractive {
-		if len(missing) > 0 {
-			return a, fmt.Errorf("these flags are missing: %s", strings.Join(missing, ", "))
-		}
-		return a, nil
-	}
-	if !askDomain && len(missing) == 0 {
+	if o.nonInteractive || !askDomain && !needsKey {
 		return a, nil
 	}
 
 	// Not stdin: that may be the installer, piped into a shell.
 	tty, err := terminal()
 	if err != nil {
-		return a, fmt.Errorf("there is no terminal to ask questions on; use --non-interactive with --domain, --email and --admin-key: %w", err)
+		return a, fmt.Errorf("there is no terminal to ask questions on; use --non-interactive with --domain and --admin-key: %w", err)
 	}
 	defer tty.Close()
 	in := bufio.NewReader(tty)
@@ -151,15 +136,22 @@ func (o setupOptions) ask(earlier *setup.Answers, who admin, terminal func() (io
 			return a, err
 		}
 	}
-	if a.Email == "" {
-		if a.Email, err = ask(in, tty, "E-mail address, for messages of Let's Encrypt about certificates.", setup.ParseEmail); err != nil {
-			return a, err
-		}
-	}
 	if needsKey {
 		a.AdminKey, err = ask(in, tty, "Your public SSH key, the line in a file such as ~/.ssh/id_ed25519.pub on your computer. SSH has none yet with which "+who.name+" can log in.", ident.ParseSSHKey)
 	}
 	return a, err
+}
+
+// withLost takes the domain that the panel had if the record of an earlier setup is gone: a script does not read that it has to say it again.
+func (o setupOptions) withLost(domain ident.Domain, lost bool) (setupOptions, error) {
+	if !lost || !o.nonInteractive || o.domain != nil {
+		return o, nil
+	}
+	if domain == (ident.Domain{}) {
+		return o, errors.New("nothing says any more which domain the panel had. Add --domain NAME, or --domain \"\" if it had none. Nothing was changed")
+	}
+	o.domain = &domain
+	return o, nil
 }
 
 // ask repeats a question until the answer is valid.
@@ -195,6 +187,9 @@ func setupServer(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		}
 		name, hasKey, err := s.Administrator(ctx)
 		if err != nil {
+			return err
+		}
+		if o, err = o.withLost(s.LostRecord()); err != nil {
 			return err
 		}
 		answers, err := o.answers(ctx, s.Earlier(), admin{name, hasKey}, openTerminal)

@@ -26,7 +26,6 @@
   "all_files": "all files of the panel",
   "files_not_yet": "The agent has started and has not looked at all of them yet.",
   "notify": "the notifications by mail",
-  "email": "the e-mail address for Let's Encrypt",
   "settings": "the settings of the server",
   "clock": "whether the clock is right",
   "clock_soon": "The server has only just started, and it takes some minutes until the clock is set.",

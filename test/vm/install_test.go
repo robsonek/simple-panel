@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -191,6 +192,72 @@ func checkVersion(t *testing.T, want string) {
 	}
 }
 
+// firstCommand is that of docs/installation.md on a server on which nobody has done anything yet, typed by root, or by another
+// user with sudo. A no changes nothing.
+func firstCommand(t *testing.T, name string) {
+	t.Helper()
+	exec.Command("cloud-init", "status", "--wait").Run()
+	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
+		t.Fatal(err)
+	}
+	servePackages(t)
+	startedByAdmin(t)
+	_, public := newKey(t, name)
+	root, sudo := []string{}, "sudo "
+	if name == "root" {
+		startedBy(t, "")
+		sudo = ""
+	} else {
+		root = []string{"/usr/sbin/runuser", "-u", name, "--"}
+	}
+	page, err := os.ReadFile("/tmp/installation.md") // run.sh puts it there
+	if err != nil {
+		t.Fatal(err)
+	}
+	const url = "https://robsonek.github.io/simple-panel"
+	line := sudo + "apt update && " + sudo + "apt install -y curl && curl -fsSL " + url + "/install.sh | " + sudo + "bash"
+	if !strings.Contains(string(page), "\n"+line+"\n") {
+		t.Fatalf("docs/installation.md does not have the line %s", line)
+	}
+	line = strings.ReplaceAll(line, url, repoURL) + " -s -- --admin-key '" + public + "'"
+	// Each answer comes once its question is there, as from a person. What is typed before that, the sudo of "apt update" can read from
+	// the terminal and give to apt, and then it is gone.
+	types := func(answers ...string) (string, error) {
+		t.Helper()
+		p := startOnTerminal(t, line, root...)
+		p.limit = 5 * time.Minute // the package is installed between two of them
+		for i := 0; i < len(answers); i += 2 {
+			p.wait(answers[i])
+			io.WriteString(p.in, answers[i+1]+"\n")
+		}
+		return p.ends(15 * time.Minute)
+	}
+	const fresh = "Is this a fresh Debian 13? SimplePanel sets up"
+	before := etc(t)
+	out, err := types(fresh, "n")
+	if err == nil || !strings.Contains(out, "nothing was changed") {
+		t.Fatalf("no: %v\n%s", err, out)
+	}
+	changed := slices.DeleteFunc(different(before, etc(t)), func(path string) bool {
+		return strings.HasPrefix(path, "/home/"+name) // where sudo leaves a file when it is used for the first time
+	})
+	if len(changed) > 0 || version(t, "simple-panel") != "" {
+		t.Errorf("no has changed %v", changed)
+	}
+	out, err = types(fresh, "y", "Domain of the panel", "")
+	t.Logf("the first command of %s:\n%s", name, out)
+	if err != nil || !strings.Contains(out, "\nThe server is ready.\n") || !strings.Contains(out, " ssh "+name+"@") {
+		t.Errorf("yes: %v", err)
+	}
+	// The same command later asks nothing any more.
+	if out, err := types(); err != nil || strings.Contains(out, "fresh Debian") || !strings.Contains(out, "\nThe server is ready.\n") {
+		t.Errorf("again: %v\n%s", err, out)
+	}
+}
+
+func TestInstallFromNothingAsRoot(t *testing.T) { firstCommand(t, "root") }
+func TestInstallFromNothingBySudo(t *testing.T) { firstCommand(t, "admin") }
+
 func TestInstallFromLocalRepo(t *testing.T) {
 	exec.Command("cloud-init", "status", "--wait").Run()
 	if err := os.Remove("/usr/bin/simple-panel"); err != nil {
@@ -200,7 +267,7 @@ func TestInstallFromLocalRepo(t *testing.T) {
 	outsideNetwork(t)
 	startedByAdmin(t)
 	_, public := newKey(t, "admin")
-	flags := []string{"--non-interactive", "--email", "admin@example.com", "--admin-key", public}
+	flags := []string{"--non-interactive", "--admin-key", public}
 
 	// A repository that another key has signed: refused, and nothing stays.
 	installer := reposDir + "/repo/install.sh"

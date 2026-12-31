@@ -184,12 +184,3 @@ func (a *Agent) readForeign(path string, most int64) ([]byte, error) {
 	}
 	return io.ReadAll(io.LimitReader(f, most))
 }
-
-// PanelEmail returns the address that the setup has asked for, or "" if there is none.
-func (a *Agent) PanelEmail() string {
-	s, err := a.panelSetup()
-	if err != nil {
-		return "" // whoever asks only has nothing to suggest
-	}
-	return s.Email
-}

@@ -60,7 +60,6 @@ const (
 	updatesSection   = "updates-title"
 	automaticSection = "automatic-title"
 	filesSection     = "files-title"
-	emailSection     = "email-title"
 	notifySection    = "notify-title"
 )
 
@@ -215,7 +214,7 @@ var dashboardQuestions = []struct {
 	keys []string
 }{
 	// It also says since when the server runs, without which nobody can tell whether something is overdue.
-	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-waited", "email-pending", "backup-old", "updates-not-seen"}},
+	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-waited", "backup-old", "updates-not-seen"}},
 	{texts.Of("unchecked.services"), aboutServices},
 	{texts.Of("unchecked.updates"), aboutUpdates},
 	{texts.Of("unchecked.backups"), aboutBackups},
@@ -249,7 +248,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if err != nil {
 		return nil, err
 	}
-	if h.pending, err = s.Store.PendingJobs(ctx, api.OpTLSIssue, api.OpTLSEmail); err != nil {
+	if h.pending, err = s.Store.PendingJobs(ctx, api.OpTLSIssue); err != nil {
 		return nil, err
 	}
 	var all sync.WaitGroup
@@ -279,9 +278,6 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	if h.Server != nil && len(h.Server.UnknownDisks) > 0 {
 		h.cannotCheck(texts.Of("unchecked.disk_with", "paths", h.Server.UnknownDisks), inAgentLog, "disk-full")
 	}
-	if h.Server != nil && h.Server.EmailUnknown {
-		h.cannotCheck(texts.Of("unchecked.email"), inAgentLog, "email-pending")
-	}
 	if h.Files != nil && h.Files.Unclear {
 		h.cannotCheck(texts.Of("unchecked.all_files"), inAgentLog, "files-outdated", "files-attention")
 	}
@@ -309,7 +305,6 @@ func (s *server) health(ctx context.Context) (*health, error) {
 	h.aboutPrograms()
 	h.aboutUpdates(s.now())
 	h.aboutFiles()
-	h.aboutEmail()
 	h.aboutNotify()
 	slices.SortStableFunc(h.Warnings, func(x, y warning) int { return severity(x) - severity(y) })
 	return h, nil
@@ -1088,15 +1083,6 @@ func (h *health) aboutNotify() {
 		return
 	}
 	h.warn(w)
-}
-
-func (h *health) aboutEmail() {
-	if slices.ContainsFunc(h.pending, func(job store.Job) bool { return job.Op == api.OpTLSEmail }) {
-		h.skip("", "the e-mail address for Let's Encrypt", "It is being changed right now.", "email-pending")
-	} else if h.Server != nil && h.Server.EmailPending {
-		h.warn(warning{Key: "email-pending", Kind: "warning", Path: "/server", Section: emailSection, Title: texts.Of("warnings.email_pending"),
-			Text: texts.Of("warnings.email_pending_text", "email", h.Server.Email)})
-	}
 }
 
 func (h *health) aboutFiles() {

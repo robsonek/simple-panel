@@ -18,7 +18,7 @@ The files of the panel itself are no place for them: it writes these again withi
 | Logs of other programs | `/etc/logrotate.d/own` | With the next rotation |
 | Updates | `/etc/apt/apt.conf.d/99-own` | With the next run |
 
-If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB alone, which keeps the databases from being reached from outside. Settings of the kernel that keep sites apart are turned on again.
+If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB alone: the panel changes it itself. It keeps the databases from being reached from outside, or, once one has [direct access](databases.md#direct-access), the firewall does. Settings of the kernel that keep sites apart are turned on again.
 
 ## Directives for nginx
 
@@ -94,7 +94,7 @@ Then restart fail2ban on the page **Server** under **Services**.
 
 ## Rules of nftables
 
-If you use rules of `nftables` besides the firewall of the panel, put them into a table of your own. The table `simple_panel` belongs to the panel, which writes it again whenever it is changed or gone. `flush ruleset` also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run `sudo ufw reload && sudo systemctl restart fail2ban`. For a moment, and until the agent runs again if it does not, the sites then [reach everything](sites.md#what-a-site-reaches).
+If you use rules of `nftables` besides the firewall of the panel, put them into a table of your own. Load it with a service of your own: the setup turns off `nftables.service` and `firewalld.service`, which remove the rules of all others when they start or stop. The table `simple_panel` belongs to the panel, which writes it again whenever it is changed or gone. `flush ruleset` also removes the rules of the firewall and of fail2ban, and those do not come back by themselves: after that, run `sudo ufw reload && sudo systemctl restart fail2ban`. For a moment, and until the agent runs again if it does not, the sites then [reach everything](sites.md#what-a-site-reaches).
 
 Two things of your own can keep a site from more than the panel does:
 

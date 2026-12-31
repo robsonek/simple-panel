@@ -1033,8 +1033,17 @@ func TestSetupFirewallRules(t *testing.T) {
 	freshInstall(t)
 	outsideNetwork(t)
 	_, public := newKey(t, "admin")
-	out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	// Somebody has turned on the service that removes the rules of all others at its start and at its end.
 	stopDailyApt(t)
+	aptGet(t, "update")
+	aptGet(t, "install", "nftables")
+	write(t, "/etc/nftables.conf", "flush ruleset\n")
+	output(t, "/usr/bin/systemctl", "enable", "--now", "nftables.service")
+	out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
+	stopDailyApt(t)
+	if state := property(t, "nftables.service", "LoadState") + " " + property(t, "nftables.service", "ActiveState"); state != "masked inactive" || strings.Count(string(out), "Masking nftables.service") != 1 {
+		t.Errorf("nftables.service is %s:\n%s", state, out)
+	}
 	for _, port := range []int{22, 80, 443} {
 		if !reaches(clientIP(2), serverIP, port) {
 			t.Errorf("port %d is closed after the setup:\n%s", port, output(t, "/usr/sbin/ufw", "show", "added"))
@@ -1196,7 +1205,7 @@ func TestSetupWhoReachesSSH(t *testing.T) {
 	freshInstall(t)
 	outsideNetwork(t)
 	key, public := newKey(t, "admin")
-	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 	stopDailyApt(t)
 	// This test runs in a session over SSH, which comes from the gateway of the machine.
 	route := strings.Fields(output(t, "/usr/sbin/ip", "-4", "route", "show", "default"))

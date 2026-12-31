@@ -408,7 +408,7 @@ func TestRecoveryFromTheOldDisk(t *testing.T) {
 	if !exists(handoverFile)() {
 		freshInstall(t)
 		_, public := newKey(t, "admin")
-		out := mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+		out := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 		spec, password := shop(t, "shop.test", setupPHP, "shop")
 		mustRun(t, "backup", "run")
 		checkShop(t, spec, "apple one")
@@ -440,7 +440,7 @@ func TestRecoveryFromTheOldDisk(t *testing.T) {
 	}
 	freshInstall(t)
 	_, public := newKey(t, "admin")
-	mustRun(t, "setup", "--non-interactive", "--email", "admin@example.com", "--admin-key", public)
+	mustRun(t, "setup", "--non-interactive", "--admin-key", public)
 
 	mustDocumented(t, "sudo systemctl stop simple-panel-backup.timer")
 	mustDocumented(t, "sudo mv -T /var/backups/simple-panel /var/backups/simple-panel.new")

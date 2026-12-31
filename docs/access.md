@@ -48,7 +48,7 @@ A new passkey always takes the password and a code, and never another passkey, b
 
 Passkeys need three things:
 
-- **The domain of the panel.** They do not work at the IP address, nor at another port than 443 that something in front of the server passes on, and each one only works at the domain at which it was made. If you [give the panel another domain](#another-domain-or-e-mail-address), sign in there with your password and a code, add new passkeys and remove the old ones.
+- **The domain of the panel.** They do not work at the IP address, nor at another port than 443 that something in front of the server passes on, and each one only works at the domain at which it was made. If you [give the panel another domain](#another-domain), sign in there with your password and a code, add new passkeys and remove the old ones.
 - **A certificate that the browser trusts.** If the browser warns of the certificate, wait until the panel has one from Let's Encrypt.
 - **JavaScript** and a recent browser.
 
@@ -218,14 +218,13 @@ The panel has port 443, like the websites. It answers in two places:
 
 It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if [only some addresses](#letting-only-some-addresses-in) can reach the panel. That does not hold if the [public address of the server is at your provider](security.md#what-remains): do not let that address in then.
 
-## Another domain or e-mail address
+## Another domain
 
 ```sh
 sudo simple-panel domain panel.example.com
-sudo simple-panel email you@example.com
 ```
 
-The first one gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the [address of the server](#where-the-panel-answers). [Passkeys](#passkeys) that were made at another domain do not work at the new one. The second one changes the address to which Let's Encrypt can write, which is possible on the page **Server** as well.
+This gives the panel another domain. If it leads to this server, the panel gets a certificate from Let's Encrypt for it. The panel also goes on answering at the [address of the server](#where-the-panel-answers). [Passkeys](#passkeys) that were made at another domain do not work at the new one.
 
 ## Commands on the server
 
@@ -237,7 +236,6 @@ Most things happen in the browser. New accounts, which addresses can reach the p
 | `sudo simple-panel status` | says what needs attention, see [Status on the command line](status.md) |
 | `sudo simple-panel ssh confirm` | turns off SSH logins with a password, and as root unless root is the administrator |
 | `sudo simple-panel domain NAME` | gives the panel another domain |
-| `sudo simple-panel email ADDRESS` | changes the address for Let's Encrypt |
 | `sudo simple-panel access reset` | makes a new [password in front of the panel](#a-password-in-front-of-the-panel), also if there was none; `access off` takes it away |
 | `sudo simple-panel access allow ADDRESS` | lets only these addresses reach the panel; `--any` ends that |
 | `sudo simple-panel user add LOGIN` | prints a link for a new account; also `reset`, `delete` and `list` |

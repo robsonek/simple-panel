@@ -747,7 +747,6 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /server/updates/install":            never,     // from the repositories of the server
 		"POST /server/updates/mode":               sometimes, // not to have them installed by themselves
 		"POST /server/reboot":                     always,
-		"POST /server/email":                      never, // nobody gets access by the address
 		"POST /server/gate":                       always,
 		"POST /server/gate/remove":                always,
 		"POST /server/advice/hide":                never, // it stays on the page, below the others

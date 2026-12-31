@@ -3,7 +3,6 @@
   "invalid_schedule": "{input} geçerli bir zamanlama değil: {reason}.",
   "invalid_command": "{input} geçerli bir komut değil: {reason}.",
   "invalid_database_name": "{input} geçerli bir veritabanı adı değil: {reason}.",
-  "invalid_email": "{input} geçerli bir e-posta adresi değil: {reason}.",
   "invalid_address": "{input} geçerli bir adres değil: {reason}.",
   "invalid_php_version": "{input} geçerli bir PHP sürümü değil: {reason}.",
   "invalid_port": "{input} geçerli bir port değil: {reason}.",
