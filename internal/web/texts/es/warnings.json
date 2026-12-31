@@ -121,6 +121,7 @@
   "expired": "El certificado de {site} ha caducado",
   "expired_of_panel": "El certificado del panel ha caducado",
   "expired_text": "Los navegadores advierten a cualquiera que abra esta dirección.",
+  "expired_text_of_panel": "Ahora los navegadores pueden rechazar el dominio del panel sin dar la opción de continuar. Hasta que se renueve el certificado, abre el panel en la dirección del servidor, por ejemplo https://192.0.2.7/, y acepta la advertencia.",
   "not_trusted": "{site} no tiene un certificado de confianza",
   "not_trusted_text": "Debe tener uno de Let's Encrypt, pero aún usa uno que firmó el propio servidor, así que los navegadores advierten a cualquiera que lo abra. La pestaña Certificado del sitio dice qué lo impide.",
   "ends": "El certificado de {site} caduca el {time}",

@@ -132,6 +132,7 @@
   "expired": "Le certificat de {site} a expiré",
   "expired_of_panel": "Le certificat du panneau a expiré",
   "expired_text": "Les navigateurs affichent un avertissement à toute personne qui ouvre cette adresse.",
+  "expired_text_of_panel": "Les navigateurs peuvent maintenant refuser le domaine du panneau sans permettre de continuer. Jusqu’au renouvellement du certificat, ouvrez le panneau à l’adresse du serveur, par exemple https://192.0.2.7/, et acceptez l’avertissement.",
   "not_trusted": "{site} n’a pas de certificat reconnu",
   "not_trusted_text": "Il doit en avoir un de Let’s Encrypt, mais en utilise encore un que le serveur a signé lui-même. Les navigateurs affichent donc un avertissement à toute personne qui l’ouvre. L’onglet Certificat du site dit ce qui fait obstacle.",
   "ends": "Le certificat de {site} expire le {time}",

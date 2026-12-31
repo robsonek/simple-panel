@@ -102,5 +102,18 @@
     </ul>
   </div>
 </section>
+<section class="card form-card mt-3" aria-labelledby="hsts-title">
+  <div class="card-body">
+    <h2 id="hsts-title">{{text "sites_tls.hsts_title"}}</h2>
+    <form method="post" action="/sites/{{.ID}}/tls/hsts">
+    <fieldset{{if $disabled}} disabled{{end}}>
+      {{template "site-version" .}}
+      {{if $tab.Idle}}<p>{{text "sites_tls.hsts_idle"}}</p>{{end}}
+      {{template "checkbox" (args "name" "hsts" "label" (text "sites_tls.hsts") "checked" $tab.HSTS "optional" true "hint" (text "sites_tls.hsts_hint"))}}
+      <button class="btn btn-primary">{{text "sites_tls.save"}}</button>
+    </fieldset>
+    </form>
+  </div>
+</section>
 {{- end}}
 {{- end}}

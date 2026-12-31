@@ -262,6 +262,45 @@ func TestChooseTheMode(t *testing.T) {
 	}
 }
 
+func TestOnlyHTTPS(t *testing.T) {
+	const idle = "This is on, but has no effect now"
+	p := newTLSPanel(t)
+	p.state = api.TLSState{Mode: api.TLSLetsEncrypt, Certificate: p.certificate(api.TLSLetsEncrypt, 80*24*time.Hour, "a.example"), Redirect: true, Names: []api.TLSName{{Name: "a.example", Covered: true}}}
+	site := p.staticSite("a.example")
+	page, action := sitePath(site)+"/tls", sitePath(site)+"/tls/hsts"
+	before := p.get(page)
+	wantText(t, "beside the box", before, "remember that for 30 days after each visit, and nobody can take it back")
+	stale := before.form(action)
+	if site.Spec.TLS.HSTS || stale.Has("hsts") {
+		t.Error("a new site has it")
+	}
+	form := before.form(action)
+	form.Set("hsts", "on")
+	if res := p.submit(action, form); res.StatusCode != 303 || !p.site().Spec.TLS.HSTS || p.site().Spec.TLS.Mode != api.TLSLetsEncrypt || p.site().Job.Title != "Have browsers open a.example only over https" {
+		t.Errorf("on: %d %+v", res.StatusCode, p.site())
+	}
+	// While the job runs, and from an old page.
+	if res := p.submit(action, p.withVersion(map[string][]string{})); res.StatusCode != 409 || res.form(action).Has("hsts") {
+		t.Errorf("busy: %d", res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.submit(action, stale); res.StatusCode != 409 || !res.form(action).Has("hsts") || !p.site().Spec.TLS.HSTS {
+		t.Errorf("stale: %d %s", res.StatusCode, res.text())
+	}
+	if now := p.get(page); !now.form(action).Has("hsts") || strings.Contains(now.text(), idle) {
+		t.Errorf("on: %s", now.text())
+	}
+	p.state.Redirect = false
+	wantText(t, "http does not lead to https", p.get(page), idle)
+	if res := p.submit(action, p.withVersion(map[string][]string{})); res.StatusCode != 303 || p.site().Spec.TLS.HSTS || p.site().Job.Title != "No longer have browsers open a.example only over https" {
+		t.Errorf("off: %d %+v", res.StatusCode, p.site())
+	}
+	p.finish(store.JobSucceeded, "")
+	if now := p.get(page); strings.Contains(now.text(), idle) {
+		t.Errorf("off: %s", now.text())
+	}
+}
+
 // withVersion is a form with the present version of the only site.
 func (p *tlsPanel) withVersion(form map[string][]string) map[string][]string {
 	form["version"] = []string{p.version()}

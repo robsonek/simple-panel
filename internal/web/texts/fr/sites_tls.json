@@ -66,6 +66,10 @@
   "own_hint": "Un certificat que vous importez ci-dessous, puis de nouveau avant qu’il expire.",
   "self_signed_hint": "Chiffré aussi, mais les navigateurs affichent un avertissement. Pour des tests, ou derrière un proxy qui l’accepte.",
   "save": "Enregistrer et appliquer",
+  "hsts_title": "Uniquement https",
+  "hsts": "Les navigateurs n’ouvrent le site qu’en https (HSTS)",
+  "hsts_hint": "Ils le retiennent pendant 30 jours après chaque visite, et personne ne peut l’annuler à leur place. N’activez donc pas cette option si le site doit passer sur un serveur sans https.",
+  "hsts_idle": "Cette option est activée, mais sans effet pour le moment : elle ne compte que tant que les visiteurs qui utilisent http sont redirigés vers https.",
 
   "upload": "Importer votre propre certificat",
   "upload_none": "Aucun pour l’instant",

@@ -66,6 +66,10 @@
   "own_hint": "Aşağıdan yüklediğiniz ve süresi dolmadan yeniden yükleyeceğiniz bir sertifika.",
   "self_signed_hint": "Bu da şifrelidir, ancak tarayıcılar uyarı verir. Denemeler için veya bunu sorun etmeyen bir proxy’nin arkasında kullanılır.",
   "save": "Kaydet ve uygula",
+  "hsts_title": "Yalnızca https",
+  "hsts": "Tarayıcılar siteyi yalnızca https ile açar (HSTS)",
+  "hsts_hint": "Bunu her ziyaretten sonra 30 gün boyunca hatırlarlar ve kimse bunu onların yerine geri alamaz. Bu yüzden site https olmayan bir sunucuya taşınacaksa bunu açmayın.",
+  "hsts_idle": "Bu açık, ama şu anda etkisi yok: yalnızca http kullanan ziyaretçiler https adresine yönlendirildiği sürece geçerlidir.",
 
   "upload": "Kendi sertifikanızı yükleyin",
   "upload_none": "Henüz yok",

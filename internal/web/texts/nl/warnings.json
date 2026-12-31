@@ -121,6 +121,7 @@
   "expired": "Het certificaat van {site} is verlopen",
   "expired_of_panel": "Het certificaat van het paneel is verlopen",
   "expired_text": "Browsers waarschuwen iedereen die dit adres opent.",
+  "expired_text_of_panel": "Browsers kunnen het domein van het paneel nu weigeren zonder dat je verder kunt. Open het paneel op het adres van de server, bijvoorbeeld https://192.0.2.7/, tot het certificaat is vernieuwd, en accepteer daar de waarschuwing.",
   "not_trusted": "{site} heeft geen vertrouwd certificaat",
   "not_trusted_text": "De website moet er een van Let's Encrypt krijgen, maar gebruikt nog een certificaat dat de server zelf heeft ondertekend, dus browsers waarschuwen iedereen die de website opent. Op het tabblad Certificaat van de website staat wat er in de weg staat.",
   "ends": "Het certificaat van {site} verloopt op {time}",

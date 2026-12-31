@@ -121,6 +121,7 @@
   "expired": "Das Zertifikat von {site} ist abgelaufen",
   "expired_of_panel": "Das Zertifikat des Panels ist abgelaufen",
   "expired_text": "Browser warnen alle, die die Adresse öffnen.",
+  "expired_text_of_panel": "Browser können die Domain des Panels jetzt ablehnen, ohne dass man fortfahren kann. Öffnen Sie das Panel unter der Adresse des Servers, zum Beispiel https://192.0.2.7/, bis das Zertifikat erneuert ist, und akzeptieren Sie dort die Warnung.",
   "not_trusted": "{site} hat kein vertrauenswürdiges Zertifikat",
   "not_trusted_text": "Sie soll eines von Let's Encrypt haben, verwendet aber noch eines, das der Server selbst signiert hat. Deshalb warnen Browser alle, die sie öffnen. Was im Weg ist, steht auf dem Tab Zertifikat der Website.",
   "ends": "Das Zertifikat von {site} läuft am {time} ab",

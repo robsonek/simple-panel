@@ -8,6 +8,11 @@ map "$is_challenge$blocked_sp_static_test_783b6a" $refused_sp_static_test_783b6a
     default 0;
     01      1;
 }
+# If the application sends this header itself, only its own counts.
+map $upstream_http_strict_transport_security $hsts_sp_static_test_783b6a {
+    default "";
+    ""      "max-age=2592000";
+}
 server {
     listen 80;
     listen [::]:80;
@@ -46,6 +51,10 @@ server {
     listen [::]:443 quic;
     http3 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    add_header Strict-Transport-Security $hsts_sp_static_test_783b6a always;
+    # Without this, those above would take the place of the headers that the owner has given
+    # to all sites.
+    add_header_inherit merge;
     server_name static.test;
     ssl_certificate /etc/simple-panel/tls/static.test/letsencrypt.pem;
     ssl_certificate_key /etc/simple-panel/tls/static.test/letsencrypt.pem;

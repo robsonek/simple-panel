@@ -69,6 +69,8 @@
   "tls_lets_encrypt": "Używaj Let's Encrypt w witrynie {site}",
   "tls_uploaded": "Używaj wgranego certyfikatu w witrynie {site}",
   "tls_self_signed": "Używaj samopodpisanego certyfikatu w witrynie {site}",
+  "tls_hsts_on": "Otwieraj witrynę {site} w przeglądarkach tylko przez https",
+  "tls_hsts_off": "Nie wymagaj już od przeglądarek https w witrynie {site}",
   "tls_check": "Sprawdź certyfikat witryny {site}",
   "backup_every_day": "Twórz kopie codziennie",
   "backup_every_hours": {"one": "Twórz kopie co godzinę", "few": "Twórz kopie co {n} godziny", "many": "Twórz kopie co {n} godzin", "other": "Twórz kopie co {n} godziny"},

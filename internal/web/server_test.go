@@ -701,6 +701,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/php":                    sometimes, // the same as apply
 		"POST /sites/{id}/tls/issue":              never,
 		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply
+		"POST /sites/{id}/tls/hsts":               sometimes, // the same as apply
 		"POST /sites/{id}/tls/upload":             always,
 		"POST /sites/{id}/access":                 sometimes, // see accessOpens
 		"POST /sites/{id}/access/password":        always,

@@ -69,6 +69,8 @@
   "tls_lets_encrypt": "Použití Let's Encrypt pro web {site}",
   "tls_uploaded": "Použití nahraného certifikátu pro web {site}",
   "tls_self_signed": "Použití samopodepsaného certifikátu pro web {site}",
+  "tls_hsts_on": "Otevírání webu {site} v prohlížečích jen přes https",
+  "tls_hsts_off": "Konec otevírání webu {site} v prohlížečích jen přes https",
   "tls_check": "Kontrola certifikátu webu {site}",
   "backup_every_day": "Zálohování každý den",
   "backup_every_hours": {"one": "Zálohování každou hodinu", "few": "Zálohování každé {n} hodiny", "many": "Zálohování každé {n} hodiny", "other": "Zálohování každých {n} hodin"},

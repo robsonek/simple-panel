@@ -18,6 +18,9 @@ server {
     listen [::]:443 quic;
     http3 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    # Without this, those above would take the place of the headers that the owner has given
+    # to all sites.
+    add_header_inherit merge;
     server_name php.test www.php.test;
     ssl_certificate /etc/simple-panel/tls/php.test/letsencrypt.pem;
     ssl_certificate_key /etc/simple-panel/tls/php.test/letsencrypt.pem;

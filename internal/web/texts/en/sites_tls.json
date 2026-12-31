@@ -66,6 +66,10 @@
   "own_hint": "One that you upload below, and again before it expires.",
   "self_signed_hint": "Encrypted as well, but browsers warn about it. For tests, or behind a proxy that does not mind.",
   "save": "Save and apply",
+  "hsts_title": "Only https",
+  "hsts": "Browsers open the site only over https (HSTS)",
+  "hsts_hint": "They remember that for 30 days after each visit, and nobody can take it back for them. So leave this off if the site is to move to a server without https.",
+  "hsts_idle": "This is on, but has no effect now: it only counts while visitors who use http are sent to https.",
 
   "upload": "Upload your own certificate",
   "upload_none": "None yet",

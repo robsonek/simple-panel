@@ -66,6 +66,10 @@
   "own_hint": "Ten, który wgrasz poniżej, i ponownie, zanim się skończy.",
   "self_signed_hint": "Też szyfruje, ale przeglądarki przed nim ostrzegają. Do testów albo za proxy, któremu to nie przeszkadza.",
   "save": "Zapisz i zastosuj",
+  "hsts_title": "Tylko https",
+  "hsts": "Przeglądarki otwierają witrynę tylko przez https (HSTS)",
+  "hsts_hint": "Pamiętają o tym przez 30 dni od każdej wizyty i nikt nie może im tego cofnąć. Nie włączaj więc tej opcji, jeśli witryna ma się przenieść na serwer bez https.",
+  "hsts_idle": "Ta opcja jest włączona, ale teraz nie działa: liczy się tylko wtedy, gdy odwiedzający, którzy wchodzą przez http, są kierowani na https.",
 
   "upload": "Wgraj własny certyfikat",
   "upload_none": "Jeszcze brak",

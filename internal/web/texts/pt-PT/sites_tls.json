@@ -66,6 +66,10 @@
   "own_hint": "Um que carrega abaixo, e novamente antes de expirar.",
   "self_signed_hint": "Também é encriptado, mas os navegadores mostram um aviso. Para testes, ou por trás de um proxy que o aceite.",
   "save": "Guardar e aplicar",
+  "hsts_title": "Apenas https",
+  "hsts": "Os navegadores abrem o site apenas por https (HSTS)",
+  "hsts_hint": "Lembram-se disso durante 30 dias após cada visita, e ninguém o pode anular por eles. Por isso, não ative esta opção se o site for mudar para um servidor sem https.",
+  "hsts_idle": "Isto está ativado, mas agora não tem efeito: só conta enquanto os visitantes que usam http são enviados para https.",
 
   "upload": "Carregar o seu próprio certificado",
   "upload_none": "Ainda nenhum",

@@ -5,7 +5,7 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "c1bd456d54aad8b32d2a59ed9bfd13f9064b25c0",
+    "english": "de507d51f84b623b434b51118b6690dedae75d02",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain commands-on-the-server what-php-reports",
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
@@ -15,9 +15,9 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "38739daa1b29e2d93c5e6ffc98701c814c3bf73c",
-    "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel",
-    "links": "access.md#another-domain notifications.md"
+    "english": "a53565c30ee2a0512ba4532709ea27276e34917e",
+    "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate only-https the-kind-of-key the-certificate-of-the-panel",
+    "links": "access.md#another-domain notifications.md own-settings.md#directives-for-nginx"
   },
   "cron.md": {
     "english": "c67729c594d56b1847075072ade4e351f284d9a4",

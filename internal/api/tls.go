@@ -44,6 +44,10 @@ const (
 type TLSSpec struct {
 	// Mode is one of the constants above. An empty one is TLSSelfSigned.
 	Mode string
+	// HSTS tells browsers to open the site only over https for 30 days, as long as http leads
+	// there, see TLSState.Redirect. There is no way to include other names or to choose the time:
+	// nobody can take it back, so a mistake has to end by itself.
+	HSTS bool `json:",omitzero"`
 }
 
 // TLSUpload has a certificate and its key in PEM format.
