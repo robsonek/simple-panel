@@ -351,7 +351,11 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	if line, found, err := sshd.Unwatched(a.root); err != nil {
 		return conf, err
 	} else if found {
-		return conf, rpc.Conflict(fmt.Sprintf("%s. The panel could not see that such a file was deleted, so it does not have the SSH server read its files. Put what is in it into a file in %s, delete that line, and run on the server: sudo simple-panel setup. It says what to do next. Then try again", line.Where(), sshd.DropInDir))
+		remedy := "Put what is in it into a file in " + sshd.DropInDir + ", delete that line"
+		if sshd.IncludesDropIns(line.Text) {
+			remedy = "Its directory is gone or a link: make a directory there, with the files that belong into it"
+		}
+		return conf, rpc.Conflict(fmt.Sprintf("%s. The panel could not see that such a file was deleted, so it does not have the SSH server read its files. %s, and run on the server: sudo simple-panel setup. It says what to do next. Then try again", line.Where(), remedy))
 	}
 	return conf, a.checkSiteNames()
 }

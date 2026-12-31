@@ -164,15 +164,32 @@ func tells(pattern string) bool {
 	return dir != "/etc/ssh" && !strings.ContainsAny(dir, wildcards) && (strings.HasPrefix(dir, "/etc/ssh/") || strings.ContainsAny(filepath.Base(pattern), wildcards))
 }
 
-// Unwatched returns the first line of Include with files of which nobody could tell that one has gone, if there is any.
+// Unwatched returns the first line of Include with files of which nobody could tell that one has gone, if there is any. The
+// directory can be gone as a whole, and a link in its place can lead to another one than before.
 func Unwatched(root string) (line Line, found bool, err error) {
 	lines, err := Lines(root)
+	if err != nil {
+		return Line{}, false, err
+	}
 	for _, line := range lines {
-		if strings.EqualFold(line.Keyword, "Include") && slices.ContainsFunc(line.Args, func(pattern string) bool { return !tells(included(pattern)) }) {
-			return line, true, err
+		if !strings.EqualFold(line.Keyword, "Include") {
+			continue
+		}
+		for _, pattern := range line.Args {
+			if pattern = included(pattern); !tells(pattern) {
+				return line, true, nil
+			}
+			info, err := os.Lstat(filepath.Join(root, filepath.Dir(pattern)))
+			gone := errors.Is(err, os.ErrNotExist)
+			if err != nil && !gone {
+				return Line{}, false, err
+			}
+			if gone || !info.IsDir() {
+				return line, true, nil
+			}
 		}
 	}
-	return Line{}, false, err
+	return Line{}, false, nil
 }
 
 // Watched returns whatever changes together with the configuration of sshd: its files, also those without a line, and the
