@@ -152,6 +152,7 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/tls", s.siteTLSPage)
 	s.handle("POST /sites/{id}/tls/issue", s.orderCertificate)
 	s.handle("POST /sites/{id}/tls/mode", s.changeTLSMode, destructive("Change the certificate"), prepared(s.prepareSettings))
+	s.handle("POST /sites/{id}/tls/hsts", s.changeHSTS, destructive("Change how browsers open the site"), prepared(s.prepareSettings))
 	s.handle("POST /sites/{id}/tls/upload", s.uploadCertificate, destructive("Upload a certificate"), prepared(s.prepareUpload), inForm(s.askUploadAgain))
 	s.handle("GET /sites/{id}/access", s.siteAccessPage)
 	s.handle("POST /sites/{id}/access", s.changeAccess, largeForm(maxAccessBody), destructive("Change the access settings"), prepared(s.prepareAccess))

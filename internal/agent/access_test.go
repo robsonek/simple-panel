@@ -52,7 +52,7 @@ func TestVhostWithAccessGolden(t *testing.T) {
 		"access-php": php, "access-static": static, "access-disabled": disabled, "access-plain": plain,
 		"access-proxy": proxySite(t, "proxy.test", "http://127.0.0.1:3000"),
 	} {
-		spec.Access = everyAccess()
+		spec.Access, spec.TLS.HSTS = everyAccess(), true
 		use := certificateUse{path: letsencryptPath(spec.Domain), trusted: true}
 		switch name {
 		case "access-php": // whose certificate is not for its alias
@@ -419,6 +419,50 @@ func TestHTTP3NeedsATrustedCertificate(t *testing.T) {
 			t.Errorf("enabled %v: there seems to be something to do", enabled)
 		}
 	}
+}
+
+// The header is there exactly as long as http leads to https, and never where a request can come over http.
+func TestHSTSEndsWithTheRedirect(t *testing.T) {
+	s := newTLS(t)
+	s.records["a.test"], s.records["b.test"] = ownAddress, "203.0.113.5"
+	spec := leSite(t, "a.test")
+	wants := func(when string, want bool) {
+		t.Helper()
+		conf := s.read(vhostPath(spec.Domain))
+		got := strings.Contains(conf, "add_header Strict-Transport-Security $hsts_"+spec.User.String()+" always;")
+		if got != want {
+			t.Errorf("%s: sent %v, want %v", when, got, want)
+		}
+		// One server can have http as well. There $https is empty, and nginx sends no header without a value.
+		onlyHTTPS := `map "$https$upstream_http_strict_transport_security" $hsts_` + spec.User.String() + " {\n    default \"\";\n    on      \"max-age=2592000\";\n}\n"
+		if got && !strings.Contains(conf, onlyHTTPS) {
+			t.Errorf("%s: also over http:\n%s", when, conf)
+		}
+	}
+	s.apply(spec)
+	wants("off", false)
+	spec.TLS.HSTS = true
+	s.apply(spec)
+	wants("on", true)
+	spec.Aliases = []ident.Domain{domain(t, "b.test")}
+	s.apply(spec)
+	wants("an alias is not in the certificate", true)
+	s.records["b.test"] = ownAddress
+	s.tendCertificates(t.Context())
+	wants("it is", true)
+	spec.Enabled = false
+	s.apply(spec)
+	wants("disabled", false)
+	spec.Enabled = true
+	s.apply(spec)
+	wants("enabled", true)
+	s.records["a.test"], s.records["b.test"] = "203.0.113.5", "203.0.113.5"
+	s.time = s.time.Add(91 * 24 * time.Hour)
+	s.tendCertificates(t.Context())
+	wants("expired", false)
+	spec.TLS.Mode = api.TLSSelfSigned
+	s.apply(spec)
+	wants("self-signed", false)
 }
 
 func TestCloudflareNames(t *testing.T) {

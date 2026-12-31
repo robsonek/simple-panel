@@ -612,7 +612,7 @@ func TestNothingOpensANetworkWithoutACode(t *testing.T) {
 		p.agentHas(func() { p.applied.Network = closedExcept([]string{"25"}) })
 	}
 	site := sitePath(p.site())
-	forms := map[string][]string{"/apply": {"version", ""}, "/php": nil, "/settings": nil, "/access": nil, "/tls/mode": {"mode", api.TLSSelfSigned}}
+	forms := map[string][]string{"/apply": {"version", ""}, "/php": nil, "/settings": nil, "/access": nil, "/tls/mode": {"mode", api.TLSSelfSigned}, "/tls/hsts": {"hsts", "on"}}
 	send := func(action string) response {
 		t.Helper()
 		if fields := forms[action]; fields != nil && fields[0] == "version" {
@@ -848,7 +848,7 @@ func TestAFormThatWasNotAskedAboutDoesNothing(t *testing.T) {
 
 // The same with each of the forms: a deletion that has begun seems to be over by the time the form is carried out.
 func TestTheFormsWithoutAQuestionDoNothingUnasked(t *testing.T) {
-	for name, fields := range map[string][]string{"/apply": nil, "/php": {}, "/tls/mode": {"mode", api.TLSSelfSigned}} {
+	for name, fields := range map[string][]string{"/apply": nil, "/php": {}, "/tls/mode": {"mode", api.TLSSelfSigned}, "/tls/hsts": {"hsts", "on"}} {
 		p := newNetworkPanel(t, "kind", "php")
 		site := sitePath(p.site())
 		form := url.Values{}

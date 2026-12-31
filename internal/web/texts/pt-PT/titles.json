@@ -69,6 +69,8 @@
   "tls_lets_encrypt": "Usar o Let's Encrypt para o site {site}",
   "tls_uploaded": "Usar o certificado carregado para o site {site}",
   "tls_self_signed": "Usar um certificado autoassinado para o site {site}",
+  "tls_hsts_on": "Fazer os navegadores abrirem {site} apenas por https",
+  "tls_hsts_off": "Deixar de fazer os navegadores abrirem {site} apenas por https",
   "tls_check": "Verificar o certificado do site {site}",
   "backup_every_day": "Fazer uma cópia de segurança todos os dias",
   "backup_every_hours": {"one": "Fazer uma cópia de segurança a cada hora", "many": "Fazer uma cópia de segurança a cada {n} de horas", "other": "Fazer uma cópia de segurança a cada {n} horas"},

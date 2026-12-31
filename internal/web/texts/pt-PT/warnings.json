@@ -132,6 +132,7 @@
   "expired": "O certificado de {site} expirou",
   "expired_of_panel": "O certificado do painel expirou",
   "expired_text": "Os navegadores mostram um aviso a quem abre este endereço.",
+  "expired_text_of_panel": "Agora os navegadores podem recusar o domínio do painel sem dar forma de continuar. O comando renova o certificado ou diz o que o impede. Só se não puder ser renovado, abra em vez disso o endereço do servidor, por exemplo https://192.0.2.7/, e aceite aí o aviso.",
   "not_trusted": "{site} não tem um certificado de confiança",
   "not_trusted_text": "Devia ter um do Let's Encrypt, mas ainda usa um assinado pelo próprio servidor, por isso os navegadores mostram um aviso a quem o abre. O separador Certificado do site diz qual é o impedimento.",
   "not_for_domain_text": "O certificado do Let's Encrypt é só para os outros nomes do site, por isso os navegadores mostram um aviso a quem o abre com este. O separador Certificado do site diz qual é o impedimento.",

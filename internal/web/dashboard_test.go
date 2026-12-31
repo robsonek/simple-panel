@@ -503,6 +503,9 @@ func TestTheWarningAboutACertificateSaysWhereItIsFrom(t *testing.T) {
 		p.certs.Certificates = []api.UsedCertificate{{NotAfter: p.time.Add(9 * day), SelfSigned: selfSigned}}
 		wantText(t, "the panel", p.get("/"), "The certificate of the panel ends on 1 Jan 2027", want, "sudo simple-panel setup")
 	}
+	// Browsers that have trusted it let nobody past the warning at the domain.
+	p.certs.Certificates = []api.UsedCertificate{{NotAfter: p.time.Add(-day)}}
+	wantText(t, "the panel, expired", p.get("/"), "The certificate of the panel has expired", "The command renews the certificate, or says what is in the way. Only if", "sudo simple-panel setup")
 	gone := domain("gone.example") // which the panel does not have
 	p.certs.Certificates = []api.UsedCertificate{{Site: &gone, NotAfter: p.time.Add(9 * day)}}
 	wantText(t, "a site that the panel does not know", p.get("/"), "If it is from Let's Encrypt, it should have been renewed by now.", "If it is your own, you have to replace it yourself.")

@@ -69,6 +69,8 @@
   "tls_lets_encrypt": "{site} sitesinde Let's Encrypt kullanma",
   "tls_uploaded": "{site} sitesinde yüklenen sertifikayı kullanma",
   "tls_self_signed": "{site} sitesinde kendinden imzalı sertifika kullanma",
+  "tls_hsts_on": "{site} sitesini tarayıcılarda yalnızca https ile açma",
+  "tls_hsts_off": "{site} sitesini tarayıcılarda yalnızca https ile açmayı bırakma",
   "tls_check": "{site} sitesinin sertifikasını kontrol etme",
   "backup_every_day": "Her gün yedekleme",
   "backup_every_hours": {"one": "Her saat yedekleme", "other": "{n} saatte bir yedekleme"},

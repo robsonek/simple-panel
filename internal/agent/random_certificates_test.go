@@ -250,7 +250,7 @@ func (w *tlsWalk) step() {
 			}
 		}
 		spec.Access.HTTP3, spec.Access.MainDomainOnly = w.rnd.IntN(2) == 0, w.rnd.IntN(4) == 0
-		spec.Enabled = w.rnd.IntN(5) > 0
+		spec.Enabled, spec.TLS.HSTS = w.rnd.IntN(5) > 0, w.rnd.IntN(2) == 0
 		what = fmt.Sprintf("apply %s %v %s", name, spec.Aliases, spec.TLS.Mode)
 		do = func() error { _, err := w.s.applyCertified(ctx, spec, quiet); return err }
 		effect = func() { w.sites[name] = spec }

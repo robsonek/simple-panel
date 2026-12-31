@@ -62,6 +62,18 @@ Wybierz **Zmień** obok **Wybrany**, a potem jeden z tych:
 
 Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla `*.example.com`. Jeśli taki jest Ci potrzebny, wgraj własny.
 
+## Tylko https
+
+Z opcją **Przeglądarki otwierają witrynę tylko przez https (HSTS)** na zakładce **Certyfikat** przeglądarka, która była już w witrynie, przez następne 30 dni wchodzi od razu przez `https`, nawet jeśli ktoś wpisze albo podlinkuje `http`. Nikt po drodze, na przykład w sieci publicznej, nie skieruje jej więc gdzie indziej. Opcja jest wyłączona, dopóki jej nie włączysz.
+
+Nikt nie może cofnąć tego przeglądarkom, nawet wyłączając opcję. Bez ważnego certyfikatu nie otworzą wtedy witryny ani przez `https`, ani przez `http`, i nie pozwolą pominąć ostrzeżenia. Nie włączaj jej więc, jeśli witryna ma się przenieść na serwer bez `https`, a własny certyfikat odnawiaj na czas.
+
+Dotyczy to nazw tej witryny na każdym porcie. Twój własny program bez `https` pod jedną z tych nazw, na przykład `http://example.com:8080`, potrzebuje innej nazwy albo otwieraj go pod adresem serwera.
+
+Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy `https`.
+
+Jeśli Twoja aplikacja sama wysyła nagłówek `Strict-Transport-Security`, na jej stronach liczy się tylko ten. Zostaw wtedy opcję wyłączoną, bo inaczej obrazy i inne pliki mówią przeglądarkom coś innego niż strony. Zostaw ją wyłączoną także wtedy, gdy ten nagłówek jest w Twoim [własnym pliku](own-settings.md#directives-for-nginx): wysyłane byłyby oba, a liczy się tylko ten z panelu.
+
 ## Rodzaj klucza
 
 Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.

@@ -8,6 +8,12 @@ map "$is_challenge$blocked_sp_plain_test_b188b9" $refused_sp_plain_test_b188b9 {
     default 0;
     01      1;
 }
+# Only over https, because the server below can have names that stay on http. If the application sends this
+# header itself, only its own counts.
+map "$https$upstream_http_strict_transport_security" $hsts_sp_plain_test_b188b9 {
+    default "";
+    on      "max-age=2592000";
+}
 server {
     listen 80;
     listen [::]:80;
@@ -18,6 +24,9 @@ server {
     listen [::]:443 quic;
     http3 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
+    add_header Strict-Transport-Security $hsts_sp_plain_test_b188b9 always;
+    # Without this, it would take the place of the headers that the owner has given to all sites.
+    add_header_inherit merge;
     server_name plain.test www.plain.test;
     ssl_certificate /etc/simple-panel/tls/plain.test/letsencrypt.pem;
     ssl_certificate_key /etc/simple-panel/tls/plain.test/letsencrypt.pem;

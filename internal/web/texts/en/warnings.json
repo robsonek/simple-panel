@@ -132,6 +132,7 @@
   "expired": "The certificate of {site} has expired",
   "expired_of_panel": "The certificate of the panel has expired",
   "expired_text": "Browsers warn everybody who opens this address.",
+  "expired_text_of_panel": "Browsers can refuse the domain of the panel now, without a way to go on. The command renews the certificate, or says what is in the way. Only if it cannot be renewed, open the address of the server instead, such as https://192.0.2.7/, and accept the warning there.",
   "not_trusted": "{site} has no trusted certificate",
   "not_trusted_text": "It is to have one from Let's Encrypt, but still uses one that the server has signed itself, so browsers warn everybody who opens it. The tab Certificate of the site says what is in the way.",
   "not_for_domain_text": "Its certificate from Let's Encrypt is only for its other names, so browsers warn everybody who opens it at this one. The tab Certificate of the site says what is in the way.",

@@ -24,6 +24,7 @@
   "do_change_direct_access": "Doğrudan erişimi değiştir",
   "do_change_the_access_settings": "Erişim ayarlarını değiştir",
   "do_change_the_certificate": "Sertifikayı değiştir",
+  "do_change_how_browsers_open": "Tarayıcıların siteyi açma biçimini değiştir",
   "do_change_the_cron_job": "Cron görevini değiştir",
   "do_change_the_limits_of_php": "PHP sınırlarını değiştir",
   "do_change_the_program": "Programı değiştir",

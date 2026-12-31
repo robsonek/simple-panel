@@ -113,6 +113,7 @@ type vhostData struct {
 	MainDomainOnly  bool
 	Redirects       []vhostRedirect
 	HTTP3           bool
+	HSTS            bool   // see api.TLSSpec
 	Passwords       string // the file, "" without a password
 }
 
@@ -146,6 +147,7 @@ func vhostFile(spec api.SiteSpec, use certificateUse) file {
 	if spec.Enabled {
 		data.MainDomainOnly = spec.Access.MainDomainOnly && len(spec.Aliases) > 0
 		data.HTTP3 = spec.Access.HTTP3 && use.trusted
+		data.HSTS = spec.TLS.HSTS && use.trusted
 		if spec.Access.BasicAuth != nil {
 			data.Passwords = passwordPath(spec.Domain)
 		}

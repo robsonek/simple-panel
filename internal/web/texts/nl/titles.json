@@ -69,6 +69,8 @@
   "tls_lets_encrypt": "Let's Encrypt gebruiken voor {site}",
   "tls_uploaded": "Geüpload certificaat gebruiken voor {site}",
   "tls_self_signed": "Zelfondertekend certificaat gebruiken voor {site}",
+  "tls_hsts_on": "{site} in browsers alleen via https openen",
+  "tls_hsts_off": "{site} in browsers niet meer alleen via https openen",
   "tls_check": "Certificaat van {site} controleren",
   "backup_every_day": "Elke dag een back-up maken",
   "backup_every_hours": {"one": "Elk uur een back-up maken", "other": "Elke {n} uur een back-up maken"},

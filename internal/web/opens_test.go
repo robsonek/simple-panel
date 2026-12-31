@@ -44,6 +44,7 @@ func TestNoFormOpensWhatTheServerKeepsClosed(t *testing.T) {
 		itself bool
 	}{
 		"/apply": {}, "/php": {}, "/settings": {}, "/access": {}, "/tls/mode": {fields: []string{"mode", api.TLSSelfSigned}},
+		"/tls/hsts":        {fields: []string{"hsts", "on"}},
 		"/access/password": {[]string{"user", "bob", "password", sitePassword}, true}, "/access/password/delete": {},
 		"/tls/upload":            {[]string{"certificate", "x", "key", "x"}, true},
 		"/network/allow-port":    {fields: []string{"port", "9999"}},
