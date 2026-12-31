@@ -472,7 +472,7 @@ func TestTheCertificateOfDirectAccess(t *testing.T) {
 			}
 		}
 	}
-	// Whatever has become of the file, MariaDB starts.
+	// Missing, unreadable or empty, the file does not keep MariaDB from starting.
 	for _, broken := range [][]string{{"/usr/bin/rm", file}, {"/usr/bin/chown", "root:root", file}, {"/usr/bin/truncate", "-s", "0", file}} {
 		output(t, "/usr/bin/cp", "-a", file, "/root/kept")
 		output(t, broken[0], broken[1:]...)
