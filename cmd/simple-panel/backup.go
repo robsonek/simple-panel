@@ -388,7 +388,7 @@ func backupList(args []string, stdout io.Writer, flags *flag.FlagSet) (func(cont
 			return err
 		}
 		snaps, panel, err := a.Snapshots(ctx, domain, *place)
-		return printBackups(stdout, site.called, snaps, panel, err)
+		return printBackups(stdout, cmp.Or(site.called, site.first), snaps, panel, err)
 	}, nil
 }
 

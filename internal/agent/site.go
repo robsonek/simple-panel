@@ -351,8 +351,9 @@ func (a *Agent) applyCertified(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 	if err != nil {
 		return struct{}{}, err
 	}
-	if _, err := exclusively(a, a.applySite)(ctx, spec, p); err != nil {
-		a.endNames(ctx, spec.Domain, p)
+	_, err = exclusively(a, a.applySite)(ctx, spec, p)
+	a.endNames(ctx, spec.Domain, p)
+	if err != nil {
 		return struct{}{}, err
 	}
 	a.certifyApplied(ctx, spec, when, p)
@@ -626,12 +627,12 @@ func (a *Agent) filesOfSite(spec api.SiteSpec, uid, webGID int, fresh ...file) (
 }
 
 // configure writes the files of a site and has nginx and PHP-FPM use them.
-func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) (failed error) {
+func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc.Progress) error {
 	webGID, err := a.webGID()
 	if err != nil {
 		return err
 	}
-	fresh, err := a.certificateOfName(spec)
+	fresh, err := a.takeNames(spec)
 	if err != nil {
 		return err
 	}
@@ -643,19 +644,7 @@ func (a *Agent) configure(ctx context.Context, spec api.SiteSpec, uid int, p rpc
 	if err != nil {
 		return err
 	}
-	fresh = append(fresh, certificate)
-	// The virtual host has the names from now on.
-	if there, err := a.exists(namesPath(spec.Domain)); err != nil {
-		return err
-	} else if there {
-		fresh = append(fresh, namesFile(spec.Domain, nil))
-		defer func() {
-			if failed == nil {
-				failed = errors.Join(a.remove(namesPath(spec.Domain)), a.remove(markerPath(namesMarker(spec.Domain))))
-			}
-		}()
-	}
-	files = slices.Insert(files, len(files)-1, fresh...)
+	files = slices.Insert(files, len(files)-1, append(fresh, certificate)...)
 	c, err := a.newChange(spec.Domain.String(), files...)
 	if err != nil {
 		return err

@@ -118,10 +118,13 @@ func (a *Agent) forgetNames(ctx context.Context, domain ident.Domain, _ rpc.Prog
 	return struct{}{}, a.remove(namesPath(domain))
 }
 
-// endNames is forgetNames for a site that keeps its name.
+// endNames is forgetNames at the end of a change, whatever came of it.
 func (a *Agent) endNames(ctx context.Context, domain ident.Domain, p rpc.Progress) {
+	if there, err := a.exists(namesPath(domain)); err == nil && !there {
+		return
+	}
 	if _, err := exclusively(a, a.forgetNames)(ctx, domain, p); err != nil {
-		slog.Warn("nginx goes on answering challenges for a name that a site did not get, until the next look at the certificates", "site", domain.String(), "error", err)
+		slog.Warn("nginx goes on answering challenges for the names that a site was to get, until the next look at the certificates", "site", domain.String(), "error", err)
 	}
 }
 
@@ -171,7 +174,7 @@ func (a *Agent) certifyName(ctx context.Context, before, spec api.SiteSpec, p rp
 		release, err = a.acquireWithin(ctx, certbotLock, issueLockWait)
 	}
 	if err != nil {
-		return "Another certificate was being ordered all the time. Try again in a few minutes.", nil //nolint:nilerr // the message says it
+		return "Another certificate was being ordered all the time. Try again in a few minutes.", nil
 	}
 	defer release()
 	// That of an agent which was killed goes on without it, and has often ordered just this one.
@@ -211,6 +214,21 @@ func (a *Agent) certifyName(ctx context.Context, before, spec api.SiteSpec, p rp
 	}
 }
 
+// takeNames returns the files that a site needs for its names before its virtual host: the certificate that waits for a new name, and
+// the end of what answerForNames has done, because the virtual host has the names from now on.
+func (a *Agent) takeNames(spec api.SiteSpec) ([]file, error) {
+	files, err := a.certificateOfName(spec)
+	if err != nil {
+		return nil, err
+	}
+	if there, err := a.exists(namesPath(spec.Domain)); err != nil {
+		return nil, err
+	} else if there {
+		files = append(files, namesFile(spec.Domain, nil))
+	}
+	return files, nil
+}
+
 // certificateOfName returns the certificate that certbot has for the name of a site, if the one that nginx has is not for it: the site
 // gets that name just now.
 func (a *Agent) certificateOfName(spec api.SiteSpec) ([]file, error) {
@@ -248,14 +266,19 @@ func (a *Agent) called(site ident.Domain) string {
 // server or its settings cannot be read. Another site can have that name by now, so --first-name has to say which one is meant. Every
 // command that the program prints for a certain site comes from here.
 func (a *Agent) commandFor(command string, site ident.Domain, options ...string) string {
-	name := "--first-name " + site.String()
+	name, more := "--first-name "+site.String(), ""
 	if spec, err := a.loadSpec(specPath(site)); err == nil && spec != nil {
 		name = spec.Name().String()
 		if command != deletesSite {
 			name = "--site " + name
 		}
 	}
-	return strings.Join(append([]string{"sudo simple-panel", command, name}, slices.DeleteFunc(options, func(o string) bool { return o == "" })...), " ")
+	for _, option := range options {
+		if option != "" {
+			more += " " + option
+		}
+	}
+	return fmt.Sprintf("sudo simple-panel %s %s%s", command, name, more)
 }
 
 const deletesSite = "site delete" // the only command of commandFor that has no --site

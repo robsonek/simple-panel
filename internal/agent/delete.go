@@ -260,6 +260,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", removeAll(filepath.Dir(certificatePath(domain)))},
 		{"", func() error { return a.remove(passwordPath(domain)) }},
 		{"", func() error { return a.remove(markerPath(tlsMarker(domain))) }},
+		{"", func() error { return a.remove(markerPath(namesMarker(domain))) }},
 		{"", func() error { return a.remove(markerPath(renewMarker(domain))) }},
 		{"", func() error {
 			if err := a.forgetCertificate(ctx, domain); err != nil {
@@ -304,7 +305,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 // an attempt may have been interrupted right after it was removed.
 func (a *Agent) removeVhost(ctx context.Context, domain ident.Domain) error {
 	var txn sysrun.Txn
-	if err := txn.Remove(a.at(vhostPath(domain))); err != nil {
+	if err := errors.Join(txn.Remove(a.at(namesPath(domain))), txn.Remove(a.at(vhostPath(domain)))); err != nil {
 		return err
 	}
 	if err := a.testNginx(ctx); err != nil {

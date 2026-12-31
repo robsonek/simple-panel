@@ -79,7 +79,7 @@ func cloudflareFor(t *testing.T, name string) {
 		Transport: &http.Transport{TLSClientConfig: &tls.Config{ServerName: name, InsecureSkipVerify: true}},
 	}
 	plain := &http.Server{Addr: "127.0.0.1:18080", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)
+		http.Redirect(w, r, "https://"+name+r.URL.RequestURI(), http.StatusMovedPermanently)
 	})}
 	edge := &http.Server{Addr: "127.0.0.1:18443", Handler: proxy}
 	go func() { _ = plain.ListenAndServe() }()
@@ -93,7 +93,7 @@ func cloudflareFor(t *testing.T, name string) {
 	})
 	points(t, name, address)
 	eventually(t, "Cloudflare sends everybody to https", func() bool {
-		x, err := http.DefaultTransport.RoundTrip(&http.Request{Method: "GET", URL: &url.URL{Scheme: "http", Host: address, Path: "/"}, Host: name})
+		x, err := http.DefaultTransport.RoundTrip(&http.Request{Method: "GET", URL: &url.URL{Scheme: "http", Host: address, Path: "/"}, Host: name, Header: http.Header{}})
 		if err != nil {
 			return false
 		}

@@ -374,6 +374,27 @@ func TestTheAgentIsKilledWhileANameIsCertified(t *testing.T) {
 	}
 }
 
+// Without the certificate of the site, nginx would refuse every change of any site because of that file.
+func TestADeletionTakesTheFileForANameAlong(t *testing.T) {
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := leSite(t, "old.test")
+	s.apply(spec)
+	s.during = func() { panic("killed") }
+	func() {
+		defer func() { _ = recover() }()
+		s.apply(called(t, spec, "new.test"))
+	}()
+	if err := s.delete(spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{namesPath(spec.Domain), markerPath(namesMarker(spec.Domain))} {
+		if there, err := s.exists(path); err != nil || there {
+			t.Errorf("%s is left: %v", path, err)
+		}
+	}
+}
+
 // What Let's Encrypt has said about its limits counts for the names that the site has kept, too.
 func TestALimitDuringAChangeOfTheName(t *testing.T) {
 	s := newTLS(t)
