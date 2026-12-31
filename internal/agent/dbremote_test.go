@@ -100,7 +100,7 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	}
 	s.write(mariadbProgram, "")
 	s.write("/etc/group", s.read("/etc/group")+"mysql:x:104:\n")
-	s.addresses = func() ([]netip.Addr, error) { return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil }
+	s.livesAt("198.51.100.7")
 	s.write("/etc/mysql/mariadb.conf.d/50-server.cnf", "[mariadbd]\nbind-address = 127.0.0.1\n")
 	s.write("/etc/mysql/debian.cnf", "[client]\nuser = root\n")
 	if err := os.Chmod(s.at("/etc/mysql/debian.cnf"), 0o600); err != nil {

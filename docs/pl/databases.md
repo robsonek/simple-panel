@@ -90,9 +90,9 @@ Panel tworzy dla MariaDB certyfikat, który nie zmienia się przez dziesięć la
 | MySQL Workbench | „SSL CA File” na zakładce „SSL” | „Require and Verify CA” w polu „Use SSL” |
 | `mariadb` w wierszu poleceń | `--ssl-ca=simple-panel-ca.pem` | `--ssl-verify-server-cert` |
 
-Jeśli program porównuje też nazwę, łącz się z domeną panelu. Gdy panel nie ma domeny, w certyfikacie są adresy serwera, ale nie ma adresu, który zna tylko Twój dostawca. Wybierz wtedy sprawdzanie bez nazwy.
+Jeśli program porównuje też nazwę, łącz się z domeną panelu. Gdy panel nie ma domeny, w certyfikacie są adresy, które serwer ma w chwili jego utworzenia. Nie ma w nim adresu dodanego później ani takiego, który zna tylko Twój dostawca: przy takim adresie wybierz sprawdzanie bez nazwy.
 
-Panel tworzy nowy certyfikat na miesiąc przed końcem ważności starego, gdy panel dostaje inną domenę albo gdy serwer został zainstalowany od nowa. Pobierz go wtedy ponownie. Jeśli obok **Certyfikat CA** jest napisane, że będzie dostępny po następnym uruchomieniu MariaDB, to MariaDB używa jeszcze własnego certyfikatu, który zmienia się przy każdym uruchomieniu: tak jest, gdy bezpośredni dostęp był włączony, zanim panel miał wersję 0.8.1. MariaDB możesz uruchomić ponownie na stronie **Serwer**, gdy będzie Ci to pasować.
+Panel tworzy nowy certyfikat na miesiąc przed końcem ważności starego, gdy panel dostaje inną domenę, gdy bez domeny zmienia się główny adres serwera albo gdy serwer został zainstalowany od nowa. Pobierz go wtedy ponownie. Jeśli obok **Certyfikat CA** jest napisane, że będzie dostępny po następnym uruchomieniu MariaDB, to MariaDB używa jeszcze własnego certyfikatu, który zmienia się przy każdym uruchomieniu: tak jest, gdy bezpośredni dostęp był włączony, zanim panel miał wersję 0.8.1. MariaDB możesz uruchomić ponownie na stronie **Serwer**, gdy będzie Ci to pasować.
 
 Klient `mariadb` od wersji 11.4 sprawdza serwer za pomocą hasła także bez tego pliku.
 

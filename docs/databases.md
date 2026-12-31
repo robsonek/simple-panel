@@ -90,9 +90,9 @@ The panel makes a certificate for MariaDB that stays the same for ten years. Wit
 | MySQL Workbench | "SSL CA File" on the tab "SSL" | "Require and Verify CA" for "Use SSL" |
 | `mariadb` on a command line | `--ssl-ca=simple-panel-ca.pem` | `--ssl-verify-server-cert` |
 
-If the program also compares the name, connect to the domain of the panel. A panel without a domain has the addresses of the server in the certificate, but not one that only your provider knows. Take a check without the name then.
+If the program also compares the name, connect to the domain of the panel. Without a domain, the certificate has the addresses that the server has when it is made, but none that is added later or that only your provider knows. For such an address, take a check without the name.
 
-The panel makes a new certificate a month before the old one ends, when the panel gets another domain, or when the server was set up again. Download it again then. If **CA certificate** says that it is available after the next restart of MariaDB, MariaDB still uses one of its own, which changes at each start: that is so if direct access was on before the panel had version 0.8.1. You can restart MariaDB on the page **Server** when it suits you.
+The panel makes a new certificate a month before the old one ends, when the panel gets another domain, when the main address of a server without a domain changes, or when the server was set up again. Download it again then. If **CA certificate** says that it is available after the next restart of MariaDB, MariaDB still uses one of its own, which changes at each start: that is so if direct access was on before the panel had version 0.8.1. You can restart MariaDB on the page **Server** when it suits you.
 
 The `mariadb` client from version 11.4 on checks the server by the password, also without this file.
 

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -218,14 +219,120 @@ func TestACertificateOfTheOwner(t *testing.T) {
 	}
 }
 
+// livesAt gives the server these addresses. The first one is that of its way into the internet, or "" if there is none now.
+func (s *server) livesAt(main string, others ...string) {
+	var all []netip.Addr
+	for _, address := range append([]string{main}, others...) {
+		if address != "" {
+			all = append(all, netip.MustParseAddr(address))
+		}
+	}
+	s.interfaces = func() ([]netip.Addr, error) { return all, nil }
+	s.addresses = func() ([]netip.Addr, error) {
+		return slices.DeleteFunc(slices.Clone(all), func(address netip.Addr) bool { return !isPublic(address) }), nil
+	}
+	s.mainAddress = func() (netip.Addr, error) {
+		if main == "" {
+			return netip.Addr{}, errors.New("no route")
+		}
+		return all[0], nil
+	}
+}
+
 func TestTheCertificateInAPrivateNetwork(t *testing.T) {
 	s, _ := remoteServer(t)
-	s.addresses = func() ([]netip.Addr, error) { return nil, nil }
-	s.interfaces = func() ([]netip.Addr, error) {
-		return []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("fe80::1"), netip.MustParseAddr("192.168.1.5")}, nil
-	}
+	s.livesAt("192.168.1.5", "127.0.0.1", "fe80::1", "172.17.0.1")
 	s.mustOpen("shop", "192.168.1.9")
-	if s.certificateOf("192.168.1.5") == "" {
+	if s.certificateOf("192.168.1.5") == "" || s.certificateOf("172.17.0.1") == "" {
 		t.Error("none")
+	}
+}
+
+// Without a domain, programs compare the address. But each new certificate shuts out those that have the old one.
+func TestTheCertificateFollowsTheServerToAnotherAddress(t *testing.T) {
+	const docker = "172.17.0.1"
+	type now struct {
+		at     []string // see livesAt
+		wanted string   // a new certificate has to be for this address, or it stays
+	}
+	for name, test := range map[string]struct {
+		made []string
+		then []now
+	}{
+		"another IPv4 address, and the same IPv6 one": {[]string{"198.51.100.7", "2001:db8::7"}, []now{{[]string{"198.51.100.8", "2001:db8::7"}, "198.51.100.8"}}},
+		"at home, with Docker":                        {[]string{"192.168.1.5", docker}, []now{{[]string{"192.168.1.6", docker}, "192.168.1.6"}}},
+		"one of two":                                  {[]string{"198.51.100.7", "203.0.113.70"}, []now{{[]string{"198.51.100.8", "203.0.113.70"}, "198.51.100.8"}}},
+		"behind the NAT of a provider":                {[]string{"10.0.0.5", "2001:db8::7"}, []now{{[]string{"10.0.0.5", "2001:db8::7"}, ""}, {[]string{"10.0.0.6", "2001:db8::7"}, "10.0.0.6"}}},
+		"only IPv6, another network":                  {[]string{"2001:db8::7"}, []now{{[]string{"2001:db8:1::7"}, "2001:db8:1::7"}}},
+		"without a network at first":                  {[]string{""}, []now{{[]string{"198.51.100.7"}, "198.51.100.7"}}},
+
+		"temporary IPv6 addresses": {[]string{"198.51.100.7", "2001:db8::7", "2001:db8::a1"}, []now{{[]string{"198.51.100.7", "2001:db8::7", "2001:db8::b2"}, ""}, {[]string{"198.51.100.7", "2001:db8::7"}, ""}}},
+		"which lead outside":       {[]string{"2001:db8::a1", "2001:db8::7"}, []now{{[]string{"2001:db8::b2", "2001:db8::7"}, ""}, {[]string{"2001:db8::c3", "2001:db8::7"}, ""}}},
+		"IPv4 is down for a moment": {[]string{"198.51.100.7", "2001:db8::7"}, []now{
+			{[]string{"2001:db8::7"}, ""}, {[]string{"2001:db8::b2", "2001:db8::7"}, ""}, {[]string{"", docker}, ""}, {[]string{""}, ""}, {[]string{"198.51.100.7", "2001:db8::7"}, ""}}},
+		"another interface comes and goes": {[]string{"198.51.100.7"}, []now{{[]string{"198.51.100.7", "203.0.113.70"}, ""}, {[]string{"198.51.100.7"}, ""}}},
+		"a second one is down":             {[]string{"198.51.100.7", "203.0.113.70"}, []now{{[]string{"198.51.100.7"}, ""}, {[]string{"203.0.113.70"}, ""}, {[]string{"198.51.100.7", "203.0.113.70"}, ""}}},
+		"a VPN takes the way out":          {[]string{"198.51.100.7"}, []now{{[]string{"10.8.0.2", "198.51.100.7"}, ""}, {[]string{"198.51.100.7"}, ""}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, m := remoteServer(t)
+			at := s.now()
+			s.now = func() time.Time { return at } // all are made in the same second
+			s.livesAt(test.made[0], test.made[1:]...)
+			s.mustOpen("shop", "203.0.113.9")
+			starts, old := m.starts, s.read(MariaDBCertificate)
+			for i, then := range test.then {
+				s.livesAt(then.at[0], then.at[1:]...)
+				for range 2 { // the second look finds all in order
+					s.mustDo(s.renewMariaDB(t.Context()))
+					if isNew := s.read(MariaDBCertificate) != old; isNew != (then.wanted != "") {
+						t.Errorf("step %d: a new one: %t", i, isNew)
+					}
+					if then.wanted == "" {
+						continue
+					}
+					if s.certificateOf(then.wanted) == "" {
+						t.Errorf("step %d: MariaDB does not show it", i)
+					}
+					old, then.wanted = s.read(MariaDBCertificate), ""
+				}
+			}
+			if m.starts != starts {
+				t.Error("MariaDB was restarted")
+			}
+		})
+	}
+	// With a domain, nobody compares the address.
+	s, _ := remoteServer(t)
+	s.write(SetupPath, `{"Finished": true, "Domain": "panel.example.com"}`)
+	s.mustOpen("shop", "203.0.113.9")
+	old := s.read(MariaDBCertificate)
+	s.livesAt("198.51.100.8")
+	if s.mustDo(s.renewMariaDB(t.Context())); s.read(MariaDBCertificate) != old {
+		t.Error("a new one, although the panel has a domain")
+	}
+}
+
+// MariaDB tells only the dates, so no certificate has those of the one before, whatever the clock does.
+func TestNoTwoCertificatesOfMariaDBHaveTheSameDates(t *testing.T) {
+	s, _ := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	at := s.now().Truncate(time.Second)
+	seen := map[time.Time]bool{}
+	for i, by := range []time.Duration{0, 0, 0, 999 * time.Millisecond, time.Second, 2 * time.Second, -time.Minute, 0, 30 * time.Minute} {
+		s.now = func() time.Time { return at.Add(by) }
+		s.write(SetupPath, fmt.Sprintf(`{"Finished": true, "Domain": "p%d.example.com"}`, i))
+		s.mustDo(s.renewMariaDB(t.Context()))
+		pair, err := tls.LoadX509KeyPair(s.at(MariaDBCertificate), s.at(MariaDBCertificate))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if seen[pair.Leaf.NotBefore] || !usableCertificate([]byte(s.read(MariaDBCertificate)), []string{fmt.Sprintf("p%d.example.com", i)}, s.now()) {
+			t.Errorf("step %d: another one began at %s as well, or this one cannot be used", i, pair.Leaf.NotBefore)
+		}
+		seen[pair.Leaf.NotBefore] = true
+		if s.certificateOf(fmt.Sprintf("p%d.example.com", i)) == "" {
+			t.Errorf("step %d: MariaDB does not show it", i)
+		}
 	}
 }

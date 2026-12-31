@@ -7,7 +7,9 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,7 +31,7 @@ const MariaDBCertificate = "/etc/mysql/mariadb.conf.d/91-simple-panel-certificat
 const mariadbCertified = "# Managed by simple-panel; changes are overwritten.\n# This has a private key: show it to nobody.\n[mariadbd]\nssl_cert = " + MariaDBCertificate + "\n[simple-panel-certificate]\n"
 
 // mariadbCertificateFile returns the present certificate, or a new one if that ends soon or is not for the domain of the panel. That is
-// where programs connect to, and some compare the name. A panel without a domain has the addresses that the server has now.
+// where programs connect to, and some compare the name. A panel without a domain has the addresses of the server in it, see isElsewhere.
 func (a *Agent) mariadbCertificateFile() (file, error) {
 	f := file{path: MariaDBCertificate, mode: 0o640}
 	groups, err := a.ids("/etc/group")
@@ -53,15 +55,32 @@ func (a *Agent) mariadbCertificateFile() (file, error) {
 		return f, err
 	}
 	pair := onlyPEM(f.data)
-	if usableCertificate(pair, names, a.now()) {
-		f.data = append([]byte(mariadbCertified), pair...)
-		return f, nil
+	present, err := tls.X509KeyPair(pair, pair)
+	now, before := a.now(), present.Leaf // nil if there is none that can be read
+	if err == nil && usableCertificate(pair, names, now) {
+		elsewhere := false
+		if len(names) == 0 {
+			elsewhere, err = a.isElsewhere(before.IPAddresses)
+		}
+		if err != nil {
+			return f, err
+		}
+		if !elsewhere {
+			f.data = append([]byte(mariadbCertified), pair...)
+			return f, nil
+		}
+	}
+	// MariaDB tells one certificate from another only by its dates, see shownCertificate. So the next one begins at least a second later.
+	if before != nil {
+		if next := before.NotBefore.Add(time.Second); now.After(next) && now.Add(-certificateEarlier).Before(next) {
+			now = next.Add(certificateEarlier)
+		}
 	}
 	addresses, err := a.certifiedAddresses()
 	if err != nil {
 		return f, err
 	}
-	pair, err = SelfSigned(names, addresses, a.now())
+	pair, err = SelfSigned(names, addresses, now)
 	f.data = append([]byte(mariadbCertified), pair...)
 	return f, err
 }
@@ -90,11 +109,15 @@ func onlyPEM(data []byte) (pair []byte) {
 	return pair
 }
 
-// certifiedAddresses are those that the internet reaches, or without any all others, for a server in a private network.
+// certifiedAddresses are the main address first, if there is one now, and then those that the internet reaches, or without any all others, for a
+// server in a private network.
 func (a *Agent) certifiedAddresses() (all []net.IP, err error) {
 	addresses, err := a.addresses()
 	if err == nil && len(addresses) == 0 {
 		addresses, err = a.interfaces()
+	}
+	if main, err := a.mainAddress(); err == nil {
+		addresses = append([]netip.Addr{main}, slices.DeleteFunc(slices.Clone(addresses), func(address netip.Addr) bool { return address == main })...)
 	}
 	for _, address := range addresses {
 		if address.IsGlobalUnicast() {
@@ -102,6 +125,29 @@ func (a *Agent) certifiedAddresses() (all []net.IP, err error) {
 		}
 	}
 	return all, err
+}
+
+// isElsewhere reports whether the server has moved to another address since a certificate was made for these. Each new certificate shuts out
+// the programs that have the old one, so an address that only comes and goes is no reason: the former main address, which is the first, has to
+// be gone, and the present one has to be missing. An IPv6 address can be one for a day only, so there all of them have to be gone.
+func (a *Agent) isElsewhere(certified []net.IP) (bool, error) {
+	main, err := a.mainAddress()
+	if err != nil || !main.IsGlobalUnicast() {
+		return false, nil //nolint:nilerr // there is no way out at the moment, and so no new address
+	}
+	present, err := a.interfaces()
+	if err != nil {
+		return false, err
+	}
+	is := func(ip net.IP) bool { return ip.Equal(main.AsSlice()) }
+	here := func(ip net.IP) bool {
+		address, ok := netip.AddrFromSlice(ip)
+		return ok && slices.Contains(present, address.Unmap())
+	}
+	if slices.ContainsFunc(certified, is) || len(certified) > 0 && here(certified[0]) {
+		return false, nil
+	}
+	return main.Is4() || !slices.ContainsFunc(certified, here), nil
 }
 
 // shownCertificate asks MariaDB which file it was started with, or "" for none. public is the certificate in that of the panel, if this is
@@ -120,7 +166,8 @@ func (a *Agent) shownCertificate(ctx context.Context) (public, source string, er
 		slog.Warn("the certificate of MariaDB cannot be used, and the next look at the files writes it again", "error", err)
 		return "", source, nil
 	}
-	// The two times tell one of the panel from any other: MariaDB begins its own at the present moment, and the panel an hour earlier.
+	// The two times tell one of the panel from any other: MariaDB begins its own at the present moment, and the panel
+	// an hour earlier, and never two with the same times.
 	const layout = "Jan _2 15:04:05 2006 GMT"
 	for name, at := range map[string]time.Time{"Ssl_server_not_before": pair.Leaf.NotBefore, "Ssl_server_not_after": pair.Leaf.NotAfter} {
 		if !strings.Contains(status, name+"\t"+at.UTC().Format(layout)+"\n") {

@@ -90,6 +90,8 @@ type Agent struct {
 	addresses func() ([]netip.Addr, error) // of this server, the public ones
 	// interfaces returns all addresses of this server.
 	interfaces func() ([]netip.Addr, error)
+	// mainAddress is MainAddress.
+	mainAddress func() (netip.Addr, error)
 	// asNginx is addressesForNginx.
 	asNginx func(ctx context.Context, name string) (addresses []netip.Addr, complete bool)
 	fetch   func(ctx context.Context, to netip.Addr, name, path string) (status int, body string, err error)
@@ -206,7 +208,7 @@ type Agent struct {
 func New(r sysrun.Runner) *Agent {
 	a := &Agent{
 		run: r, guard: guardSites, nameLook: lookAtNames, networkPoke: make(chan struct{}, 1), hearNetwork: hearNetwork, readingBackup: make(chan struct{}, 1), backupNetworks: map[api.SiteRestore]api.BackupNetwork{}, askingNetwork: make(chan struct{}, networkAnswers), ensureRepo: apt.EnsureRepo, install: apt.Install, installMinimal: apt.InstallMinimal, removePackages: apt.Remove,
-		addresses: publicAddresses, interfaces: allAddresses, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
+		addresses: publicAddresses, interfaces: allAddresses, mainAddress: MainAddress, fetch: fetchFrom, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		usage: usageKeeper{records: map[string]*usageRecord{}, wake: make(chan struct{}, 1)}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,
 		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile, setTime: os.Chtimes,
