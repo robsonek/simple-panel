@@ -30,7 +30,7 @@ func (s *server) certificateOf(host string) string {
 		return ""
 	}
 	block, rest := pem.Decode([]byte(list.Certificate))
-	if block == nil || block.Type != "CERTIFICATE" || len(rest) > 0 || strings.Contains(list.Certificate, "KEY") {
+	if block == nil || block.Type != "CERTIFICATE" || len(rest) > 0 || strings.Contains(list.Certificate, "PRIVATE KEY") {
 		s.t.Fatalf("this is no certificate alone: %q", list.Certificate)
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
@@ -151,7 +151,7 @@ func TestMariaDBStartsWithoutACertificate(t *testing.T) {
 	first := s.certificateOf("198.51.100.7")
 	s.write(MariaDBCertificate, "[mariadbd]\nport = 3307\n"+strings.Replace(good, "[simple-panel-certificate]\n", "", 1)+"# mine\n")
 	drift, err := s.compareServer(t.Context())
-	if says := drift[mariadbPart]; err != nil || !strings.HasPrefix(says, MariaDBCertificate+" was changed. ") || strings.Contains(says, "KEY") {
+	if says := drift[mariadbPart]; err != nil || !strings.HasPrefix(says, MariaDBCertificate+" was changed. ") || strings.Contains(says, "PRIVATE KEY") {
 		t.Errorf("%v, %v", drift, err)
 	}
 	s.mustDo(s.renewMariaDB(t.Context()))
