@@ -138,7 +138,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		spareMariaDB: agent.WhileNobodyNeedsMariaDB,
 		nameOwner:    agent.NameOwner,
 		certify:      agent.CertifyPanel,
-		address:      serverAddress,
+		address:      agent.MainAddress,
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 		},

@@ -287,7 +287,7 @@ func TestSSHConfirm(t *testing.T) {
 	if err := os.WriteFile(dropIn, []byte("ExposeAuthInfo yes\nPasswordAuthentication no\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "SSH accepts passwords or logins of root again") {
+	if out, err := simplePanel("setup", "--non-interactive"); err == nil || !strings.Contains(out, "The files of SSH allow passwords or logins of root again") {
 		t.Errorf("the setup does not say that something is on again: %v\n%s", err, out)
 	}
 	if out, err := login("root", proof{key: rootKey}, "true"); err != nil {

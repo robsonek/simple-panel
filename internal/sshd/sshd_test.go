@@ -1,10 +1,12 @@
 package sshd
 
 import (
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -170,6 +172,40 @@ func TestStaleNeedsToKnowWhenSshdHasReadItsFiles(t *testing.T) {
 		r := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) { return sysrun.Result{Stdout: tt.since + "\n"}, nil }}
 		if stale, err := Stale(t.Context(), r, root, Changed); stale != tt.stale || (err != nil) != tt.fails {
 			t.Errorf("%q: stale %v, %v", tt.since, stale, err)
+		}
+	}
+}
+
+// Whatever else is there than Debian has: nobody could say for certain that none of its files has gone.
+func TestWhatIsUnusual(t *testing.T) {
+	const file = DropInDir + "/50-own.conf"
+	for name, tt := range map[string]struct {
+		main, own string
+		link      string // is one in place of the real thing
+		want      string
+	}{
+		"Debian":                      {IncludeLine, "PasswordAuthentication no", "", ""},
+		"relative":                    {"include sshd_config.d/*.conf", "", "", ""},
+		"another, with nothing there": {IncludeLine + "\nInclude own.conf", "", "", mainFile + ` has the line "Include own.conf"`},
+		"another directory":           {"Include /etc/ssh/own.d/*.conf\n" + IncludeLine, "", "", mainFile + ` has the line "Include /etc/ssh/own.d/*.conf"`},
+		"two in one line":             {IncludeLine + " /etc/own/*.conf", "", "", mainFile},
+		"in a file of the directory":  {IncludeLine, "Include /etc/own.conf", "", file + ` has the line "Include /etc/own.conf"`},
+		"the directory is a link":     {IncludeLine, "", DropInDir, DropInDir + " is gone or a link"},
+		"the file is one":             {IncludeLine, "", mainFile, mainFile + " is gone or a link"},
+		"the one above is one":        {IncludeLine, "", "/etc/ssh", "/etc/ssh is gone or a link"},
+	} {
+		root := t.TempDir()
+		at := func(path string) string { return filepath.Join(root, path) }
+		if err := errors.Join(os.MkdirAll(at(DropInDir), 0o755), os.WriteFile(at(mainFile), []byte(tt.main+"\n"), 0o600), os.WriteFile(at(file), []byte(tt.own+"\n"), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+		if tt.link != "" {
+			if err := errors.Join(os.Rename(at(tt.link), at("/real")), os.Symlink(at("/real"), at(tt.link))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := Unusual(root); err != nil || !strings.HasPrefix(got, tt.want) || (got == "") != (tt.want == "") {
+			t.Errorf("%s: %q, %v", name, got, err)
 		}
 	}
 }

@@ -651,7 +651,7 @@ func TestRebootServer(t *testing.T) {
 			if err := os.Chtimes(s.at("/etc/ssh/sshd_config"), at, at); err != nil {
 				s.t.Fatal(err)
 			}
-		}, rpc.CodeConflict, "sudo systemctl reload ssh.service"},
+		}, rpc.CodeConflict, "Run on the server: sudo simple-panel setup."},
 		"files that nobody tried, with another port": {"one", func(s *sshServer) {
 			s.write("/etc/ssh/sshd_config.d/50-provider.conf", "Port 2222\n")
 		}, rpc.CodeConflict, "Run on the server: sudo simple-panel setup."},
