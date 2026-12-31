@@ -31,7 +31,6 @@ const ownFresh = 5 * time.Second
 type ownNetworks struct {
 	mu    sync.Mutex
 	list  []netip.Prefix // nil if the agent has not told them yet
-	kept  []netip.Prefix // what the file has, see Deps.OwnAddresses
 	tried time.Time
 }
 
@@ -82,31 +81,24 @@ func (s *server) keptOwn() {
 		return
 	}
 	if len(list) > 0 {
-		s.ownAddresses.list, s.ownAddresses.kept = list, list
+		s.ownAddresses.list = list
 	}
 }
 
-// keepOwn writes the list for the next start if it is another one. A file that cannot be written goes: an earlier list could lack
-// an address, and without any, the next start waits for the agent.
+// keepOwn writes the list for the next start, after each answer of the agent: these are some bytes in memory, at most once in
+// ownFresh, and what could not be written is tried again. A file that cannot be written goes: an earlier list could lack an
+// address, and without any, the next start waits for the agent. So it does if the end of the file is missing.
 func (s *server) keepOwn() {
-	o := &s.ownAddresses
-	if s.OwnAddresses == "" || slices.Equal(o.list, o.kept) {
+	if s.OwnAddresses == "" {
 		return
 	}
-	next := s.OwnAddresses + ".new"
-	data, err := json.Marshal(o.list)
+	data, err := json.Marshal(s.ownAddresses.list)
 	if err == nil {
-		err = os.WriteFile(next, data, 0o600)
-	}
-	if err == nil {
-		err = os.Rename(next, s.OwnAddresses)
+		err = os.WriteFile(s.OwnAddresses, data, 0o600)
 	}
 	if err != nil {
-		o.kept = nil // so it is tried again
 		s.Log.Warn("the addresses of this server cannot be kept for the next start of the panel", "error", errors.Join(err, os.RemoveAll(s.OwnAddresses)))
-		return
 	}
-	o.kept = o.list
 }
 
 // fromHere reports whether a request comes from this server itself. It is only asked about requests that nginx has passed on.

@@ -144,18 +144,15 @@ func TestThePanelKnowsTheAddressesOfTheServerAfterItsRestart(t *testing.T) {
 	look("another address, after a restart", second, 403)
 	look("another address, after a restart", visitor, 200)
 
-	// A list that cannot be written must not leave an earlier one.
-	if err := os.Mkdir(file+".new", 0o700); err != nil {
+	// What cannot be written goes, and the next answer is kept again.
+	if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	own = networks(server)
 	p.ownAddresses.tried = time.Time{}
 	look("the list cannot be kept", visitor, 200)
 	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the earlier list is still there: %v", err)
-	}
-	if err := os.Remove(file + ".new"); err != nil {
-		t.Fatal(err)
+		t.Errorf("what was there before the list is still there: %v", err)
 	}
 	p.ownAddresses.tried = time.Time{}
 	look("the list can be kept again", visitor, 200)
@@ -163,7 +160,7 @@ func TestThePanelKnowsTheAddressesOfTheServerAfterItsRestart(t *testing.T) {
 	restart()
 	look("after that", visitor, 200)
 
-	for _, damaged := range []string{"", "[", "null", "[]", `["x"]`, "{}"} {
+	for _, damaged := range []string{"", "[", "null", "[]", `["x"]`, `["198.51.100.7/32","198.5`, "{}"} {
 		if err := os.WriteFile(file, []byte(damaged), 0o600); err != nil {
 			t.Fatal(err)
 		}
