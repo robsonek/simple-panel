@@ -464,27 +464,34 @@ func TestDirectAccessInTheReport(t *testing.T) {
 	p := newServerPanel(t)
 	site := p.activeSite("a.example")
 	p.status.Databases = []api.DatabaseTrouble{{Site: site.Spec.Domain, Name: "blog"}, {Site: domain("gone.example"), Name: "news", Open: true}, {Site: site.Spec.Domain, Name: "shop", Open: true}, {Site: site.Spec.Domain, Name: "wiki"}}
-	var found []string
-	for _, problem := range p.serverReport().Problems {
-		if problem.Key == "database-access" {
-			found = append(found, problem.Level+" "+strings.Join(problem.Names, "+")+": "+problem.Title)
-			if about := strings.Join(problem.Names, " and "); !strings.Contains(problem.Text, " to "+about+".") || strings.Contains(problem.Text, "New password") != (problem.Level == "danger") {
-				t.Errorf("%s: %s", problem.Title, problem.Text)
+	wantBoth := func(report status.Report) {
+		t.Helper()
+		var found []string
+		for _, problem := range report.Problems {
+			if problem.Key == "database-access" {
+				found = append(found, problem.Level+" "+strings.Join(problem.Names, "+")+": "+problem.Title)
+				if about := strings.Join(problem.Names, " and "); !strings.Contains(problem.Text, " to "+about+".") || strings.Contains(problem.Text, "New password") != (problem.Level == "danger") {
+					t.Errorf("%s: %s", problem.Title, problem.Text)
+				}
 			}
 		}
+		if want := []string{"danger news+shop: Direct access is off, but somebody may still get in", "warning blog+wiki: Direct access is on, but nobody gets in"}; !slices.Equal(found, want) {
+			t.Errorf("%q, want %q", found, want)
+		}
 	}
-	if want := []string{"danger news+shop: Direct access is off, but somebody may still get in", "warning blog+wiki: Direct access is on, but nobody gets in"}; !slices.Equal(found, want) {
-		t.Errorf("%q, want %q", found, want)
-	}
+	wantBoth(p.serverReport())
 	if home := p.get("/"); strings.Count(home.body, `href="`+sitePath(site)+`/databases"`) != 2 {
 		t.Errorf("not both lead to the tab: %q", regexp.MustCompile(`href="/sites[^"]*"`).FindAllString(home.body, -1))
 	}
 	// It was so before MariaDB fell silent: that is said, and that nobody knows it now.
 	p.status.DatabasesUnknown = true
-	if report := p.serverReport(); !report.CanHave("database-access", "") || !slices.ContainsFunc(report.Problems, func(one status.Problem) bool { return one.Key == "database-access" }) {
-		t.Errorf("it is one of both only: %+v", report)
+	report := p.serverReport()
+	wantBoth(report)
+	if !report.CanHave("database-access", "") {
+		t.Errorf("not known, and the report does not say so: %+v", report.Unknown)
 	}
-	wantText(t, "both", p.get("/"), "Direct access to databases is not as it should be", "could not be checked: the direct access to databases")
+	wantText(t, "both", p.get("/"), "Direct access is off, but somebody may still get in", "may still get in to news and shop.",
+		"Direct access is on, but nobody gets in", "cannot connect to blog and wiki.", "could not be checked: the direct access to databases")
 	p.status.Databases = nil
 	if report := p.serverReport(); !report.CanHave("database-access", "") {
 		t.Errorf("not known, and the report takes it for solved: %+v", report.Unknown)

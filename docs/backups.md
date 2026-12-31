@@ -370,7 +370,7 @@ The panel needs a little room as well, to let somebody sign in and to begin a jo
    sudo simple-panel backup retention --days 7 --once
    ```
 
-   The weekly and monthly backups stay. `sudo simple-panel backup retention --weeks 0 --months 0 --once` deletes those on the server as well, for good.
+   The weekly and monthly backups stay. `sudo simple-panel backup retention --days 7 --weeks 0 --months 0 --once` deletes those on the server as well, for good.
 
 2. If that is not enough, see what needs the space. Delete large files that nobody needs, or whole sites:
 

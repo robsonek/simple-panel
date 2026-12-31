@@ -18,6 +18,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -802,6 +803,43 @@ func TestTheAnswerToAWrongClockChangesNoNumber(t *testing.T) {
 	s.backUp(t)
 	if said := s.backups(t, "").Places[1].ExpiryError; !strings.HasSuffix(said, "retention --days 30") {
 		t.Errorf("%q", said)
+	}
+}
+
+// On a disk that is still too full after "--days 7 --once", the next command frees what it promises: the 7 days are stored nowhere,
+// so it has to name them.
+func TestTheNextCommandForAFullDiskKeepsTheDaysOfThisOne(t *testing.T) {
+	s, r, _ := backupServer(t)
+	const stored = "30 days 8 weeks 12 months\n"
+	s.write(retentionPath, stored)
+	repo := r.repos[localAddress]
+	repo.snapshots = daily(s, "a.test", 100, 1)
+	s.space = func(string) (uint64, uint64, error) { return gigabyte, 100 * gigabyte, nil }
+	var said []string
+	if err := s.SetRetention(t.Context(), RetentionChange{Days: times(7), Once: true}, func(line string) { said = append(said, line) }); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(repo, "a.test"); n <= 8 {
+		t.Fatalf("%d backups are left, and no weekly or monthly one", n)
+	}
+	advice := regexp.MustCompile(`backup retention --days (\d+) --weeks 0 --months 0 --once$`).FindStringSubmatch(said[len(said)-1])
+	if advice == nil {
+		t.Fatalf("said %q", said)
+	}
+	days, err := strconv.Atoi(advice[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := forDays(days)
+	change.Once = true
+	if err := s.SetRetention(t.Context(), change, quiet); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(repo, "a.test"); days != 7 || n < 7 || n > 8 {
+		t.Errorf("with --days %d, %d backups are left", days, n)
+	}
+	if s.read(retentionPath) != stored {
+		t.Errorf("stored: %q", s.read(retentionPath))
 	}
 }
 

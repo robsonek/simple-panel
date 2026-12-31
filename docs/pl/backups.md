@@ -372,7 +372,7 @@ Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacz
    sudo simple-panel backup retention --days 7 --once
    ```
 
-   Kopie z tygodni i miesięcy zostają. `sudo simple-panel backup retention --weeks 0 --months 0 --once` usuwa z serwera także je, na zawsze.
+   Kopie z tygodni i miesięcy zostają. `sudo simple-panel backup retention --days 7 --weeks 0 --months 0 --once` usuwa z serwera także je, na zawsze.
 
 2. Jeśli to nie wystarczy, sprawdź, co zajmuje miejsce. Usuń duże pliki, których nikt nie potrzebuje, albo całe witryny:
 

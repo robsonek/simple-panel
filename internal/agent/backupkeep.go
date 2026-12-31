@@ -690,7 +690,8 @@ func (a *Agent) applyRetention(ctx context.Context, r *repository, once *keeping
 			keep, err = *once, nil
 		}
 		if err == nil && keep.Beyond() != "" {
-			p("The weekly and monthly backups have stayed. To delete those as well, run: sudo simple-panel backup retention --weeks 0 --months 0 --once")
+			// With the days of this run: without them, those that it has not stored would count.
+			p(fmt.Sprintf("The weekly and monthly backups have stayed. To delete those as well, run: sudo simple-panel backup retention --days %d --weeks 0 --months 0 --once", keep.Days))
 		}
 	}
 	return nil
