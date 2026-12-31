@@ -35,6 +35,8 @@ import (
 //
 //   - After a power cut during a backup, its directory in stagingDir stays until the next one of all.
 //   - A restore of the databases alone keeps the present password, because the files with it stay.
+//   - A password that somebody asks for during a restore of the files is replaced by the one of the backup, because
+//     those files have that. The backup that the restore makes first can have either.
 //   - A new backup has to be compared with all of the model, also with the settings, the cron jobs and
 //     the passwords, or a change in the middle of it is put down to the wrong moment.
 //   - An upgrade that another process disturbs is finished when the agent looks again.
@@ -165,7 +167,8 @@ type walk struct {
 	mixed    map[string]int
 	lost     map[string]int
 	cron     *debianCron
-	keeps    []keeping // what could be said about the backups at some moment of this step
+	given    map[string]string // the hash of the password that was given out last for a database, and that a restore may have replaced since
+	keeps    []keeping         // what could be said about the backups at some moment of this step
 }
 
 // setClock gives the server and restic the time of the walk. It goes on by a nanosecond whenever somebody looks at it,
@@ -798,9 +801,9 @@ func (w *walk) pick() step {
 	case k < 8:
 		return step{"create-database " + db, name, func() error {
 			_, err := exclusively(w.s.Agent, w.s.createDatabase)(ctx, newDB(w.t, name, db, db), quiet)
-			return err
+			return w.gives(db, err)
 		}, func(sites map[string]*siteModel) {
-			sites[name].dbs[db] = dbModel{hash: w.m.users[db]}
+			sites[name].dbs[db] = dbModel{hash: w.given[db]}
 		}, false}
 	case k == 8:
 		return step{"drop-database " + db, name, func() error {
@@ -821,10 +824,10 @@ func (w *walk) pick() step {
 				return errors.New("no such database")
 			}
 			_, err = exclusively(w.s.Agent, w.s.resetDatabasePassword)(ctx, w.s.dbReset(w.t, name, db), quiet)
-			return err
+			return w.gives(db, err)
 		}, func(sites map[string]*siteModel) {
 			of := sites[name].dbs[db]
-			of.hash = w.m.users[db]
+			of.hash = w.given[db]
 			sites[name].dbs[db] = of
 		}, false}
 	case k < 12:
@@ -1110,6 +1113,16 @@ func (w *walk) again(st step) error {
 	if db, ok := strings.CutPrefix(st.name, "create-database "); ok && err != nil && strings.Contains(err.Error(), "already exists, give it a new password") {
 		// It was ready, only the password got lost. The page says the same.
 		_, err = w.s.resetDatabasePassword(w.t.Context(), w.s.dbReset(w.t, st.site, db), quiet)
+		err = w.gives(db, err)
+	}
+	return err
+}
+
+// gives notes which password somebody has just got for a database, if err is nil, and returns err. What MariaDB has at the end of
+// the step can be another one: if this was in the middle of a restore, that sets the one of the backup.
+func (w *walk) gives(db string, err error) error {
+	if err == nil {
+		w.given[db] = w.m.users[db]
 	}
 	return err
 }
@@ -1523,7 +1536,7 @@ func randomWalk(t *testing.T, seed uint64, counts walkCounts, steps *int) {
 		if err := os.Symlink("/usr/share/zoneinfo/UTC", s.at("/etc/localtime")); err != nil {
 			t.Fatal(err)
 		}
-		w := &walk{t: t, s: s, r: r, m: m, now: s.now(), sites: map[string]*siteModel{}, snaps: map[string]*siteModel{}, apart: map[string]int{}, rnd: rand.New(rand.NewPCG(seed, 7)),
+		w := &walk{t: t, s: s, r: r, m: m, now: s.now(), sites: map[string]*siteModel{}, snaps: map[string]*siteModel{}, apart: map[string]int{}, given: map[string]string{}, rnd: rand.New(rand.NewPCG(seed, 7)),
 			refused: counts["refused"], failed: counts["failed"], mixed: counts["at the same time"], lost: counts["lost"]}
 		all := seed%4 == 1
 		w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0
