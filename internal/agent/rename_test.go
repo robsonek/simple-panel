@@ -200,6 +200,40 @@ func TestAnotherNameThatIsRefusedAtTheEnd(t *testing.T) {
 	asBefore("refused at once")
 }
 
+// certbot has a certificate for the new name and an alias, but the site has not got that name. The present name would lose its own.
+func TestACertificateForANameThatTheSiteDidNotGet(t *testing.T) {
+	s := newTLS(t)
+	for _, name := range []string{"old.test", "www.old.test", "new.test"} {
+		s.records[name] = ownAddress
+	}
+	spec := leSite(t, "old.test", "www.old.test")
+	s.apply(spec)
+	renamed := called(t, spec, "new.test")
+	s.during = func() { // somebody else is faster
+		s.during = nil
+		s.apply(staticSite(t, "other.test"))
+	}
+	renamed.Aliases = append(slices.Clone(renamed.Aliases), domain(t, "other.test"))
+	_, err := s.applyCertified(t.Context(), renamed, quiet)
+	wantError(t, err, rpc.CodeConflict, "other.test already belongs to the site other.test")
+	if got := s.loadLineage("sp-old.test"); got == nil || !slices.Equal(got.names, []string{"new.test", "www.old.test"}) {
+		t.Fatalf("certbot has %+v", got)
+	}
+	s.reset()
+	if err := s.CertRenewed(t.Context(), "/etc/letsencrypt/live/sp-old.test"); err != nil {
+		t.Error(err)
+	}
+	s.uses("the hook", spec, api.TLSLetsEncrypt, true, "old.test", "www.old.test")
+	s.tendCertificates(t.Context())
+	s.uses("the loop", spec, api.TLSLetsEncrypt, true, "old.test", "www.old.test")
+	s.wantOrders("nothing is missing")
+	// Before the present one ends, the loop orders for the names that the site has.
+	s.time = s.time.Add(70 * 24 * time.Hour)
+	s.tendCertificates(t.Context())
+	s.wantOrders("it ends soon", "old.test www.old.test")
+	s.uses("it ends soon", spec, api.TLSLetsEncrypt, true, "old.test", "www.old.test")
+}
+
 // The present name is served all the time as it was, until nginx gets the new one together with its certificate. Meanwhile, nginx
 // answers the challenges for the new names, over https as well: a proxy such as Cloudflare can send Let's Encrypt there.
 func TestTheSiteStaysAsItIsWhileANameIsCertified(t *testing.T) {
