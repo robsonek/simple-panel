@@ -1,0 +1,240 @@
+package store
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Servers have databases with each schema that was in a release. So whoever changes schema.sql adds a step that does the same,
+// see steps, and only then writes the two new values here. Comments do not count.
+func TestWhoeverChangesTheSchemaAddsAStep(t *testing.T) {
+	const version, hash = 102, "d0868b8c904f327151d20f1c5642d4fbeaa9923860b45246d9f35134a9967d54"
+	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(plain(schema)))); got != hash || schemaVersion() != version {
+		t.Errorf("schema.sql or the number of steps has changed: %d, %s", schemaVersion(), got)
+	}
+}
+
+func TestTheDatabaseOfVersion080ComesAlong(t *testing.T) {
+	path, db := from080(t)
+	before := rowsOf(t, db, nil)
+	for table, had := range before {
+		if len(had.rows) == 0 {
+			t.Errorf("no rows in %s to look at", table)
+		}
+	}
+	if sites, err := openAt(t, path).Sites(t.Context()); err != nil || len(sites) != 3 {
+		t.Errorf("%d sites, %v", len(sites), err)
+	}
+	isAsNew(t, db)
+	// A step that takes a column away or changes a value on purpose says so here.
+	same(t, "rows", rowsOf(t, db, before), before)
+}
+
+// As long as there is no step, these say that one works: a new column, and a table that is made anew although others refer to it.
+const addColumn = "ALTER TABLE programs ADD COLUMN color TEXT NOT NULL DEFAULT 'red';"
+
+var makeAnew = strings.Replace(regexp.MustCompile(`(?s)CREATE TABLE users \(.*?\) STRICT;`).FindString(schema), "users", "new_users", 1) + `
+	INSERT INTO new_users SELECT * FROM users;
+	UPDATE sqlite_sequence SET seq = (SELECT seq FROM sqlite_sequence WHERE name = 'users') WHERE name = 'new_users';
+	DROP TABLE users;
+	ALTER TABLE new_users RENAME TO users;`
+
+func TestSteps(t *testing.T) {
+	path, db := from080(t)
+	before := rowsOf(t, db, nil)
+	withSteps(t, addColumn, makeAnew)
+	last := "    apart        INTEGER NOT NULL DEFAULT 0,\n"
+	schema = strings.Replace(schema, last, last+"    color TEXT NOT NULL DEFAULT 'red', -- of its label\n", 1)
+	openAt(t, path).Close()
+	isAsNew(t, db)
+	same(t, "rows", rowsOf(t, db, before), before)
+
+	// The copy is the one from before the steps, and later there is only the newest.
+	copied := path + "-before"
+	if info, err := os.Stat(copied); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the copy: %v, %v", info, err)
+	}
+	first := open080(t, copied)
+	same(t, "version of the copy", versionIn(t, first), firstVersion)
+	same(t, "rows of the copy", rowsOf(t, first, nil), before)
+	first.Close()
+	withSteps(t, addColumn, makeAnew, "CREATE TABLE more (id INTEGER) STRICT;")
+	openAt(t, path).Close()
+	same(t, "version", versionIn(t, db), 105)
+	same(t, "version of the next copy", versionIn(t, open080(t, copied)), 104)
+	if left, err := filepath.Glob(path + "*.tmp*"); err != nil || len(left) > 0 {
+		t.Errorf("left behind: %q, %v", left, err)
+	}
+}
+
+func TestStepsThatCannotBeDoneChangeNothing(t *testing.T) {
+	for want, c := range map[string]struct {
+		last  string
+		block func(path string) error
+	}{
+		"version 104: ":                  {last: "INSERT INTO missing VALUES (1);"},
+		"refers to rows that are gone":   {last: "DELETE FROM jobs WHERE id = 1;"},
+		"there is no copy":               {block: func(path string) error { return os.Mkdir(path+"-before.tmp", 0o700) }},
+		"systemctl restart simple-panel": {block: func(path string) error { _, err := LockForPanel(path); return err }},
+	} {
+		t.Run(want, func(t *testing.T) {
+			path, db := from080(t)
+			rows, tables := rowsOf(t, db, nil), schemaOf(t, db)
+			withSteps(t, addColumn, c.last)
+			if c.block != nil {
+				if err := c.block(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := Open(path); err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("got %v", err)
+			}
+			same(t, "version", versionIn(t, db), firstVersion)
+			same(t, "rows", rowsOf(t, db, nil), rows)
+			same(t, "tables", schemaOf(t, db), tables)
+		})
+	}
+}
+
+func TestADatabaseFromBefore080OrOfALaterVersionIsRefused(t *testing.T) {
+	withSteps(t, addColumn)
+	for _, version := range []int{firstVersion - 1, 104} {
+		path, db := from080(t)
+		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(path); !errors.As(err, new(*OtherVersionError)) {
+			t.Errorf("version %d: %v", version, err)
+		}
+		same(t, "version", versionIn(t, db), version)
+	}
+}
+
+func same(t *testing.T, what string, got, want any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s:\n%v\nwant\n%v", what, got, want)
+	}
+}
+
+// withSteps replaces the steps, and gives them and the schema back at the end of the test.
+func withSteps(t *testing.T, those ...string) {
+	wasSteps, wasSchema := steps, schema
+	t.Cleanup(func() { steps, schema = wasSteps, wasSchema })
+	steps = those
+}
+
+// from080 returns a new database that is as version 0.8.0 has made it.
+func from080(t *testing.T) (path string, db *sql.DB) {
+	t.Helper()
+	data, err := os.ReadFile("testdata/0.8.0.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path = filepath.Join(t.TempDir(), "panel.db")
+	db = open080(t, path)
+	if _, err := db.Exec(string(data)); err != nil {
+		t.Fatal(err)
+	}
+	return path, db
+}
+
+// open080 opens a database as it is, without any step.
+func open080(t *testing.T, path string) *sql.DB {
+	t.Helper()
+	db, err := connect(path, "foreign_keys(ON)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func versionIn(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	version, err := versionOf(t.Context(), db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return version
+}
+
+// plain is a statement of the schema without comments, quotes and spaces, in which SQLite writes a changed table differently.
+func plain(statement string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(regexp.MustCompile(`--.*`).ReplaceAllString(statement, ""), `"`, "")), "")
+}
+
+// schemaOf returns the statements that make the tables and indexes of a database, sorted.
+func schemaOf(t *testing.T, db *sql.DB) (statements []string) {
+	t.Helper()
+	for _, statement := range query(t, db, "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL").rows {
+		statements = append(statements, plain(statement))
+	}
+	slices.Sort(statements)
+	return statements
+}
+
+// isAsNew compares the tables, columns, indexes and constraints of a database with those of a new one.
+func isAsNew(t *testing.T, db *sql.DB) {
+	t.Helper()
+	fresh := openTemp(t).db
+	same(t, "version", versionIn(t, db), versionIn(t, fresh))
+	got, want := schemaOf(t, db), schemaOf(t, fresh)
+	same(t, "after the steps, and not in schema.sql", slices.DeleteFunc(slices.Clone(got), func(s string) bool { return slices.Contains(want, s) }), []string{})
+	same(t, "in schema.sql, and not after the steps", slices.DeleteFunc(slices.Clone(want), func(s string) bool { return slices.Contains(got, s) }), []string{})
+}
+
+type content struct{ columns, rows []string }
+
+// rowsOf returns what is in each table, sorted, or in the tables and columns that there were before.
+func rowsOf(t *testing.T, db *sql.DB, before map[string]content) map[string]content {
+	t.Helper()
+	if before == nil {
+		before = map[string]content{}
+		for _, table := range query(t, db, "SELECT name FROM sqlite_master WHERE type = 'table'").rows {
+			before[table] = content{columns: []string{"*"}}
+		}
+	}
+	found := map[string]content{}
+	for table, had := range before {
+		found[table] = query(t, db, "SELECT "+strings.Join(had.columns, ", ")+" FROM "+table)
+	}
+	return found
+}
+
+// query returns the rows of a query, each as one text.
+func query(t *testing.T, db *sql.DB, q string) (c content) {
+	t.Helper()
+	rows, err := db.Query(q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if c.columns, err = rows.Columns(); err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		values, into := make([]any, len(c.columns)), make([]any, len(c.columns))
+		for i := range values {
+			into[i] = &values[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			t.Fatal(err)
+		}
+		c.rows = append(c.rows, strings.TrimSuffix(fmt.Sprintln(values...), "\n"))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(c.rows)
+	return c
+}

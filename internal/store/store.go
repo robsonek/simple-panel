@@ -33,7 +33,8 @@ type Store struct {
 	path string
 }
 
-// Open opens the database at path, and creates it if there is none. It refuses that of another version.
+// Open opens the database at path, and creates it if there is none. That of an earlier version, from 0.8.0 on,
+// it brings to this one, see takeAlong. It refuses any other.
 func Open(path string) (*Store, error) {
 	s, err := open(path)
 	if err = orFull(err, path); err != nil {
@@ -71,10 +72,26 @@ func open(path string) (*Store, error) {
 		return nil, err
 	}
 
+	if err := takeAlong(context.Background(), path); err != nil {
+		return nil, err
+	}
+	db, err := connect(path, "foreign_keys(ON)")
+	if err != nil {
+		return nil, err
+	}
+	if err := makeSchema(context.Background(), db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db, path}, nil
+}
+
+// connect opens a database that is there.
+func connect(path, foreignKeys string) (*sql.DB, error) {
 	// The driver applies these to every connection it opens. Read-only
 	// transactions stay deferred.
 	dsn := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{
-		"_pragma": {"busy_timeout(5000)", "foreign_keys(ON)", "journal_mode(WAL)"},
+		"_pragma": {"busy_timeout(5000)", foreignKeys, "journal_mode(WAL)"},
 		"_txlock": {"immediate"},
 	}.Encode()}
 	db, err := sql.Open("sqlite", dsn.String())
@@ -83,12 +100,7 @@ func open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(maxConns)
-
-	if err := makeSchema(context.Background(), db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return &Store{db, path}, nil
+	return db, nil
 }
 
 // OtherVersionError means that the database is that of another version of the program.
@@ -111,10 +123,9 @@ func Look(ctx context.Context, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(maxConns)
-	version := 0
-	err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version)
-	if err == nil && version != schemaVersion {
-		err = &OtherVersionError{version, schemaVersion}
+	version, err := versionOf(ctx, db)
+	if err == nil && version != schemaVersion() {
+		err = &OtherVersionError{version, schemaVersion()}
 	}
 	if err != nil {
 		db.Close()
