@@ -1571,6 +1571,15 @@ func (a *Agent) halfRestored(domain ident.Domain) bool {
 	return err == nil && j != nil && j.Created && j.unsettled()
 }
 
+// named is what a site was called in a backup, for one that is not here. The commands and the list of the backups have its first name.
+func named(snap SiteSnapshot) string {
+	first := snap.Site.String()
+	if snap.Name == "" || snap.Name == first {
+		return first
+	}
+	return snap.Name + " (created as " + first + ")"
+}
+
 // RestoreAll restores every site that has a backup in a place and is not on this
 // server, and returns those that are back now, also with an error. Sites that were deleted on
 // purpose stay away.
@@ -1616,14 +1625,14 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 			continue
 		case last[host].Reason == api.BackupBeforeDeletion:
 			// The deletion may not have come to its end.
-			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: %s", host, last[host].Time.Format("2 Jan 2006"), a.commandFor("backup restore", domain, from)))
+			p(fmt.Sprintf("%s: stays away, because its last backup of %s was made for its deletion. To restore it nevertheless, run: %s", named(last[host]), last[host].Time.Format("2 Jan 2006"), a.commandFor("backup restore", domain, from)))
 			if older := a.beforeDeletion(RestoreOptions{Site: domain}, fromShown(last[host]), all[host]); older != "" {
 				p(older)
 			}
 			deleted++
 			continue
 		}
-		p(host + ":")
+		p(named(last[host]) + ":")
 		if err := a.Restore(ctx, RestoreOptions{Site: domain, Place: last[host].Place, OnlyMissing: true}, p); err != nil {
 			if ctx.Err() != nil {
 				return restored, err
@@ -1634,7 +1643,7 @@ func (a *Agent) RestoreAll(ctx context.Context, place string, p rpc.Progress) (r
 				continue
 			}
 			p("Failed: " + plain(err))
-			failed = append(failed, host)
+			failed = append(failed, named(last[host]))
 			reasons = append(reasons, err)
 			continue
 		}

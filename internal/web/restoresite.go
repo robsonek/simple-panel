@@ -269,14 +269,16 @@ func (s *server) wantedRestore(w http.ResponseWriter, r *http.Request) (want sit
 		return want, false, err
 	}
 	want.backup = describeBackup(list.Snapshots[i], domain, want.called.String())
-	if want.site == nil {
-		// Its other names are only in the backup. The agent looks at them before it changes anything.
-		var taken *store.ErrDomainTaken
-		if err := s.Store.CheckNames(ctx, 0, calledSpec(domain, want.called)); errors.As(err, &taken) {
-			return refuse(http.StatusConflict, nil, nameTaken(taken))
-		} else if err != nil {
-			return want, false, err
-		}
+	var id int64
+	if want.site != nil {
+		id = want.site.ID
+	}
+	// Its other names are only in the backup. The agent looks at them before it changes anything.
+	var taken *store.ErrDomainTaken
+	if err := s.Store.CheckNames(ctx, id, calledSpec(domain, want.called)); errors.As(err, &taken) {
+		return refuse(http.StatusConflict, nil, nameTaken(taken))
+	} else if err != nil {
+		return want, false, err
 	}
 	return want, true, nil
 }

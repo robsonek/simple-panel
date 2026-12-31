@@ -13,6 +13,9 @@ import (
 
 // firstNameIsRight are the functions in which a message, or a list, has the first name of a site, and why.
 var firstNameIsRight = map[string]string{
+	"named":            "beside the other one, because the commands take it",
+	"readContents":     "restic takes the host of the backups",
+	"redisRepoProblem": "the host of a repository, and no site",
 	"commandFor":       "behind --first-name",
 	"checkNames":       "it is about the first name",
 	"checkState":       "it is about the creation with it",
@@ -74,6 +77,8 @@ func TestWhichMessagesSayAFirstName(t *testing.T) {
 		`names = append(names, spec.Domain.String())`:                             1,
 		`name := ref.Domain.String(); return rpc.Conflict("there is no " + name)`: 1,
 		`text := fmt.Sprintf("%s is off", site.spec.Domain)`:                      1,
+		`p(host + ": stays away")`:                                                1,
+		`failed = append(failed, host)`:                                           1,
 		`p("Setting up " + a.called(req.Site))`:                                   0,
 		`p("Setting up " + spec.Name().String())`:                                 0,
 		`return rpc.Conflict(siteHome(spec.Domain) + " exists")`:                  0,
@@ -96,7 +101,7 @@ func firstNamesIn(body *ast.BlockStmt) (messages int, found []token.Pos) {
 	isFirst := func(e ast.Expr) bool {
 		switch e := e.(type) {
 		case *ast.Ident:
-			return slices.Contains([]string{"domain", "site"}, e.Name)
+			return slices.Contains([]string{"domain", "site", "host"}, e.Name)
 		case *ast.SelectorExpr:
 			return slices.Contains([]string{"Domain", "Site"}, e.Sel.Name)
 		}
@@ -164,7 +169,7 @@ func firstNamesIn(body *ast.BlockStmt) (messages int, found []token.Pos) {
 					if is, ok := arg.(*ast.BinaryExpr); ok && hasWords(is) {
 						continue // below
 					}
-					if name == "append" && !asText(arg) {
+					if is, ok := arg.(*ast.Ident); name == "append" && !asText(arg) && (!ok || is.Name != "host") {
 						continue // names that are no text yet
 					}
 					says(arg)

@@ -538,7 +538,7 @@ func SiteReport(ctx context.Context, d Deps, domain ident.Domain, owner bool) (s
 		if other, err := s.siteNamed(ctx, domain); err != nil {
 			return status.Report{}, err
 		} else if other != nil {
-			return status.Report{}, calledOtherwise(fmt.Sprintf("%s is called %s now, so say that name", domain, other.Spec.Name()))
+			return status.Report{}, calledOtherwise(fmt.Sprintf("the site %s is called %s now, so say that name", domain, other.Spec.Name()))
 		}
 	}
 	if site == nil {
