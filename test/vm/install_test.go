@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -237,7 +238,10 @@ func firstCommand(t *testing.T, name string) {
 	if err == nil || !strings.Contains(out, "nothing was changed") {
 		t.Fatalf("no: %v\n%s", err, out)
 	}
-	if changed := different(before, etc(t)); len(changed) > 0 || version(t, "simple-panel") != "" {
+	changed := slices.DeleteFunc(different(before, etc(t)), func(path string) bool {
+		return strings.HasPrefix(path, "/home/"+name) // where sudo leaves a file when it is used for the first time
+	})
+	if len(changed) > 0 || version(t, "simple-panel") != "" {
 		t.Errorf("no has changed %v", changed)
 	}
 	out, err = types(fresh, "y", "Domain of the panel", "", "E-mail address", "admin@example.com")
