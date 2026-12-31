@@ -751,6 +751,8 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 		load := "loaded"
 		if file == "masked" {
 			load = file
+		} else if unit == "firewalld.service" && h.units[unit] == "" {
+			load, file = "not-found", ""
 		}
 		active, sub, restarts := h.active(unit), "running", 0
 		if unit == swapUnit && !strings.Contains(h.read("/proc/swaps"), swapFile+" ") {

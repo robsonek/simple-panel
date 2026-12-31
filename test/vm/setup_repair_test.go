@@ -120,6 +120,38 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 		t.Errorf("the rule is not in the kernel:\n%s", rules)
 	}
 
+	// Somebody turns on nftables.service, which removes all rules when it starts, and would do so when it stops. The second time, ufw and
+	// fail2ban have theirs again before the setup ends it, and it does not take them away.
+	for _, flushed := range []bool{true, false} {
+		output(t, "/usr/bin/fail2ban-client", "set", "sshd", "banip", "203.0.113.99")
+		write(t, "/etc/nftables.conf", "flush ruleset\n")
+		ctl("unmask", "nftables.service")
+		ctl("enable", "--now", "nftables.service")
+		if !flushed {
+			output(t, "/usr/sbin/ufw", "reload")
+			output(t, "/usr/sbin/nft", "add", "table", "inet", "mine")
+			ctl("restart", "fail2ban.service")
+			eventually(t, "the address is banned again", func() bool {
+				return strings.Contains(output(t, "/usr/sbin/nft", "list", "ruleset"), "203.0.113.99")
+			})
+		}
+		out := again("nftables.service is on")
+		if state := property(t, "nftables.service", "LoadState") + " " + property(t, "nftables.service", "ActiveState"); state != "masked inactive" || strings.Count(out, "Masking nftables.service") != 1 {
+			t.Errorf("nftables.service is %s:\n%s", state, out)
+		}
+		if !flushed && !strings.Contains(output(t, "/usr/sbin/nft", "list", "tables"), "table inet mine\n") {
+			t.Error("nftables.service has removed all rules once more when the setup ended it")
+		}
+		if rules := output(t, "/usr/sbin/iptables", "-S"); !strings.Contains(rules, "-P INPUT DROP") || !strings.Contains(rules, "--dport 80 -j ACCEPT") {
+			t.Errorf("the rules of ufw:\n%s", rules)
+		}
+		eventually(t, "everybody has his rules", func() bool {
+			rules := output(t, "/usr/sbin/nft", "list", "ruleset")
+			return strings.Contains(rules, "table inet simple_panel") && strings.Contains(rules, "203.0.113.99")
+		})
+		output(t, "/usr/bin/fail2ban-client", "set", "sshd", "unbanip", "203.0.113.99")
+	}
+
 	// The disk with the backups was replaced by an empty one.
 	key := output(t, "/usr/bin/cat", localKey)
 	if err := os.RemoveAll(localRepo); err != nil {

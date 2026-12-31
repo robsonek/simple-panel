@@ -26,6 +26,9 @@ func (s *Setup) firewallServer() firewall.Server {
 //
 // The page can change the rules at the same time, and ufw only locks its single commands, so this holds the lock of the agent.
 func (s *Setup) firewall(ctx context.Context) error {
+	if err := s.maskOtherFirewalls(ctx); err != nil {
+		return err
+	}
 	// First, because nobody can ask sshd for its ports before it has started.
 	if err := s.keep(ctx, sshUnit); err != nil {
 		return err
@@ -35,6 +38,34 @@ func (s *Setup) firewall(ctx context.Context) error {
 		return err
 	}
 	return s.exclusively(ctx, s.run, func() error { return s.closePorts(ctx) })
+}
+
+// otherFirewalls remove the rules of ufw when they start or stop. That of iptables-persistent is missing here: apt does not install it
+// beside ufw.
+var otherFirewalls = []string{"nftables.service", "firewalld.service"}
+
+// maskOtherFirewalls ends them for good, before ufw loads its rules. systemd reads the mask before it stops the service, so the command with
+// which nftables.service removes all rules at its end does not run any more.
+func (s *Setup) maskOtherFirewalls(ctx context.Context) error {
+	for _, unit := range otherFirewalls {
+		state, err := s.unitState(ctx, unit)
+		if err != nil {
+			return err
+		}
+		if state.load == "not-found" || state.masked() && !state.running() {
+			continue
+		}
+		s.note("Masking " + unit + ": it removes the rules of the firewall when it starts or stops")
+		if state.running() { // what it has removed so far may be from fail2ban as well, which then starts again
+			if err := s.mark("fail2ban"); err != nil {
+				return err
+			}
+		}
+		if _, err := s.command(ctx, systemctl, "mask", "--now", unit); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Setup) closePorts(ctx context.Context) error {

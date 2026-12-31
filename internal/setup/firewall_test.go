@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,36 @@ func TestALaterSetupRemovesRulesOfOthers(t *testing.T) {
 	h.mustSetup(answers())
 	if h.fw.LetsIn(stranger, 2222, "tcp") || !h.fw.LetsIn(office, 2222, "tcp") || h.fw.LetsIn(office, 22, "tcp") || !strings.Contains(h.out.String(), "Only these addresses can reach SSH: 192.0.2.0/24") {
 		t.Errorf("%q\n%s", h.rules(), h.out)
+	}
+}
+
+// Whatever removes the rules of ufw at its start or end is ended before ufw loads them, in each run, and named once.
+func TestOtherFirewallsAreMasked(t *testing.T) {
+	t.Parallel()
+	for _, unit := range otherFirewalls {
+		for _, first := range []bool{true, false} {
+			h := newHost(t)
+			if !first {
+				h.mustSetup(answers())
+				h.fw.On = false // it has flushed the rules of ufw
+				h.fw.Write(t, h.root)
+			}
+			h.units[unit], h.enabled[unit] = "active", "enabled"
+			before := len(h.lines())
+			h.mustSetup(answers())
+			lines := h.lines()[before:]
+			mask := slices.Index(lines, systemctl+" mask --now "+unit)
+			rules := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, ufw+" ") })
+			if h.enabled[unit] != "masked" || h.active(unit) == "active" || mask < 0 || rules < mask || strings.Count(h.out.String(), "Masking "+unit) != 1 {
+				t.Errorf("%s, first %v: masked at %d, ufw at %d\n%s", unit, first, mask, rules, h.out)
+			}
+			if !h.fw.On || !h.fw.Agrees() || h.fw.LetsIn(stranger, 25, "tcp") || !slices.Contains(lines, systemctl+" restart fail2ban.service") {
+				t.Errorf("%s, first %v: on %v, %q, or fail2ban did not start again", unit, first, h.fw.On, h.rules())
+			}
+			if h.mustSetup(answers()); strings.Contains(h.out.String(), "Masking") {
+				t.Errorf("%s, first %v: once more\n%s", unit, first, h.out)
+			}
+		}
 	}
 }
 

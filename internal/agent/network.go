@@ -28,13 +28,11 @@ import (
 // own.
 //
 // networkUnit loads it when the server starts, without the panel. Only sites need that unit, by networkDropIns:
-// whatever is wrong with the rules, everything else goes on. nftablesDropIn has nftables.service bring the table back,
-// which removes the rules of all others when it starts and stops.
+// whatever is wrong with the rules, everything else goes on.
 const (
-	networkRules   = configDir + "/network.nft"
-	networkUnit    = "simple-panel-network.service"
-	networkPath    = unitDir + "/" + networkUnit
-	nftablesDropIn = unitDir + "/nftables.service.d/simple-panel.conf"
+	networkRules = configDir + "/network.nft"
+	networkUnit  = "simple-panel-network.service"
+	networkPath  = unitDir + "/" + networkUnit
 
 	nftProgram   = "/usr/sbin/nft"
 	networkTable = "simple_panel" // of the family inet
@@ -199,10 +197,6 @@ func reachableTarget(spec api.SiteSpec) (addresses []netip.Addr, port ident.Port
 
 func networkUnitFile() file {
 	return file{path: networkPath, data: render("network.service", networkRules), mode: 0o644}
-}
-
-func nftablesFile() file {
-	return file{path: nftablesDropIn, data: render("nftables.service", networkRules), mode: 0o644}
 }
 
 // networkDropIns make what a site consists of wait for the rules: its slice, the socket of its PHP, for which systemd would
@@ -573,27 +567,25 @@ func (a *Agent) networkLoaded(ctx context.Context) (bool, error) {
 	return table == a.networkTable, err
 }
 
-// writeNetworkUnits writes the unit and the drop-in, and enables the unit when it is new: later, that is a decision of the
-// owner. first says that it is. The drop-in comes last, so without it an earlier attempt has not come to its end.
+// writeNetworkUnits writes the unit, and enables it when it is new: later, that is a decision of the owner. first says that it is, also if an
+// earlier attempt has not come to its end.
 func (a *Agent) writeNetworkUnits(ctx context.Context) (first bool, err error) {
-	there, err := a.exists(nftablesDropIn)
+	there, err := a.exists(networkPath)
 	if err != nil {
 		return false, err
 	}
-	first = !there
+	pending, err := a.unfinished(networkMarker)
+	if err != nil {
+		return false, err
+	}
+	first = !there || pending != ""
 	if err := a.writeNetworkUnit(networkUnitFile()); err != nil {
 		return first, err
 	}
-	if first {
-		if err := a.reloadForNetwork(ctx); err != nil {
-			return first, err
-		}
+	if first { // which has systemd read it as well
 		if err := a.systemctl(ctx, "enable", networkUnit); err != nil {
 			return first, err
 		}
-	}
-	if err := a.writeNetworkUnit(nftablesFile()); err != nil {
-		return first, err
 	}
 	return first, a.reloadForNetwork(ctx)
 }
@@ -1313,7 +1305,7 @@ func (a *Agent) watchNetwork(ctx context.Context, changed chan<- struct{}) {
 }
 
 // openAll is for root, once the package is gone. First no site needs the rules any more, and then they go.
-const openAll = "  rm -f " + unitDir + "/*.d/simple-panel-network.conf " + nftablesDropIn + "\n" +
+const openAll = "  rm -f " + unitDir + "/*.d/simple-panel-network.conf\n" +
 	"  systemctl disable " + networkUnit + "\n" +
 	"  rm -f " + networkPath + " " + networkRules + "\n" +
 	"  systemctl daemon-reload\n" +
@@ -1355,7 +1347,7 @@ func (a *Agent) forgetNetwork(ctx context.Context) (string, error) {
 			slog.Warn("a unit is not disabled before it is removed", "unit", networkUnit, "error", err)
 		}
 	}
-	errs := []error{a.removeDropIn(nftablesDropIn), a.remove(networkPath), a.remove(networkRules)}
+	errs := []error{a.remove(networkPath), a.remove(networkRules)}
 	// Without its file it can be stopped, and does nothing at that.
 	errs = append(errs, a.systemctl(ctx, "daemon-reload"))
 	if state, err := a.unitState(ctx, networkUnit); err != nil || state.running() || state.failing() {

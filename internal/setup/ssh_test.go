@@ -387,18 +387,24 @@ func TestSetupNeverLoosensSSH(t *testing.T) {
 			t.Errorf("%s: %v\n%s", name, err, conf)
 		}
 	}
-	// The file is gone, and the running sshd still takes keys only. It goes on so after its next start, also with another port to come.
-	for _, more := range []string{"", "Port 2222\n", "PermitRootLogin yes\n"} {
+	// The file is gone, and sshd has not read that. Nobody can tell from here whom it lets in with what, so nothing is written, and nobody is
+	// told to have it read the others.
+	for _, more := range []string{"", "Port 2222\n", "PermitRootLogin yes\n", "PasswordAuthentication no\n", "Match Address *,!127.0.0.1\nPasswordAuthentication yes\n"} {
 		h := ready(t)
 		if err := h.ConfirmSSH(t.Context(), session()); err != nil {
 			t.Fatal(err)
 		}
-		loaded, before := h.loaded[sshService], h.read(sshDropIn)
+		loaded := h.loaded[sshService]
 		h.remove(sshDropIn)
-		h.write("/etc/ssh/sshd_config.d/60-later.conf", more)
-		err := h.setup(answers())
-		if h.read(sshDropIn) != before || h.loaded[sshService] != loaded || (err != nil) != strings.HasPrefix(more, "Port") {
-			t.Errorf("%q, and the file is gone: %v\n%s", more, err, h.optional(sshDropIn))
+		h.write("/etc/ssh/sshd_config.d/00-first.conf", more)
+		h.sshRead = time.Now().Add(-time.Hour)
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), sshFileGone) || strings.Contains(h.out.String()+err.Error(), "reload ssh") || h.optional(sshDropIn) != "" || h.loaded[sshService] != loaded {
+			t.Errorf("%q, and the file is gone: %v\n%s", more, err, h.out)
+		}
+		if h.start(h.root); more == "" || strings.HasPrefix(more, "PermitRootLogin") { // the others keep the command from it
+			if err := errors.Join(h.ConfirmSSH(t.Context(), session()), h.setup(answers())); (err == nil) != (more == "") {
+				t.Errorf("%q, after ssh confirm: %v", more, err)
+			}
 		}
 	}
 	// It is there and says less, and sshd has not read that: nobody is told to have it do so.
@@ -806,7 +812,7 @@ func TestLaterSetupHasSSHReadNothingOfOthers(t *testing.T) {
 		tt.change(h)
 		loaded, before, calls := h.loaded[sshService], h.optional(sshDropIn), len(h.Calls())
 		err := h.setup(answers())
-		if out := h.out.String(); err == nil || !strings.Contains(out+err.Error(), tt.says) || strings.Contains(out+err.Error(), "systemctl reload ssh") == (name == "passwords again") {
+		if out := h.out.String(); err == nil || !strings.Contains(out+err.Error(), tt.says) || !strings.Contains(out+err.Error(), "systemctl reload ssh") {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
 		if h.loaded[sshService] != loaded || h.optional(sshDropIn) != before || slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload ssh") }) {

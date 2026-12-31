@@ -94,7 +94,7 @@ Potem uruchom ponownie fail2ban na stronie **Serwer** w części **Usługi**.
 
 ## Reguły nftables
 
-Jeśli oprócz zapory panelu używasz reguł `nftables`, umieść je we własnej tabeli. Tabela `simple_panel` należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. `flush ruleset` usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem `sudo ufw reload && sudo systemctl restart fail2ban`. Przez chwilę, a jeśli agent nie działa, to dopóki znów nie zacznie działać, witryny [mogą łączyć się ze wszystkim](sites.md#what-a-site-reaches).
+Jeśli oprócz zapory panelu używasz reguł `nftables`, umieść je we własnej tabeli. Wczytuj ją własną usługą: instalator wyłącza `nftables.service` i `firewalld.service`, które przy starcie lub zatrzymaniu usuwają reguły wszystkich innych. Tabela `simple_panel` należy do panelu, który zapisuje ją od nowa, gdy tylko zostanie zmieniona albo zniknie. `flush ruleset` usuwa też reguły zapory i fail2ban, a te same nie wracają: wykonaj potem `sudo ufw reload && sudo systemctl restart fail2ban`. Przez chwilę, a jeśli agent nie działa, to dopóki znów nie zacznie działać, witryny [mogą łączyć się ze wszystkim](sites.md#what-a-site-reaches).
 
 W dwóch przypadkach Twoja własna konfiguracja może odciąć witrynę od czegoś więcej, niż robi to panel:
 
