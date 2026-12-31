@@ -24,6 +24,7 @@
   "do_change_direct_access": "Modifier l’accès direct",
   "do_change_the_access_settings": "Modifier les paramètres d’accès",
   "do_change_the_certificate": "Changer le certificat",
+  "do_change_how_browsers_open": "Changer la façon dont les navigateurs ouvrent le site",
   "do_change_the_cron_job": "Modifier la tâche cron",
   "do_change_the_limits_of_php": "Modifier les limites de PHP",
   "do_change_the_program": "Modifier le programme",

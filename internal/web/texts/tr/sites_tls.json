@@ -66,6 +66,10 @@
   "own_hint": "Aşağıdan yüklediğiniz ve süresi dolmadan yeniden yükleyeceğiniz bir sertifika.",
   "self_signed_hint": "Bu da şifrelidir, ancak tarayıcılar uyarı verir. Denemeler için veya bunu sorun etmeyen bir proxy’nin arkasında kullanılır.",
   "save": "Kaydet ve uygula",
+  "hsts_title": "Yalnızca https",
+  "hsts": "Tarayıcılar siteyi yalnızca https ile açar (HSTS)",
+  "hsts_hint": "Bunu her ziyaretten sonra 30 gün boyunca hatırlarlar ve kimse bunu onların yerine geri alamaz. O zaman geçerli bir sertifika olmadan kimseyi siteye almazlar.",
+  "hsts_idle": "Tarayıcılara şu anda bu bildirilmiyor, çünkü http adresi https adresine yönlendirmiyor. Bunu zaten bilenler siteyi yalnızca https ile açmaya devam eder ve kimsenin uyarıyı geçmesine izin vermez.",
 
   "upload": "Kendi sertifikanızı yükleyin",
   "upload_none": "Henüz yok",
@@ -95,5 +99,6 @@
   "accepted_not_stored": "Sertifika kabul edildi, ancak panel sitenin onu kullanacağını kaydedemedi. Nedeni sunucudaki panel günlüğünde yazar. Sunucunun şu anda kullandığı aşağıda.",
   "accepted_changed": "Sertifika kabul edildi, ancak bu arada site değiştirildi; bu yüzden panel sitenin onu kullanacağını kaydetmedi. Sunucunun şu anda kullandığı aşağıda.",
   "accepted_busy": "Sertifika kabul edildi, ancak sitenin başka bir değişikliği henüz bitmedi; bu yüzden panel sitenin onu kullanacağını kaydetmedi. O değişiklik önceki sertifikayı geri getirebilir. Sunucunun şu anda kullandığı aşağıda.",
-  "ask_upload": "{site} sitesi için bir sertifika yüklenecek."
+  "ask_upload": "{site} sitesi için bir sertifika yüklenecek.",
+  "ask_hsts_ends": "Tarayıcılara artık {site} sitesini yalnızca https ile açmaları gerektiği bildirilmez ve bunu zaten bilenler 30 günleri dolana kadar böyle devam eder."
 }

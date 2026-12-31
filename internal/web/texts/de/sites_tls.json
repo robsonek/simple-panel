@@ -63,6 +63,10 @@
   "own_hint": "Eines, das Sie unten hochladen, und noch einmal, bevor es abläuft.",
   "self_signed_hint": "Ebenfalls verschlüsselt, aber Browser warnen davor. Für Tests oder hinter einem Proxy, den das nicht stört.",
   "save": "Speichern und anwenden",
+  "hsts_title": "Nur https",
+  "hsts": "Browser öffnen die Website nur über https (HSTS)",
+  "hsts_hint": "Sie merken sich das nach jedem Besuch 30 Tage lang, und niemand kann das für sie zurücknehmen. Ohne gültiges Zertifikat lassen sie dann niemanden hinein.",
+  "hsts_idle": "Browser erfahren das zurzeit nicht, weil http nicht zu https führt. Die es schon wissen, öffnen die Website weiterhin nur über https und lassen niemanden an einer Warnung vorbei.",
   "upload": "Eigenes Zertifikat hochladen",
   "upload_none": "Noch keines",
   "upload_there": "Eines ist auf dem Server, gültig bis {time}. Ein neues ersetzt es.",
@@ -90,5 +94,6 @@
   "accepted_not_stored": "Das Zertifikat wurde angenommen, aber das Panel konnte nicht speichern, dass die Website es verwenden soll. Der Grund steht in seinem Log auf dem Server. Unten steht, was der Server jetzt verwendet.",
   "accepted_changed": "Das Zertifikat wurde angenommen, aber die Website wurde inzwischen geändert. Deshalb hat das Panel nicht gespeichert, dass die Website es verwenden soll. Unten steht, was der Server jetzt verwendet.",
   "accepted_busy": "Das Zertifikat wurde angenommen, aber eine andere Änderung der Website ist noch nicht beendet. Deshalb hat das Panel nicht gespeichert, dass die Website es verwenden soll. Diese Änderung bringt möglicherweise das vorherige Zertifikat zurück. Unten steht, was der Server jetzt verwendet.",
-  "ask_upload": "Das lädt ein Zertifikat für {site} hoch."
+  "ask_upload": "Das lädt ein Zertifikat für {site} hoch.",
+  "ask_hsts_ends": "Browser erfahren nicht mehr, dass sie {site} nur über https öffnen sollen, und die es schon wissen, tun das weiter, bis ihre 30 Tage vorbei sind."
 }

@@ -467,6 +467,7 @@ func TestAMissingSiteIsNotCreatedByTheWay(t *testing.T) {
 		"apply":       p.post(path+"/apply", "version", version),
 		"php":         p.post(path+"/php", "version", version, "memory", "512"),
 		"certificate": p.post(path+"/tls/mode", "version", version, "mode", "selfsigned"),
+		"only https":  p.post(path+"/tls/hsts", "version", version, "hsts", "on"),
 		"access":      p.post(path+"/access", "version", version, "blocked", "192.0.2.7", codeField, unused),
 		"password":    p.post(path+"/access/password", "version", version, "user", "x", "password", goodPassword, "password2", goodPassword, codeField, unused),
 	} {

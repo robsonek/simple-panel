@@ -46,6 +46,20 @@ Choose **Change** beside **Chosen**, and then one of these:
 
 The panel orders no wildcard certificates, such as one for `*.example.com`. Upload one of your own if you need it.
 
+## Only https
+
+With **Browsers open the site only over https (HSTS)** on the tab **Certificate**, a browser that has been to the site goes straight to `https` for the next 30 days, even if somebody types or links `http`. So nobody on the way, such as in a public network, can lead it elsewhere. It is off until you turn it on.
+
+Nobody can take that back for the browsers, not even by turning it off. Without a valid certificate, they then open the site neither over `https` nor over `http`, and let nobody past the warning. So leave it off if the site is to move to a server without `https`, and renew a certificate of your own in time.
+
+It counts for the names of this site, at every port. A program of your own without `https` at one of these names, such as `http://example.com:8080`, needs another name, or you open it at the address of the server.
+
+The site only tells browsers while visitors who use `http` are sent to `https`. If that ends, for example because the certificate has expired or a new name is not in it yet, the tab says so. Browsers that know it already stay with `https`.
+
+To turn it off takes a code, and so does choosing **Self-signed** while it is on, which ends it as well.
+
+If your application sends the header `Strict-Transport-Security` itself, its own counts for its pages. Then leave this off, or images and other files tell the browsers something else than the pages. Also leave it off if you have set the header in a [file of your own](own-settings.md#directives-for-nginx): both would be sent, and only the one of the panel counts.
+
 ## The kind of key
 
 The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. If you have chosen a curve for a certificate with certbot yourself, it stays.

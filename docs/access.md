@@ -116,6 +116,7 @@ Run these commands on the server, in an SSH session as its administrator.
 
 - **Only the phone is lost.** Sign in with a recovery code. If the phone had a passkey, [remove it](#a-lost-device). To connect another phone, run the command above, which also gives you new recovery codes.
 - **The domain of the panel leads nowhere any more.** Open the [address of the server](#where-the-panel-answers) instead, such as `https://192.0.2.7/`. A passkey does not work there, your password with a code does.
+- **The browser refuses the domain because of its certificate,** without a way to go on. First run `sudo simple-panel setup`, which renews the certificate or says what is in the way. Only if it says that the certificate cannot be renewed, open the address of the server as above, and accept the warning there. If nothing is wrong with the certificate, somebody may stand between you and the server: do not sign in from this network.
 - **The browser shows "403 Forbidden".** Only some addresses can reach the panel, and yours has changed. This lets everybody reach the sign-in again, and you can then [allow the new address](#letting-only-some-addresses-in):
 
   ```sh
@@ -214,6 +215,8 @@ The panel has port 443, like the websites. It answers in two places:
 
 - **At its domain,** such as `https://panel.example.com/`. No site can have this name.
 - **At the address of the server,** such as `https://192.0.2.7/`. So you still get in when something is wrong with the DNS. The browser warns there, because the certificate is not for the address.
+
+Once a browser has opened the domain with a certificate that it trusts, it goes there only over `https` for 30 days, and lets nobody past a warning. If the certificate has expired, [Lost access](#lost-access) says what to do. This counts for every port of the domain: a program of your own there without `https`, such as `http://panel.example.com:8080`, needs another name, or you open it at the address of the server.
 
 It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if [only some addresses](#letting-only-some-addresses-in) can reach the panel. That does not hold if the [public address of the server is at your provider](security.md#what-remains): do not let that address in then.
 

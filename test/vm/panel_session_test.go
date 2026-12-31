@@ -51,6 +51,14 @@ func TestSetupTLSPanelSession(t *testing.T) {
 		}
 	}
 	checkPage()
+	// The browser is to come back only over https, and only to the domain: the address is the way in without this certificate.
+	for base, want := range map[string]string{b.base: "max-age=2592000", "https://" + serverIP: ""} {
+		v := newBrowser(clientIP(2))
+		v.base = base
+		if r := v.get(t, "/login"); r.status != 200 || strings.Join(r.header.Values("Strict-Transport-Security"), "|") != want {
+			t.Errorf("%s: %d, %q", base, r.status, r.header.Values("Strict-Transport-Security"))
+		}
+	}
 	old := served(t, "panel.test", "443")
 	output(t, "/usr/bin/certbot", "renew", "--cert-name", "sp-panel.test", "--force-renewal", "--no-random-sleep-on-renew")
 	within(t, 30*time.Second, "nginx serves the new certificate", func() bool {

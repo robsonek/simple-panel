@@ -121,6 +121,7 @@
   "expired": "Il certificato del sito {site} è scaduto",
   "expired_of_panel": "Il certificato del pannello è scaduto",
   "expired_text": "I browser mostrano un avviso a chiunque apra questo indirizzo.",
+  "expired_text_of_panel": "Ora i browser possono rifiutare il dominio del pannello senza permettere di continuare. Il comando rinnova il certificato o dice che cosa lo impedisce. Solo se non può essere rinnovato, apri invece l’indirizzo del server, per esempio https://192.0.2.7/, e accetta lì l’avviso.",
   "not_trusted": "Il sito {site} non ha un certificato attendibile",
   "not_trusted_text": "Dovrebbe averne uno di Let’s Encrypt, ma ne usa ancora uno firmato dal server stesso, quindi i browser mostrano un avviso a chiunque lo apra. La scheda Certificato del sito dice qual è l’ostacolo.",
   "ends": "Il certificato del sito {site} scade il giorno {time}",

@@ -63,6 +63,10 @@
   "own_hint": "Uno che carichi qui sotto, e di nuovo prima che scada.",
   "self_signed_hint": "Anche questo cifra la connessione, ma i browser mostrano un avviso. Per i test, o dietro un proxy a cui va bene così.",
   "save": "Salva e applica",
+  "hsts_title": "Solo https",
+  "hsts": "I browser aprono il sito solo tramite https (HSTS)",
+  "hsts_hint": "Lo ricordano per 30 giorni dopo ogni visita, e nessuno può annullarlo al posto loro. Senza un certificato valido, allora non fanno entrare nessuno.",
+  "hsts_idle": "Ora i browser non ne vengono informati, perché http non porta a https. Quelli che lo sanno già continuano ad aprire il sito solo tramite https e non permettono di ignorare un avviso.",
   "upload": "Carica il tuo certificato",
   "upload_none": "Ancora nessuno",
   "upload_there": "Sul server ce n’è uno, valido fino al giorno {time}. Uno nuovo lo sostituisce.",
@@ -90,5 +94,6 @@
   "accepted_not_stored": "Il certificato è stato accettato, ma il pannello non ha potuto salvare che il sito deve usarlo. Il motivo è nel suo log sul server. Qui sotto trovi quello che il server usa adesso.",
   "accepted_changed": "Il certificato è stato accettato, ma nel frattempo il sito è stato modificato, quindi il pannello non ha salvato che il sito deve usarlo. Qui sotto trovi quello che il server usa adesso.",
   "accepted_busy": "Il certificato è stato accettato, ma un’altra modifica del sito non è ancora terminata, quindi il pannello non ha salvato che il sito deve usarlo. Quella modifica potrebbe riportare il certificato precedente. Qui sotto trovi quello che il server usa adesso.",
-  "ask_upload": "Verrà caricato un certificato per il sito {site}."
+  "ask_upload": "Verrà caricato un certificato per il sito {site}.",
+  "ask_hsts_ends": "Ai browser non viene più detto di aprire {site} solo tramite https, e quelli che lo sanno già continuano a farlo fino alla fine dei loro 30 giorni."
 }

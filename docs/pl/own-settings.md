@@ -73,6 +73,8 @@ if ($bad_bot) {
 
 Dyrektywa, którą panel już tam ma, na przykład `gzip` albo `ssl_protocols`, nie może tam wystąpić dwa razy: nginx mówi wtedy, że to duplikat. Wpisz ją do pliku każdej witryny, która potrzebuje innej wartości.
 
+Witryna z włączoną opcją [Tylko https](certificates.md#only-https) wysyła nagłówki z `add_header` z plików obu rodzajów. Nie ustawiaj tego samego w obu, bo przyjdzie dwa razy.
+
 Kopie zapasowe zawierają pliki obu rodzajów, ale żadne polecenie ich nie przywraca, zobacz [Po odzyskaniu](recovery.md#after-a-recovery).
 
 ## Jak długo błędne hasła blokują adres

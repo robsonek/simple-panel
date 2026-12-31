@@ -70,6 +70,13 @@ map "$is_challenge$blocked_{{.User}}" $refused_{{.User}} {
     01      1;
 }
 {{- end}}
+{{- if .HSTS}}
+# If the application sends this header itself, only its own counts.
+map $upstream_http_strict_transport_security $hsts_{{.User}} {
+    default "";
+    ""      "max-age=2592000";
+}
+{{- end}}
 {{- if .Redirect}}
 server {
     listen 80;
@@ -101,6 +108,11 @@ server {
     listen [::]:443 quic;
     http3 on;
     add_header Alt-Svc 'h3=":443"; ma=86400' always;
+{{- end}}
+{{- if .HSTS}}
+    add_header Strict-Transport-Security $hsts_{{.User}} always;
+    # Without this, it would take the place of the headers that the owner has given to all sites.
+    add_header_inherit merge;
 {{- end}}
 {{- template "names" .}}
     ssl_certificate {{.Certificate}};

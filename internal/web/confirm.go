@@ -51,6 +51,7 @@ var actionTexts = map[string]texts.Text{
 	"Change direct access":                      texts.Of("confirm.do_change_direct_access"),
 	"Change the access settings":                texts.Of("confirm.do_change_the_access_settings"),
 	"Change the certificate":                    texts.Of("confirm.do_change_the_certificate"),
+	"Change how browsers open the site":         texts.Of("confirm.do_change_how_browsers_open"),
 	"Change the cron job":                       texts.Of("confirm.do_change_the_cron_job"),
 	"Change the limits of PHP":                  texts.Of("confirm.do_change_the_limits_of_php"),
 	"Change the program":                        texts.Of("confirm.do_change_the_program"),

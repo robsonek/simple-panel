@@ -66,6 +66,10 @@
   "own_hint": "Um que você envia abaixo, e novamente antes de ele expirar.",
   "self_signed_hint": "Também criptografado, mas os navegadores mostram um aviso. Para testes ou atrás de um proxy que não se importa com isso.",
   "save": "Salvar e aplicar",
+  "hsts_title": "Somente https",
+  "hsts": "Os navegadores abrem o site somente por https (HSTS)",
+  "hsts_hint": "Eles se lembram disso por 30 dias após cada visita, e ninguém pode desfazer isso por eles. Sem um certificado válido, eles então não deixam ninguém entrar.",
+  "hsts_idle": "Agora os navegadores não são informados disso, porque http não leva a https. Os que já sabem continuam abrindo o site somente por https e não deixam ninguém ignorar um aviso.",
 
   "upload": "Enviar seu próprio certificado",
   "upload_none": "Nenhum ainda",
@@ -95,5 +99,6 @@
   "accepted_not_stored": "O certificado foi aceito, mas o painel não conseguiu registrar que o site deve usá-lo. O motivo está no log dele, no servidor. Abaixo está o que o servidor usa agora.",
   "accepted_changed": "O certificado foi aceito, mas o site foi alterado nesse meio-tempo, por isso o painel não registrou que o site deve usá-lo. Abaixo está o que o servidor usa agora.",
   "accepted_busy": "O certificado foi aceito, mas outra alteração do site não terminou, por isso o painel não registrou que o site deve usá-lo. Pode ser que essa alteração traga o certificado anterior de volta. Abaixo está o que o servidor usa agora.",
-  "ask_upload": "Isso envia um certificado para o site {site}."
+  "ask_upload": "Isso envia um certificado para o site {site}.",
+  "ask_hsts_ends": "Os navegadores não são mais informados de que devem abrir {site} somente por https, e os que já sabem continuam assim até o fim dos seus 30 dias."
 }

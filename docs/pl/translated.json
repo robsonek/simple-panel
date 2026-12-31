@@ -5,9 +5,9 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "89f59a2506608e56293ea5b2009da5a0509b3ce3",
+    "english": "394974b84649b2618b7faae19d38b1e7683ff9e3",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain commands-on-the-server what-php-reports",
-    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain #letting-only-some-addresses-in #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
+    "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain #letting-only-some-addresses-in #lost-access #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
   "backups.md": {
     "english": "a9e641efb2a2186bf52ea86acfece316b8a96d6d",
@@ -15,9 +15,9 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "38739daa1b29e2d93c5e6ffc98701c814c3bf73c",
-    "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate the-kind-of-key the-certificate-of-the-panel",
-    "links": "access.md#another-domain notifications.md"
+    "english": "d197935360e66cd72aa25fba4de601ceb6f6faf2",
+    "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes another-certificate only-https the-kind-of-key the-certificate-of-the-panel",
+    "links": "access.md#another-domain notifications.md own-settings.md#directives-for-nginx"
   },
   "cron.md": {
     "english": "c67729c594d56b1847075072ade4e351f284d9a4",
@@ -60,9 +60,9 @@
     "links": "backups.md#when-a-backup-fails recovery.md#after-a-recovery status.md#an-account-that-may-only-look status.md#the-whole-server"
   },
   "own-settings.md": {
-    "english": "4218b1c4f1c3bf832d9c8d54130f2962750818e9",
+    "english": "674eed87d4a83128d41579cfbe66ac4d4e164842",
     "anchors": "settings-of-your-own directives-for-nginx for-nginx-as-a-whole how-long-wrong-passwords-block-an-address rules-of-nftables programs-of-your-own accounts-for-people",
-    "links": "#accounts-for-people databases.md#direct-access recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
+    "links": "#accounts-for-people certificates.md#only-https databases.md#direct-access recovery.md#after-a-recovery redis.md security.md#what-a-site-cannot-do sites.md#a-reverse-proxy sites.md#an-application-that-needs-more sites.md#what-a-site-reaches"
   },
   "php-without-sury.md": {
     "english": "63e8cb2a6c4b5af48f640df56fd82b5b9dd519e8",

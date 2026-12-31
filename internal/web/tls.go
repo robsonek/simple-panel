@@ -216,6 +216,9 @@ type tlsTab struct {
 	Chosen    texts.Text // the mode in the settings, and what the server has if that is another one
 	Modes     []tlsMode
 	Choosing  bool                  // the form for the mode comes back
+	HSTS      bool                  // the box for it, see api.TLSSpec
+	Idle      bool                  // it is on, but browsers are not told now, because http does not lead to https
+	Switching bool                  // the form for it comes back
 	Uploading bool                  // the form for an upload comes back
 	Present   texts.Text            // what was uploaded before, nil if that is not known
 	Errors    map[string]texts.Text // by field
@@ -248,6 +251,9 @@ func (s *server) renderTLS(w http.ResponseWriter, r *http.Request, status int, s
 	default:
 		tab.Mode = modeOf(site.Spec)
 	}
+	if !tab.Switching {
+		tab.HSTS = site.Spec.TLS.HSTS
+	}
 	tab.Modes, tab.Locked = tlsModes, s.lockReason(r.Context(), site)
 	if !tab.InUse() {
 		tab.Done = nil // or it is not known, and the page says it once it is
@@ -272,6 +278,7 @@ func (s *server) askTLS(ctx context.Context, site store.Site, tab *tlsTab) {
 			cert.Names[i] = oneLine(name)
 		}
 	}
+	tab.Idle = err == nil && site.Spec.TLS.HSTS && !state.Redirect && site.Status() != store.SiteWorking
 	names := namesOfSite(site.Spec)
 	tab.State, tab.Now = state, tlsStates(state, err, names, s.now())
 	tab.Names = nameRows(state, names)
@@ -381,6 +388,38 @@ func (s *server) changeTLSMode(w http.ResponseWriter, r *http.Request) error {
 	if err == nil && fingerprint != "" {
 		s.audit(r, visitOf(r).session.Login, "tls.use", name, "SHA-256 "+fingerprint)
 	}
+	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
+}
+
+// endsHSTS reports whether a change of the certificate keeps browsers from being told to use only https.
+func endsHSTS(before, after api.TLSSpec) bool {
+	selfSigned := func(tls api.TLSSpec) bool { return tls.Mode == "" || tls.Mode == api.TLSSelfSigned }
+	return before.HSTS && (!after.HSTS || selfSigned(after) && !selfSigned(before))
+}
+
+func (s *server) prepareTLSMode(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
+	return s.askAboutSettings(r, func(tls *api.TLSSpec) { tls.Mode = r.PostForm.Get("mode") })
+}
+
+func (s *server) prepareHSTS(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
+	return s.askAboutSettings(r, func(tls *api.TLSSpec) { tls.HSTS = r.PostForm.Has("hsts") })
+}
+
+// changeHSTS turns on or off that browsers open the site only over https.
+func (s *server) changeHSTS(w http.ResponseWriter, r *http.Request) error {
+	site, err := s.siteOf(r)
+	if err != nil {
+		return err
+	}
+	on := r.PostForm.Has("hsts")
+	if refused, err := s.refuseTLSForm(w, r, site, tlsTab{HSTS: on, Switching: true}); refused || err != nil {
+		return err
+	}
+	title := texts.Of("titles.tls_hsts_off", "site", site.Spec.Domain)
+	if on {
+		title = texts.Of("titles.tls_hsts_on", "site", site.Spec.Domain)
+	}
+	changed, err := s.updateSite(r, site, func(spec *api.SiteSpec) { spec.TLS.HSTS = on }, title)
 	return s.siteJob(w, r, api.OpSiteApply, title, changed, err)
 }
 

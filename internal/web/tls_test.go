@@ -262,6 +262,87 @@ func TestChooseTheMode(t *testing.T) {
 	}
 }
 
+func TestOnlyHTTPS(t *testing.T) {
+	const idle = "Browsers are not told this now"
+	p := newTLSPanel(t)
+	p.state = api.TLSState{Mode: api.TLSLetsEncrypt, Certificate: p.certificate(api.TLSLetsEncrypt, 80*24*time.Hour, "a.example"), Redirect: true, Names: []api.TLSName{{Name: "a.example", Covered: true}}}
+	site := p.staticSite("a.example")
+	page, action := sitePath(site)+"/tls", sitePath(site)+"/tls/hsts"
+	before := p.get(page)
+	wantText(t, "beside the box", before, "remember that for 30 days after each visit, and nobody can take it back for them. Without a valid certificate, they then let nobody in.")
+	stale := before.form(action)
+	if site.Spec.TLS.HSTS || stale.Has("hsts") {
+		t.Error("a new site has it")
+	}
+	form := before.form(action)
+	form.Set("hsts", "on")
+	if res := p.submit(action, form); res.StatusCode != 303 || !p.site().Spec.TLS.HSTS || p.site().Spec.TLS.Mode != api.TLSLetsEncrypt || p.site().Job.Title != "Have browsers open a.example only over https" {
+		t.Errorf("on: %d %+v", res.StatusCode, p.site())
+	}
+	// While the job runs, and from an old page.
+	if res := p.submit(action, p.withVersion(map[string][]string{})); res.StatusCode != 409 || res.form(action).Has("hsts") {
+		t.Errorf("busy: %d", res.StatusCode)
+	}
+	p.finish(store.JobSucceeded, "")
+	if res := p.submit(action, stale); res.StatusCode != 409 || !res.form(action).Has("hsts") || !p.site().Spec.TLS.HSTS {
+		t.Errorf("stale: %d %s", res.StatusCode, res.text())
+	}
+	if now := p.get(page); !now.form(action).Has("hsts") || strings.Contains(now.text(), idle) {
+		t.Errorf("on: %s", now.text())
+	}
+	p.state.Redirect = false
+	wantText(t, "http does not lead to https", p.get(page), idle)
+	question := p.submit(action, p.withVersion(map[string][]string{}))
+	wantText(t, "to turn it off", question, "Browsers are no longer told to open a.example only over https, and those that know it already go on until their 30 days are over.", "enter a new code")
+	if !p.site().Spec.TLS.HSTS || strings.Contains(question.text(), "all settings of a.example") {
+		t.Errorf("without a code: %s", question.text())
+	}
+	if res := p.confirm(question); res.StatusCode != 303 || p.site().Spec.TLS.HSTS || p.site().Job.Title != "No longer have browsers open a.example only over https" {
+		t.Errorf("off: %d %+v", res.StatusCode, p.site())
+	}
+	p.finish(store.JobSucceeded, "")
+	if now := p.get(page); strings.Contains(now.text(), idle) {
+		t.Errorf("off: %s", now.text())
+	}
+}
+
+// Another kind of certificate ends it as well, if it is one that no browser trusts.
+func TestACertificateThatEndsHSTSNeedsACode(t *testing.T) {
+	const ends = "Browsers are no longer told to open a.example only over https"
+	p := newNetworkPanel(t, "kind", "static")
+	action := sitePath(p.site()) + "/tls/"
+	change := func(form string, fields ...string) response {
+		return p.post(action+form, append([]string{"version", p.version()}, fields...)...)
+	}
+	on := func() {
+		t.Helper()
+		if res := change("hsts", "hsts", "on"); res.StatusCode != 303 {
+			t.Fatalf("to turn it on: %d %s", res.StatusCode, res.text())
+		}
+		p.done()
+	}
+	on()
+	question := change("mode", "mode", api.TLSSelfSigned)
+	wantText(t, "self-signed", question, ends, "enter a new code")
+	if p.site().Spec.TLS.Mode != api.TLSLetsEncrypt {
+		t.Fatal("changed without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 || p.site().Spec.TLS != (api.TLSSpec{Mode: api.TLSSelfSigned, HSTS: true}) {
+		t.Errorf("confirmed: %d %+v", res.StatusCode, p.site().Spec.TLS)
+	}
+	p.done()
+	for _, mode := range []string{api.TLSSelfSigned, api.TLSLetsEncrypt} { // it has no effect before that, and can have one afterwards
+		if res := change("mode", "mode", mode); res.StatusCode != 303 {
+			t.Errorf("%s: %d %s", mode, res.StatusCode, res.text())
+		}
+		p.done()
+	}
+
+	// What else the form opens stands there as well.
+	p.agentHas(func() { p.applied.Access = withPassword("eve") })
+	wantText(t, "a password on the server", change("hsts"), ends, "This brings the server to all settings of a.example", "with the user name eve")
+}
+
 // withVersion is a form with the present version of the only site.
 func (p *tlsPanel) withVersion(form map[string][]string) map[string][]string {
 	form["version"] = []string{p.version()}

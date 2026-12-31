@@ -66,6 +66,10 @@
   "own_hint": "Un certificat que vous importez ci-dessous, puis de nouveau avant qu’il expire.",
   "self_signed_hint": "Chiffré aussi, mais les navigateurs affichent un avertissement. Pour des tests, ou derrière un proxy qui l’accepte.",
   "save": "Enregistrer et appliquer",
+  "hsts_title": "Uniquement https",
+  "hsts": "Les navigateurs n’ouvrent le site qu’en https (HSTS)",
+  "hsts_hint": "Ils le retiennent pendant 30 jours après chaque visite, et personne ne peut l’annuler à leur place. Sans certificat valide, ils ne laissent alors entrer personne.",
+  "hsts_idle": "Les navigateurs n’en sont pas informés pour le moment, car http ne mène pas à https. Ceux qui le savent déjà continuent à n’ouvrir le site qu’en https, sans permettre d’ignorer un avertissement.",
 
   "upload": "Importer votre propre certificat",
   "upload_none": "Aucun pour l’instant",
@@ -95,5 +99,6 @@
   "accepted_not_stored": "Le certificat a été accepté, mais le panneau n’a pas pu enregistrer que le site doit l’utiliser. La raison est dans son journal sur le serveur. Ci-dessous figure ce que le serveur utilise maintenant.",
   "accepted_changed": "Le certificat a été accepté, mais le site a été modifié entre-temps, donc le panneau n’a pas enregistré que le site doit l’utiliser. Ci-dessous figure ce que le serveur utilise maintenant.",
   "accepted_busy": "Le certificat a été accepté, mais une autre modification du site n’est pas terminée, donc le panneau n’a pas enregistré que le site doit l’utiliser. Cette modification peut rétablir le certificat précédent. Ci-dessous figure ce que le serveur utilise maintenant.",
-  "ask_upload": "Cela importe un certificat pour {site}."
+  "ask_upload": "Cela importe un certificat pour {site}.",
+  "ask_hsts_ends": "Les navigateurs ne sont plus informés qu’ils doivent ouvrir {site} uniquement en https, et ceux qui le savent déjà continuent jusqu’à la fin de leurs 30 jours."
 }

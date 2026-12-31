@@ -42,6 +42,23 @@ func TestNoSiteIsTheDefaultAtPort443(t *testing.T) {
 	}
 }
 
+// Only its domain is told to browsers, so the way in by the address stays.
+func TestThePanelAsksForHTTPSAtItsDomain(t *testing.T) {
+	if conf := string(PanelVhostConf(PanelHost{})); strings.Contains(conf, "add_header") || strings.Contains(conf, "hsts") {
+		t.Errorf("without a domain:\n%s", conf)
+	}
+	tls, http, ok := strings.Cut(string(PanelVhostConf(PanelHost{Domain: domain(t, "panel.test")})), "listen 80;")
+	name := regexp.MustCompile(`map \$host \$panel_hsts \{\n    default +"";\n    "~(.+)" "max-age=2592000";\n\}`).FindStringSubmatch(tls)
+	if !ok || name == nil || !strings.Contains(tls, "add_header Strict-Transport-Security $panel_hsts always;") || strings.Contains(http, "add_header") {
+		t.Fatalf("%s listen 80; %s", tls, http)
+	}
+	for host, want := range map[string]bool{"panel.test": true, "203.0.113.7": false, "[2001:db8::7]": false, "x.panel.test": false, "panelxtest": false} {
+		if regexp.MustCompile(name[1]).MatchString(host) != want {
+			t.Errorf("%s: want %v", host, want)
+		}
+	}
+}
+
 func TestOwnNetworks(t *testing.T) {
 	own, err := ownNetworks()
 	if err != nil {
