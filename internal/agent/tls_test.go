@@ -199,7 +199,7 @@ func (s *tlsServer) wantOrders(what string, want ...string) {
 func (s *tlsServer) applied(spec api.SiteSpec) string {
 	s.t.Helper()
 	var log []string
-	if _, err := s.applyCertified(s.t.Context(), spec, func(m string) { log = append(log, m) }); err != nil {
+	if err := s.applyCertified(s.t.Context(), spec, func(m string) { log = append(log, m) }); err != nil {
 		s.t.Fatal(err)
 	}
 	return strings.Join(log, "\n")

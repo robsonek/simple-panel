@@ -483,7 +483,7 @@ func TestNoSiteTakesTheVersionThatARestorePrepares(t *testing.T) {
 		}
 		s.dpkg = dpkgStates(t, "8.3", nil) + dpkgStates(t, "8.5", nil)
 		apply := func(spec api.SiteSpec) error {
-			_, err := s.applyCertified(t.Context(), spec, quiet)
+			err := s.applyCertified(t.Context(), spec, quiet)
 			return err
 		}
 		switched := other

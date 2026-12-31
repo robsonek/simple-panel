@@ -264,7 +264,7 @@ func TestAnAccountStaysClosedWithoutTheDateOfTheOwner(t *testing.T) {
 	if s.accountIsOpen(user) {
 		t.Error("it is open")
 	}
-	if _, err := s.applyCertified(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), expiryPath) {
+	if err := s.applyCertified(t.Context(), spec, quiet); err == nil || !strings.Contains(err.Error(), expiryPath) {
 		t.Errorf("applying the site: %v", err)
 	}
 	// A site that is being deleted is left alone, whatever sshd does.

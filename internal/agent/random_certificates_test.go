@@ -336,7 +336,7 @@ func (w *tlsWalk) step() {
 		spec.Access.HTTP3, spec.Access.MainDomainOnly = w.rnd.IntN(2) == 0, w.rnd.IntN(4) == 0
 		spec.Enabled, spec.TLS.HSTS = w.rnd.IntN(5) > 0, w.rnd.IntN(2) == 0
 		what = fmt.Sprintf("apply %s %v, former %v, %s", name, append([]ident.Domain{spec.Name()}, spec.Aliases...), spec.Former, spec.TLS.Mode)
-		do = func() error { _, err := w.s.applyCertified(ctx, spec, quiet); return err }
+		do = func() error { err := w.s.applyCertified(ctx, spec, quiet); return err }
 		if was, ok := w.sites[name]; ok && was.Enabled && spec.Enabled {
 			renames = was.Name() != spec.Name() && was.TLS.Mode == spec.TLS.Mode
 		}

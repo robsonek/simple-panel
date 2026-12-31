@@ -264,7 +264,7 @@ func TestAProgramAtWorkIsLeftAlone(t *testing.T) {
 		t.Helper()
 		var said []string
 		spec.Enabled = false
-		if _, err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
+		if err := s.applyCertified(t.Context(), spec, func(line string) { said = append(said, line) }); err != nil {
 			t.Fatal(err)
 		}
 		if !hurried() || !strings.Contains(strings.Join(said, "\n"), "The programs of the site have 30 seconds to finish") {
@@ -372,7 +372,7 @@ func TestProgramRequestsThatAreRefused(t *testing.T) {
 	s.apply(static)
 	wantError(t, s.setsPrograms(static, []string{queueWorker}), rpc.CodeConflict, "only a site with PHP can have programs")
 	// And a site with some cannot become one without PHP.
-	_, err := s.applyCertified(t.Context(), staticSite(t, "a.test"), quiet)
+	err := s.applyCertified(t.Context(), staticSite(t, "a.test"), quiet)
 	wantError(t, err, rpc.CodeConflict, "a.test has programs, which only a site with PHP can have")
 	s.mustSetPrograms(spec, nil, "one")
 	s.apply(staticSite(t, "a.test"))
@@ -417,7 +417,7 @@ func TestNobodyWaitsForAProgramWithTheLockOfTheServer(t *testing.T) {
 		"a change": {func(s *server, spec api.SiteSpec) error { return s.setsPrograms(spec, []string{"queue 180 y"}) }, false, "queue: x with php8.3, finishing, then start"},
 		"another PHP": {func(s *server, spec api.SiteSpec) error {
 			spec.PHP.Version, _ = ident.ParsePHPVersion("8.5")
-			_, err := s.applyCertified(s.t.Context(), spec, quiet)
+			err := s.applyCertified(s.t.Context(), spec, quiet)
 			return err
 		}, false, "queue: x with php8.3, finishing, then start"},
 		"a restart": {func(s *server, spec api.SiteSpec) error {
@@ -492,7 +492,7 @@ func TestAChangeOfProgramsSurvivesACrash(t *testing.T) {
 		for _, power := range []bool{false, true} {
 			for what, again := range map[string]func(s *server) error{
 				"it is asked for again": change,
-				"the site is applied":   func(s *server) error { _, err := s.applyCertified(t.Context(), spec, quiet); return err },
+				"the site is applied":   func(s *server) error { err := s.applyCertified(t.Context(), spec, quiet); return err },
 				"the files are renewed": func(s *server) error { return s.renewSite(t.Context(), spec.Domain) },
 			} {
 				s, _, _ := point.start(t)

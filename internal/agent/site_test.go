@@ -875,7 +875,7 @@ func TestStatusChecksTheLivePHPSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(socket + " is not a socket")
-	_, err := s.applyCertified(t.Context(), spec, quiet)
+	err := s.applyCertified(t.Context(), spec, quiet)
 	wantError(t, err, rpc.CodeConflict, "is not a socket")
 	if s.read(socket) != "keep" {
 		t.Error("the file in place of the socket was changed")
@@ -885,7 +885,7 @@ func TestStatusChecksTheLivePHPSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	want(dir + " has another owner or mode")
-	_, err = s.applyCertified(t.Context(), spec, quiet)
+	err = s.applyCertified(t.Context(), spec, quiet)
 	wantError(t, err, rpc.CodeConflict, dir+" has another owner or mode")
 }
 
@@ -1047,7 +1047,7 @@ func TestASiteWithoutItsFilesIsNotApplied(t *testing.T) {
 	if err := os.Rename(home, home+".elsewhere"); err != nil {
 		t.Fatal(err)
 	}
-	wantError(t, func() error { _, err := s.applyCertified(t.Context(), spec, quiet); return err }(), rpc.CodeConflict, "not mounted")
+	wantError(t, func() error { err := s.applyCertified(t.Context(), spec, quiet); return err }(), rpc.CodeConflict, "not mounted")
 	if err := s.ensureSiteDirs(spec, 1); err == nil {
 		t.Error("ensureSiteDirs makes an empty directory")
 	}

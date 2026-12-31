@@ -240,7 +240,7 @@ func TestAnOlderRecordOfTheSites(t *testing.T) {
 	if ok, err := s.exists(vhostPath(spec.Domain)); !ok || err != nil {
 		t.Errorf("the site is gone: %v", err)
 	}
-	if _, err := s.applyCertified(t.Context(), other, func(string) {}); err == nil || !strings.Contains(err.Error(), "the number of the user of a.test is not known") {
+	if err := s.applyCertified(t.Context(), other, func(string) {}); err == nil || !strings.Contains(err.Error(), "the number of the user of a.test is not known") {
 		t.Errorf("another site: %v", err)
 	}
 	// As the documentation says.
