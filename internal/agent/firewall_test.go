@@ -223,6 +223,21 @@ func TestTheFirewallRefusesWhatMakesNoSense(t *testing.T) {
 	}
 }
 
+// Both files say how to get a new one, and not only to run the setup, which stops at them as well.
+func TestADamagedRecordSaysWhatToDo(t *testing.T) {
+	for _, path := range []string{SetupPath, firewall.Path} {
+		s := newFirewall(t)
+		s.write(path, "{")
+		_, err := s.panelSetup()
+		if path == firewall.Path {
+			_, err = wantedFirewall(s.firewall(nil))
+		}
+		if !isReported(err) || !strings.Contains(plain(err), path+" is damaged (unexpected end of JSON input). Move it away and run the setup again: sudo mv "+path+" "+path+".old; sudo simple-panel setup. ") {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
 // What nobody knows is an error, and nothing goes.
 func TestWhatIsNotKnownAboutTheFirewallIsAnError(t *testing.T) {
 	for name, spoil := range map[string]func(s *firewallServer){

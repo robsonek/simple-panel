@@ -32,6 +32,9 @@ func wantedFirewall(s firewall.Server) (firewall.Wanted, error) {
 	if err == nil && !there {
 		err = errors.New(firewall.Path + " is missing")
 	}
+	if damaged, ok := errors.AsType[*sysrun.DamagedError](err); ok {
+		return want, rpc.Failed(damaged.Error(), err)
+	}
 	if err != nil {
 		return want, rpc.Failed("it is not known what the firewall is to have. Run on the server: sudo simple-panel setup", err)
 	}

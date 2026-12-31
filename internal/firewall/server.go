@@ -47,20 +47,28 @@ func (s Server) Read() (want Wanted, there bool, err error) {
 	if err != nil {
 		return want, false, err
 	}
-	if err := json.Unmarshal(data, &want); err != nil {
-		return want, false, fmt.Errorf("%s: %w", Path, err)
-	}
-	for _, network := range want.SSH {
-		if err := ident.CheckNetwork(network); err != nil {
-			return want, false, fmt.Errorf("%s: %w", Path, err)
-		}
-	}
-	for _, r := range want.Rules {
-		if err := r.Check(); err != nil {
-			return want, false, fmt.Errorf("%s: %w", Path, err)
-		}
+	if err := want.parse(data); err != nil {
+		return Wanted{}, false, &sysrun.DamagedError{Path: Path, Err: err,
+			Lost: "SSH stays open to those for whom it is, and your ports are closed until you choose \"Apply the rules again\" on the page Firewall"}
 	}
 	return want, true, nil
+}
+
+func (w *Wanted) parse(data []byte) error {
+	if err := json.Unmarshal(data, w); err != nil {
+		return err
+	}
+	for _, network := range w.SSH {
+		if err := ident.CheckNetwork(network); err != nil {
+			return err
+		}
+	}
+	for _, r := range w.Rules {
+		if err := r.Check(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // limitOfSSH returns for whom the rules of the panel let in SSH, or nothing if that is everybody or if there is none.

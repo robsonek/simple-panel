@@ -115,4 +115,4 @@ cmp "dist/$package" "../$package"
 
 ## Ponowne uruchomienie instalatora
 
-`sudo simple-panel setup` możesz wykonać w każdej chwili. Naprawia to, co jest zepsute, i przywraca pliki i usługi panelu, także usługę, którą ktoś wyłączył. To, co wybierzesz w panelu, zostaje. Zostają też wyłączone [kopie zapasowe, które wyłączysz](backups.md#if-you-want-no-backups), i hasła do SSH, na które znowu pozwolisz: instalator mówi o nich na końcu. Nie każe też serwerowi SSH wczytać plików, które zmienił ktoś inny, i o nich też mówi. Spróbuj tego najpierw, jeśli coś na serwerze jest uszkodzone.
+`sudo simple-panel setup` możesz wykonać w każdej chwili. Naprawia to, co jest zepsute, i przywraca pliki i usługi panelu, także usługę, którą ktoś wyłączył. To, co wybierzesz w panelu, zostaje. Zostają też wyłączone [kopie zapasowe, które wyłączysz](backups.md#if-you-want-no-backups), i hasła do SSH, na które znowu pozwolisz: instalator zgłasza je na końcu jako błąd. Nie każe też serwerowi SSH wczytać plików, które zmienił ktoś inny, i o nich też mówi. Spróbuj tego najpierw, jeśli coś na serwerze jest uszkodzone.

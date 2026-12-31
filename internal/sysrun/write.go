@@ -17,6 +17,19 @@ import (
 // for example a symbolic link, a directory or a FIFO.
 var ErrNotRegular = errors.New("not a regular file")
 
+// DamagedError is about a record of the panel that nobody can read. The setup makes a new one if there is none, but never in place of one
+// that is there.
+type DamagedError struct {
+	Path, Lost string // Lost says what is not known any more without it
+	Err        error
+}
+
+func (e *DamagedError) Unwrap() error { return e.Err }
+
+func (e *DamagedError) Error() string {
+	return fmt.Sprintf("%[1]s is damaged (%[2]v). Move it away and run the setup again: sudo mv %[1]s %[1]s.old; sudo simple-panel setup. %[3]s", e.Path, e.Err, e.Lost)
+}
+
 // WriteFile atomically creates or replaces the file at path, which must be
 // absolute. Readers see either the old file or the complete new one, which has
 // its final owner and mode from the start. An existing path must be a regular

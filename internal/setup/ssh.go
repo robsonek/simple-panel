@@ -94,9 +94,21 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	gone := err != nil
 	conf, err := sshd.Effective(ctx, s.run)
 	if err != nil {
 		return err
+	}
+	// What ConfirmSSH has closed was in that file. If the running sshd still keeps it closed, it goes on so after its next start. If it
+	// offers passwords, somebody has opened it again.
+	if gone && s.finished() && s.record.SSHConfirmed {
+		if offers, err := s.offersPasswords(ctx, conf); err != nil {
+			return err
+		} else if !offers {
+			s.note("Writing " + sshDropIn + " again, which was gone. The SSH server does not have to read it now")
+			_, err := s.ensure(sshDropIn, render("sshd.conf", closed{true, true, s.rootLine("", conf, true)}), 0o644, 0)
+			return err
+		}
 	}
 	keep := saidBefore(string(present))
 	if !s.finished() { // what is turned off already, by whomever, is never turned on again
@@ -145,6 +157,17 @@ func (s *Setup) sshSessions(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// offersPasswords reports whether the running sshd lets the administrator in without a key, at any of its addresses.
+func (s *Setup) offersPasswords(ctx context.Context, conf sshd.Config) (bool, error) {
+	for _, at := range conf.Listen {
+		methods, err := sshd.Offered(ctx, s.run, s.record.AdminUser, sshd.Local(at))
+		if err != nil || slices.Contains(methods, "password") || slices.Contains(methods, "keyboard-interactive") {
+			return err == nil, err
+		}
+	}
+	return false, nil
 }
 
 // changeSSH writes the drop-in and has sshd use it. If anything is not as
@@ -231,15 +254,23 @@ func (s *Setup) sshDiffers(ctx context.Context, conf sshd.Config) (string, error
 		return reason, err
 	}
 	if err := s.sshAnswers(ctx, conf, true); err != nil {
-		return "the SSH server does not do what its files say: " + err.Error() + ". " + s.readAgain(ctx), nil //nolint:nilerr // this is the reason
+		return "the SSH server does not do what its files say: " + err.Error() + ". " + s.readAgain(ctx, conf), nil //nolint:nilerr // this is the reason
 	}
 	return "", nil
 }
 
+// openAgain reports whether the files of sshd allow what ConfirmSSH has turned off.
+func (s *Setup) openAgain(conf sshd.Config) bool {
+	return s.record.SSHConfirmed && (conf.Passwords() || conf.Root && s.record.AdminUser != "root")
+}
+
 // readAgain is what to do about files that sshd has not read. Only the owner knows how he gets in.
-func (s *Setup) readAgain(ctx context.Context) string {
+func (s *Setup) readAgain(ctx context.Context, conf sshd.Config) string {
 	if _, err := s.adminCanLogIn(ctx); err != nil {
 		return "The setup leaves that as it is. Do not reload SSH or restart the server yet, or you may lock yourself out: " + err.Error()
+	}
+	if offers, err := s.offersPasswords(ctx, conf); s.openAgain(conf) || err == nil && !offers && conf.Passwords() {
+		return "The setup leaves that as it is, and the next start of the SSH server lets in more. To prevent that, log in with your key and run: sudo simple-panel ssh confirm"
 	}
 	return "The setup leaves that as it is. If you are sure that you get in with your key, run: sudo systemctl reload ssh"
 }

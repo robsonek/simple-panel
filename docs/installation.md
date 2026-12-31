@@ -115,4 +115,4 @@ cmp "dist/$package" "../$package"
 
 ## Running the setup again
 
-You can run `sudo simple-panel setup` at any time. It repairs what is broken, and brings the files and services of the panel back, also a service that somebody has turned off. What you have chosen in the panel stays. So do [backups that you have turned off](backups.md#if-you-want-no-backups), and passwords for SSH that you have allowed again, which it names at its end. It has the SSH server read no files that somebody else has changed, and names those as well. It is the first thing to try if something on the server is damaged.
+You can run `sudo simple-panel setup` at any time. It repairs what is broken, and brings the files and services of the panel back, also a service that somebody has turned off. What you have chosen in the panel stays. So do [backups that you have turned off](backups.md#if-you-want-no-backups), and passwords for SSH that you have allowed again, which it names as an error at its end. It has the SSH server read no files that somebody else has changed, and names those as well. It is the first thing to try if something on the server is damaged.

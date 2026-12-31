@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -66,14 +67,22 @@ func (s *Setup) nameLostRecord() error {
 	if err != nil {
 		return err
 	}
+	s.lost = true
 	answered := "The panel had no domain"
 	if len(names) > 0 {
 		answered = "The domain of the panel was " + strings.Join(names, ", ")
+		if s.lostDomain, err = ident.ParseDomain(names[0]); err != nil {
+			return err
+		}
 	}
 	s.note(fmt.Sprintf("Warning: %s is gone, where the setup keeps what it was told, so it needs that again. %s. "+
 		"A password in front of the panel stays, and everybody is asked for it again", agent.SetupPath, answered))
 	return nil
 }
+
+// LostRecord reports whether the record of an earlier setup is gone, and the domain that the panel had, or none if nothing says one. Check
+// must have been called.
+func (s *Setup) LostRecord() (domain ident.Domain, lost bool) { return s.lostDomain, s.lost }
 
 // runningSSH returns the ports on which any sshd really listens, in ascending order.
 func (s *Setup) runningSSH() ([]int, error) {

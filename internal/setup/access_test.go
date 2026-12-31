@@ -200,6 +200,9 @@ func TestLaterSetupWithoutItsRecord(t *testing.T) {
 		if strings.Count(out, "Warning: "+agentSetupPath+" is gone") != 1 || !strings.Contains(out, "The domain of the panel was panel.example.com. ") {
 			t.Errorf("gate %v, nobody says it:\n%s", gate, out)
 		}
+		if domain, lost := h.LostRecord(); !lost || domain.String() != "panel.example.com" {
+			t.Errorf("lost %v, domain %q", lost, domain)
+		}
 	}
 	// With the password gone as well, only the virtual host says that there was one. There is a new one then.
 	h := ready(t)
@@ -220,8 +223,19 @@ func TestLaterSetupWithoutItsRecord(t *testing.T) {
 	// One that cannot be read is not taken for a missing one.
 	h.write(agentSetupPath, "{")
 	before := h.snapshot()
-	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), agentSetupPath) || !maps.Equal(before, h.snapshot()) {
+	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "run the setup again: sudo mv "+agentSetupPath+" "+agentSetupPath+".old; sudo simple-panel setup. It asks again") || !maps.Equal(before, h.snapshot()) {
 		t.Errorf("a damaged record: %v", err)
+	}
+	// What the message says is a way out, for the list of the firewall as well.
+	h.remove(agentSetupPath)
+	h.mustSetup(answers())
+	for _, content := range []string{"", "{", `{"SSH": ["0.0.0.0/33"]}`, `{"Rules": [{"Port": "80"}]}`} {
+		h.write(firewall.Path, content)
+		if err := h.setup(answers()); err == nil || strings.Count(err.Error(), "sudo mv "+firewall.Path+" "+firewall.Path+".old; sudo simple-panel setup. SSH stays open") != 1 {
+			t.Errorf("%q: %v", content, err)
+		}
+		h.remove(firewall.Path)
+		h.mustSetup(answers())
 	}
 }
 

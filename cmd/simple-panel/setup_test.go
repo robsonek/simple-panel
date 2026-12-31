@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/setup"
 )
 
@@ -48,6 +49,42 @@ func collectFrom(t *testing.T, who admin, earlier *setup.Answers, terminal func(
 
 func describe(a setup.Answers) string {
 	return a.Domain.String() + "|" + a.Email + "|" + a.AdminUser + "|" + a.AdminKey.String()
+}
+
+// Without the record of the setup, nginx still has the domain, and a script goes on with that one.
+func TestSetupWithoutQuestionsKeepsTheDomain(t *testing.T) {
+	domain, err := parsePanelDomain("panel.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	none, _ := parsePanelDomain("")
+	for _, tt := range []struct {
+		args  []string
+		had   ident.Domain
+		lost  bool
+		want  string
+		fails bool
+	}{
+		{[]string{"--non-interactive"}, domain, true, "panel.example.com", false},
+		{[]string{"--non-interactive"}, none, true, "", true},
+		{[]string{"--non-interactive", "--domain", ""}, none, true, "", false},
+		{[]string{"--non-interactive", "--domain", "new.example.com"}, domain, true, "new.example.com", false},
+		{[]string{"--non-interactive"}, none, false, "", false}, // the first setup
+		{nil, domain, true, "", false},                          // it asks
+	} {
+		o, err := parseSetup(tt.args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		o, err = o.withLost(tt.had, tt.lost)
+		got := ""
+		if o.domain != nil {
+			got = o.domain.String()
+		}
+		if got != tt.want || (err != nil) != tt.fails {
+			t.Errorf("%q, had %q, lost %v: %q, %v", tt.args, tt.had, tt.lost, got, err)
+		}
+	}
 }
 
 func TestSetupAsksForWhatTheFlagsLeaveOut(t *testing.T) {

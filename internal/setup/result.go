@@ -206,7 +206,7 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	var problems []string
-	if s.record.SSHConfirmed && (conf.Passwords() || conf.Root && s.record.AdminUser != "root") {
+	if s.openAgain(conf) {
 		problems = append(problems, sshOpenAgain)
 	}
 	more, err := s.unitProblems(ctx, sshUnit)
@@ -224,7 +224,7 @@ func (s *Setup) resultSSH(ctx context.Context) ([]string, error) {
 	} else if stale, err := sshd.Stale(ctx, s.run, s.at("/"), s.changedAt); err != nil {
 		return nil, err
 	} else if stale {
-		text := "somebody has changed the files of the SSH server after it has read them. " + s.readAgain(ctx)
+		text := "somebody has changed the files of the SSH server after it has read them. " + s.readAgain(ctx, conf)
 		if _, err := s.adminCanLogIn(ctx); err != nil { // after the next start of the server
 			problems = append(problems, text)
 		} else { // packages and cloud images do that too
