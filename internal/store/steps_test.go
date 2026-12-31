@@ -5,13 +5,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"modernc.org/sqlite"
 )
 
 // Servers have databases with each schema that was in a release. So whoever changes schema.sql adds a step that does the same,
@@ -116,6 +120,103 @@ func TestStepsThatCannotBeDoneChangeNothing(t *testing.T) {
 	}
 }
 
+// The copy gets its name after the commit, or the one from before would be gone for a change that never was.
+func TestTheEarlierCopyStaysUntilTheCommit(t *testing.T) {
+	withSteps(t, addColumn)
+	path, db := from080(t)
+	earlier, rows := path+"-before", rowsOf(t, db, nil)
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	isEarlier := func(when string) {
+		t.Helper()
+		data, err := os.ReadFile(earlier)
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, "the earlier copy "+when, string(data), "earlier")
+		if _, err := os.Stat(newCopy(path)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s: the new copy is there: %v", when, err)
+		}
+	}
+	write(earlier, "earlier")
+
+	failCommitAt.Store(&path)
+	_, err := Open(path)
+	failCommitAt.Store(nil)
+	if err == nil || !strings.Contains(err.Error(), "is as it was: constraint failed") { // and not that there is no copy
+		t.Fatalf("got %v", err)
+	}
+	isEarlier("after a commit that failed")
+	same(t, "version", versionIn(t, db), firstVersion)
+	same(t, "rows", rowsOf(t, db, nil), rows)
+
+	openAt(t, path).Close()
+	copied, err := os.ReadFile(earlier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As if the panel was cut off between the commit and the name.
+	for _, next := range []func() error{
+		func() error { return openAt(t, path).Close() },
+		func() error { // a later version, whose step fails
+			was := steps
+			defer func() { steps = was }()
+			steps = slices.Concat(steps, []string{"INSERT INTO missing VALUES (1);"})
+			if _, err := Open(path); err == nil {
+				return errors.New("the step does not fail")
+			}
+			return nil
+		},
+	} {
+		write(newCopy(path), string(copied))
+		write(earlier, "earlier")
+		if err := next(); err != nil {
+			t.Fatal(err)
+		}
+		named := open080(t, earlier)
+		same(t, "version of the copy", versionIn(t, named), firstVersion)
+		same(t, "rows of the copy", rowsOf(t, named, nil), rows)
+		named.Close()
+	}
+
+	// What a later version has left that was cut off before the commit, whole or not.
+	whole := filepath.Join(t.TempDir(), "whole")
+	if _, err := db.Exec("VACUUM INTO ?", whole); err != nil {
+		t.Fatal(err)
+	}
+	present, err := os.ReadFile(whole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, left := range map[string]string{"whole": string(present), "empty": "", "without its beginning": strings.Repeat("\x00", 4096)} {
+		write(newCopy(path), left)
+		write(earlier, "earlier")
+		openAt(t, path).Close()
+		isEarlier("beside one that is " + name)
+	}
+}
+
+// failCommitAt is the database whose next steps cannot be committed.
+var failCommitAt atomic.Pointer[string]
+
+func init() {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
+		conn.(sqlite.HookRegisterer).RegisterCommitHook(func() int32 {
+			if path := failCommitAt.Load(); path != nil {
+				if info, err := os.Stat(newCopy(*path)); err == nil && info.Size() > 0 {
+					return 1
+				}
+			}
+			return 0
+		})
+		return nil
+	})
+}
+
 func TestADatabaseFromBefore080OrOfALaterVersionIsRefused(t *testing.T) {
 	withSteps(t, addColumn)
 	for _, version := range []int{firstVersion - 1, schemaVersion() + 1} {
@@ -179,9 +280,22 @@ func versionIn(t *testing.T, db *sql.DB) int {
 	return version
 }
 
-// plain is a statement of the schema without comments, quotes and spaces, in which SQLite writes a changed table differently.
+// plain is a statement of the schema without comments, spaces and quotes around names, in which SQLite writes a changed table
+// differently. Values stay as they are.
 func plain(statement string) string {
-	return strings.Join(strings.Fields(strings.ReplaceAll(regexp.MustCompile(`--.*`).ReplaceAllString(statement, ""), `"`, "")), "")
+	return regexp.MustCompile(`('(?:[^']|'')*')|--.*|"|\s`).ReplaceAllString(statement, "$1")
+}
+
+func TestPlainKeepsValues(t *testing.T) {
+	column := func(value string) string {
+		return plain("ALTER TABLE \"a\" ADD COLUMN b TEXT DEFAULT " + value + " -- it's\n;")
+	}
+	for value, other := range map[string]string{"''": "' '", "'a b'": "'ab'", `'"'`: "''", "'--x'": "'--y'", "'a'' b'": "'a''b'"} {
+		if column(value) == column(other) {
+			t.Errorf("DEFAULT %s and DEFAULT %s look the same: %s", value, other, column(value))
+		}
+	}
+	same(t, "plain", column("''"), "ALTERTABLEaADDCOLUMNbTEXTDEFAULT'';")
 }
 
 // schemaOf returns the statements that make the tables and indexes of a database, sorted.
