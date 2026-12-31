@@ -67,7 +67,7 @@ Copy files into a site with the login of the site. If the administrator has copi
    ```
 
 2. Run `sudo simple-panel setup`, before SSH reads this file. It opens the new port in the firewall, for the same people as the one before. It ends with an error, because SSH does not use the port yet.
-3. Run `sudo systemctl reload ssh`. Keep your session open, and log in with another one: `ssh -p 2222` and the address as before.
+3. Run `sudo sshd -t && sudo systemctl reload ssh`. Keep your session open, and log in with another one: `ssh -p 2222` and the address as before.
 4. Run `sudo simple-panel setup` again. It closes the port from before.
 
 If you reload SSH first, the firewall does not let you in at the new port. Your open session goes on: run the setup in it.
@@ -85,17 +85,16 @@ If SSH still uses the port from before as well, there is a line `Port` in anothe
 
 "The SSH server may not have read its configuration for sites" on the tab **SSH** means that the panel is not certain whether the SSH server keeps the sites apart. Until it is, it lets nobody into a site, and the open sessions of sites end. The websites go on, and so does your own access as the administrator. The dashboard says "Nobody can log in to" and the site for as long as that is so.
 
-The panel has the SSH server read its files once more by itself, but not if that could lock you out, or if the configuration of the SSH server does not work. The tab then says what is in the way:
+The panel has the SSH server read its files once more by itself, but not if that could let in more people or lock you out, or if the configuration of the SSH server does not work. The tab then says what is in the way:
 
 - **A file of the SSH server was changed, and it has not read it yet.** Mostly it is this one. Before the update, the dashboard says "Somebody has changed the files of the SSH server, and it has not read them since": if you settle that first, the sites stay open.
 - **Its configuration does not work.** `sudo sshd -t` names the line. Correct it.
-- **It listens at another port than its configuration says.** Run `sudo simple-panel setup`, which says what to do, and not the command below: the firewall may not let you in at the new port.
-- **There is a user of yours whose name begins with `sp_`,** as those of sites do. Give him another name when you can. The command below lets the sites in again also without that.
+- **It listens at another port than its configuration says.** Do not reload SSH before the first step below: the firewall may not let you in at the new port yet.
+- **There is a user of yours whose name begins with `sp_`,** as those of sites do. Give him another name when you can. The two steps below let the sites in again also without that.
 
-Then have it read its files. Keep your session open until you have logged in with another one, because this also activates what somebody has changed:
+Then have it read its files:
 
-```sh
-sudo sshd -t && sudo systemctl reload ssh
-```
+1. Run `sudo simple-panel setup`. It says whether you still get in with what somebody has changed, and whether SSH then accepts passwords or root.
+2. If it has nothing against it, and you want what it says, run `sudo sshd -t && sudo systemctl reload ssh`. Keep your session open until you have logged in with another one.
 
 Within five minutes, the sites are open again.

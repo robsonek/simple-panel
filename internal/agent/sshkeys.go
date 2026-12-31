@@ -345,11 +345,7 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	if path, err := a.unreadSSHFile(read, interrupted); err != nil {
 		return conf, err
 	} else if path != "" {
-		// sshRuns takes the ports of all SSH servers together, and one of the owner may have the one that is new.
-		if other, err := sshd.OtherPort(ctx, a.run, a.at("/"), conf.Ports()); err != nil || other {
-			return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet, and it may listen at another port then, which the firewall may close. Run \"sudo simple-panel setup\" on the server, which looks at that and says what to do next. Keep a session open until you have logged in with another one. Then try again", path))
-		}
-		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet. Check that you can still log in with it: keep a session open, run \"systemctl reload ssh\" and log in with another one. Then try again", path))
+		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet, and it may let in more then, or not you. Run \"sudo simple-panel setup\" on the server, which looks at that. If it has nothing against it, keep that session open, run \"sudo systemctl reload ssh\", and try in a second terminal whether you can still log in. Then try again", path))
 	}
 	return conf, a.checkSiteNames()
 }
@@ -387,7 +383,7 @@ func (a *Agent) sshRuns(conf sshd.Config) (read fs.FileInfo, err error) {
 			list(running), list(conf.Ports())))
 	}
 	if read, err = a.sshRead(conf); err != nil {
-		return nil, rpc.Conflict(fmt.Sprintf("the SSH server has no file with its PID (%v), so nobody can tell which configuration it has read. Remove PidFile from its configuration, and restart it while you keep a session open", err))
+		return nil, rpc.Conflict(fmt.Sprintf("the SSH server has no file with its PID (%v), so nobody can tell which configuration it has read. Remove PidFile from its configuration, and run \"sudo simple-panel setup\", which looks at what else its files change. If it has nothing against it, restart it while you keep a session open", err))
 	}
 	return read, nil
 }

@@ -597,7 +597,7 @@ func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
 			if err := os.Chtimes(s.at("/etc/ssh/sshd_config.d/60-users.conf"), late, late); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"/etc/ssh/sshd_config.d/60-users.conf", "systemctl reload ssh"}},
+		}, []string{"/etc/ssh/sshd_config.d/60-users.conf", "sudo simple-panel setup", "sudo systemctl reload ssh"}},
 		"a removed file": {func(s *sshServer) {
 			if err := os.Remove(s.at("/etc/ssh/sshd_config.d/50-provider.conf")); err != nil {
 				t.Fatal(err)
@@ -606,15 +606,15 @@ func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
 			if err := os.Chtimes(s.at("/etc/ssh/sshd_config.d"), late, late); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"/etc/ssh/sshd_config.d", "systemctl reload ssh"}},
+		}, []string{"/etc/ssh/sshd_config.d", "sudo simple-panel setup", "sudo systemctl reload ssh"}},
 		"a removed file of another directory": {func(s *sshServer) {
 			s.closedBy("/etc/ssh/own.d/a.conf", "/etc/ssh/own.d/*.conf")
 			s.mustRemove("/etc/ssh/own.d/a.conf")
-		}, []string{"/etc/ssh/own.d was changed"}},
+		}, []string{"/etc/ssh/own.d was changed", "sudo simple-panel setup"}},
 		"an emptied file": {func(s *sshServer) {
 			s.closedBy("/etc/ssh/own.conf", "own.conf")
 			s.write("/etc/ssh/own.conf", "")
-		}, []string{"/etc/ssh/own.conf was changed"}},
+		}, []string{"/etc/ssh/own.conf was changed", "sudo simple-panel setup"}},
 		"not running": {func(s *sshServer) {
 			s.write("/proc/net/tcp", "")
 		}, []string{"no SSH server is running"}},
@@ -1366,7 +1366,8 @@ func TestSSHSettingsOfSitesAreCheckedAgain(t *testing.T) {
 // The ports of all SSH servers together are those of the files, but that of the panel would get a new one.
 func TestAFileThatWasNotReadWithASecondServer(t *testing.T) {
 	const other = "/etc/ssh/sshd_config.d/50-provider.conf"
-	for content, want := range map[string]string{"X11Forwarding no\n": "simple-panel setup", "Port 22\nPort 2222\n": "simple-panel setup"} {
+	const want = "sudo simple-panel setup"
+	for _, content := range []string{"X11Forwarding no\n", "Port 22\nPort 2222\n"} {
 		s := newSSHServer(t)
 		spec := staticSite(t, "a.test")
 		s.apply(spec)
@@ -1377,7 +1378,7 @@ func TestAFileThatWasNotReadWithASecondServer(t *testing.T) {
 		s.laterThanSSH()
 		s.write(other, content)
 		_, err := s.applyKeys(spec, siteKey(t, "Ola", keyOfOla))
-		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "reload ssh") {
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: %v", content, err)
 		}
 	}

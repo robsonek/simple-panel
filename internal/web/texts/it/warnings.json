@@ -85,7 +85,7 @@
   "ssh_exceptions": "SSH su questo server fa delle eccezioni, che lasciano entrare alcuni con una password o come root",
   "ssh_exceptions_text": "Il pannello non può dire chi. Se non lo vuoi, rimuovi queste righe:",
   "ssh_stale": "Qualcuno ha modificato i file del server SSH, che da allora non li ha letti",
-  "ssh_stale_text": "Quello che accetta può quindi essere diverso da ciò che mostra il pannello. Per farglieli leggere, accedi al server, esegui il comando qui sotto e tieni aperta quella sessione. Poi prova in un secondo terminale se riesci ancora ad accedere:",
+  "ssh_stale_text": "Quello che accetta può quindi essere diverso da ciò che mostra il pannello. Non farglieli ancora leggere: potrebbero lasciar entrare più persone, o non lasciar entrare te. Esegui prima questo comando, che lo controlla e dice che cosa fare dopo. Tieni aperta la sessione finché non hai fatto l’accesso con un’altra:",
   "ssh_other_port": "Questi file contengono una porta diversa da quella su cui è in ascolto il server SSH, o nessuno può dirlo. Non farglieli ancora leggere: lì il firewall potrebbe non lasciarti entrare. Esegui prima questo comando, che lo controlla e dice che cosa fare dopo. Tieni aperta la sessione finché non hai fatto l’accesso con un’altra:",
   "ssh_down": "Nessun server SSH è in funzione",
   "ssh_down_text": "Nessuno può accedere a questo server, se non dalla console del suo provider. Il pannello non può avviarne uno. Per farlo, e per vedere che cosa non va se non si avvia, esegui lì:",

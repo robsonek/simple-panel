@@ -445,7 +445,7 @@ func Admits(root string, conf Config, name string, groups []string, pattern, gro
 		default:
 			advice = fmt.Sprintf("Change it to %q", line.Keyword+" "+strings.Join(kept, " "))
 		}
-		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: systemctl reload ssh", name, found, advice)
+		return "", fmt.Errorf("the SSH server does not let the user %s in: %s. %s. Then run: sudo simple-panel setup", name, found, advice)
 	}
 	if limit != "" {
 		return limit, nil

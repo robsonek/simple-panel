@@ -94,7 +94,7 @@
   "ssh_exceptions": "SSH na tym serwerze ma wyjątki, które wpuszczają niektórych z hasłem lub jako root",
   "ssh_exceptions_text": "Panel nie wie, kogo. Jeśli tego nie chcesz, usuń te wiersze:",
   "ssh_stale": "Ktoś zmienił pliki serwera SSH, a serwer jeszcze ich nie wczytał",
-  "ssh_stale_text": "To, co SSH przyjmuje, może więc być inne, niż pokazuje panel. Aby serwer wczytał te pliki, zaloguj się na serwer, wykonaj poniższe polecenie i nie zamykaj tej sesji. Potem sprawdź w drugim terminalu, czy nadal możesz się zalogować:",
+  "ssh_stale_text": "To, co SSH przyjmuje, może więc być inne, niż pokazuje panel. Jeszcze ich nie wczytuj: mogą wpuścić więcej osób albo nie wpuścić Ciebie. Najpierw wykonaj to polecenie, które to sprawdza i mówi, co zrobić dalej. Nie zamykaj tej sesji, dopóki nie zalogujesz się w drugiej:",
   "ssh_other_port": "W tych plikach jest inny port niż ten, na którym nasłuchuje serwer SSH, albo nie da się tego ustalić. Jeszcze ich nie wczytuj: zapora może Cię tam nie wpuścić. Najpierw wykonaj to polecenie, które to sprawdza i mówi, co zrobić dalej. Nie zamykaj tej sesji, dopóki nie zalogujesz się w drugiej:",
   "ssh_down": "Nie działa żaden serwer SSH",
   "ssh_down_text": "Nikt nie może zalogować się na ten serwer, chyba że przez konsolę u jego dostawcy. Panel nie może uruchomić serwera SSH. Aby to zrobić i zobaczyć, co jest nie tak, jeśli się nie uda, wykonaj w tej konsoli:",

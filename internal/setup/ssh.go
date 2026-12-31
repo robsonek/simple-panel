@@ -256,7 +256,32 @@ func (s *Setup) readAgain(ctx context.Context, conf sshd.Config) string {
 	if s.openAgain(conf) {
 		return "The setup leaves that as it is, and the next start of the SSH server lets in more. To prevent that, log in with your key and run: sudo simple-panel ssh confirm"
 	}
-	return "The setup leaves that as it is. If you are sure that you get in with your key, run: sudo systemctl reload ssh"
+	return "The setup leaves that as it is. " + s.reloadAdvice(conf, "If you are sure that you get in with your key")
+}
+
+// reloadAdvice tells the owner to have sshd read its files, and first whom they let in. conf is what they say. Whatever else is about
+// that sends to the setup first, which says this.
+func (s *Setup) reloadAdvice(conf sshd.Config, condition string) string {
+	lines, err := sshd.Lines(s.root)
+	if err != nil {
+		return "Do not reload SSH yet, because it cannot be found out whom its files let in: " + err.Error()
+	}
+	var in []string
+	if conf.Passwords() {
+		in = append(in, "SSH accepts passwords")
+	}
+	root := conf.Setting("permitrootlogin")
+	if conf.Root {
+		in = append(in, "root can log in (PermitRootLogin "+root+")")
+	}
+	for _, line := range sshd.Exceptions(lines, root) {
+		in = append(in, line.InBlock())
+	}
+	first := ""
+	if len(in) > 0 {
+		first = "With these files, " + strings.Join(in, ", and ") + ". "
+	}
+	return first + condition + ", run: sudo systemctl reload ssh"
 }
 
 // sshAnswers makes sure that the running sshd is as its files say. same: it also accepts passwords if they allow them.
@@ -314,7 +339,7 @@ func (s *Setup) ConfirmSSH(ctx context.Context, getenv func(string) string) erro
 	if err := s.loadFinished(); err != nil {
 		return err
 	}
-	// Before anything is refused, because the reasons tell to reload sshd.
+	// Before anything is refused, because the reasons can tell to reload sshd.
 	if err := errors.Join(s.keepSSHOpen(ctx)); err != nil {
 		return err
 	}
@@ -386,7 +411,7 @@ func (s *Setup) keySession(getenv func(string) string) (user string, keys []stri
 		if line, err := s.hidesAuthInfo(user); err != nil {
 			return "", nil, err
 		} else if line != "" {
-			return "", nil, fmt.Errorf("the SSH server does not tell this session how it was opened, because %s. Remove that line, run: systemctl reload ssh. %s", line, again)
+			return "", nil, fmt.Errorf("the SSH server does not tell this session how it was opened, because %s. Remove that line and run: sudo simple-panel setup. It says what to do next. %s", line, again)
 		}
 		return "", nil, errors.New("this is not an SSH session, or it was opened before the setup. " + again)
 	}

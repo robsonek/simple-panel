@@ -94,7 +94,7 @@
   "ssh_exceptions": "O SSH neste servidor abre exceções, que deixam entrar algumas pessoas com palavra-passe ou como root",
   "ssh_exceptions_text": "O painel não sabe quais. Se não quiser isso, remova estas linhas:",
   "ssh_stale": "Alguém alterou os ficheiros do servidor SSH, e ele não os leu desde então",
-  "ssh_stale_text": "Por isso, o que ele aceita pode ser diferente do que o painel mostra. Para que os leia, inicie sessão no servidor, execute o comando abaixo e mantenha essa sessão aberta. Depois, experimente num segundo terminal se ainda consegue iniciar sessão:",
+  "ssh_stale_text": "Por isso, o que ele aceita pode ser diferente do que o painel mostra. Não faça ainda com que os leia: podem deixar entrar mais pessoas, ou impedir a sua entrada. Execute primeiro este comando, que verifica isso e diz o que fazer a seguir. Mantenha a sessão aberta até ter iniciado outra:",
   "ssh_other_port": "Esses ficheiros indicam uma porta diferente daquela em que o servidor SSH está à escuta, ou não é possível saber se indicam. Não faça ainda com que os leia: a firewall pode não permitir a sua entrada nessa porta. Execute primeiro este comando, que verifica isso e diz o que fazer a seguir. Mantenha a sessão aberta até ter iniciado outra:",
   "ssh_down": "Nenhum servidor SSH está a funcionar",
   "ssh_down_text": "Ninguém consegue iniciar sessão neste servidor, exceto na consola do fornecedor. O painel não pode iniciar um servidor SSH. Para o fazer, e para ver o que está errado se falhar, execute aí:",

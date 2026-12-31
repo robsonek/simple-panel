@@ -85,7 +85,7 @@
   "ssh_exceptions": "SSH auf diesem Server macht Ausnahmen, die manche mit einem Passwort oder als root hereinlassen",
   "ssh_exceptions_text": "Wen, kann das Panel nicht sagen. Falls Sie das nicht möchten, entfernen Sie diese Zeilen:",
   "ssh_stale": "Jemand hat die Dateien des SSH-Servers geändert, und dieser hat sie seitdem nicht gelesen",
-  "ssh_stale_text": "Was der SSH-Server annimmt, kann deshalb anders sein, als das Panel zeigt. Damit er sie liest, melden Sie sich auf dem Server an, führen Sie den Befehl unten aus und lassen Sie diese Sitzung offen. Probieren Sie dann in einem zweiten Terminal, ob Sie sich noch anmelden können:",
+  "ssh_stale_text": "Was der SSH-Server annimmt, kann deshalb anders sein, als das Panel zeigt. Lassen Sie ihn die Dateien noch nicht lesen: Damit lässt er vielleicht mehr Personen herein, oder Sie nicht mehr. Führen Sie zuerst diesen Befehl aus, der das prüft und sagt, was als Nächstes zu tun ist. Lassen Sie die Sitzung offen, bis Sie sich mit einer anderen angemeldet haben:",
   "ssh_other_port": "In den Dateien steht ein anderer Port als der, an dem der SSH-Server lauscht, oder niemand kann es sagen. Lassen Sie ihn die Dateien noch nicht lesen: Die Firewall lässt Sie dort möglicherweise nicht herein. Führen Sie zuerst diesen Befehl aus, der das prüft und sagt, was als Nächstes zu tun ist. Lassen Sie die Sitzung offen, bis Sie sich mit einer anderen angemeldet haben:",
   "ssh_down": "Es läuft kein SSH-Server",
   "ssh_down_text": "Niemand kann sich auf diesem Server anmelden, außer an der Konsole seines Anbieters. Das Panel kann keinen starten. Um das zu tun und bei einem Fehlschlag zu sehen, was nicht stimmt, führen Sie dort diesen Befehl aus:",
