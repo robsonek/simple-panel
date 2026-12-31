@@ -19,7 +19,7 @@ import (
 // b has signed in.
 func checkForms(t *testing.T, b *browser) {
 	t.Helper()
-	const stored = "/var/cache/nginx/client_temp"
+	const stored = "/var/cache/nginx/simple-panel-body"
 	before, err := os.Stat(stored)
 	if err != nil {
 		t.Fatal(err)
