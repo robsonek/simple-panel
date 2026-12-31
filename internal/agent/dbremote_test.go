@@ -659,8 +659,8 @@ func TestWhatTheServerSaysOfDirectAccess(t *testing.T) {
 	look("it cannot be closed", false)
 	look("and still not", false, "a.test shop true")
 	s.mariadb = func(string) (string, error) { return "", errors.New("no answer") }
-	look("no answer once", false)
-	look("no answer twice", true)
+	look("no answer once", false, "a.test shop true") // and so it may still be
+	look("no answer twice", true, "a.test shop true")
 	s.mariadb = run
 	look("closed", false)
 
@@ -675,6 +675,85 @@ func TestWhatTheServerSaysOfDirectAccess(t *testing.T) {
 	s.remoteLooks = remoteLooks{}
 	look("another agent", true)
 	look("at its second look", false, "a.test blog false")
+}
+
+// Whoever compares two reports takes a warning for solved that is neither there nor among what is not known. That must only be so if the last
+// answer was that all is well, in whatever order the answers come, and whenever the agent starts again.
+func TestNoWarningIsSolvedWithoutAnAnswer(t *testing.T) {
+	s, m := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	answers := s.mariadb
+	s.mustDo(os.MkdirAll(s.at(restoreDir), 0o700))
+	restoring := false
+	// look has the server be in one of these states, and returns what a report has then.
+	look := func(state byte) (found string) {
+		t.Helper()
+		if (state == 'r') != restoring {
+			if restoring = !restoring; restoring {
+				s.mustDo(s.beginJournal(t.Context(), &restoreJournal{Site: domain(t, "a.test"), Phase: phaseReplacing}, nil, nil, nil))
+			} else {
+				s.mustDo(os.RemoveAll(s.at(journalDir(domain(t, "a.test")))))
+			}
+		}
+		s.mariadb, m.accounts["shop-remote"].locked = answers, state != '+'
+		switch state {
+		case '|':
+			s.remoteLooks = remoteLooks{} // another agent, which has not looked yet
+		case '?':
+			s.mariadb = func(string) (string, error) { return "", errors.New("no answer") }
+			fallthrough
+		default:
+			s.noteTroubles(t.Context())
+		}
+		status := s.machine()
+		if found = "."; len(status.Databases) > 0 {
+			found = "!"
+		}
+		if status.DatabasesUnknown {
+			found += "?"
+		}
+		return found
+	}
+	// + well, - nobody gets in, ? no answer, r the site is being restored, | the agent starts. Then . nothing, ! the warning, ? not known.
+	for states, want := range map[string]string{
+		"++": ". .", "+-": ". .", "+--": ". . !", "+--+": ". . ! .", "+-+-": ". . . .", "+?+": ". . .", "+??": ". . .?", "+??+": ". . .? .",
+		"+--?": ". . ! !", "+--??": ". . ! ! !?", "+--?-": ". . ! ! !", "+--?+": ". . ! ! .", "+--??+": ". . ! ! !? .", "+-?-": ". . . !",
+		"+--r": ". . ! !", "+--rrr": ". . ! ! ! !", "+--r-": ". . ! ! !", "+--r+": ". . ! ! .", "+rr": ". . .", "+-rr": ". . . .", "+-r-": ". . . !",
+		"|+": ".? .", "|-": ".? .?", "|--": ".? .? !", "|?": ".? .?", "|?+": ".? .? .", "|-?-": ".? .? .? !", "|?-": ".? .? .?", "|?--": ".? .? .? !", "|r": ".? .?", "|rr+": ".? .? .? .", "|r--": ".? .? .? !",
+	} {
+		s.remoteLooks = remoteLooks{done: true}
+		var found []string
+		for i := range len(states) {
+			found = append(found, look(states[i]))
+		}
+		if got := strings.Join(found, " "); got != want {
+			t.Errorf("%s: %s, want %s", states, got, want)
+		}
+	}
+	kinds, length, all := "+-?r|", 5, 3125
+	if testing.Short() {
+		length, all = 4, 625
+	}
+	for number := range all {
+		s.remoteLooks = remoteLooks{done: true}
+		states, told, well := "", false, true
+		for range length {
+			state := kinds[number%len(kinds)]
+			number /= len(kinds)
+			states += string(state)
+			found := look(state)
+			if state == '+' || state == '-' {
+				well = state == '+'
+			}
+			if told && !well && found == "." {
+				t.Fatalf("%s: the warning is solved, and nobody has said so", states)
+			}
+			if well && state == '+' && found != "." {
+				t.Fatalf("%s: all is well, and the report has %s", states, found)
+			}
+			told = strings.HasPrefix(found, "!") || told && !well
+		}
+	}
 }
 
 // "Off" is only said if MariaDB says the same.
