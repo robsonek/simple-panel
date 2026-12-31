@@ -52,7 +52,8 @@ type Report struct {
 }
 
 // FirstNames are the names with which sites were created, by the present ones. Another site can have such a name by now, so whoever
-// remembers a problem does that with First, which stays the same for a site, and shows it with Called.
+// remembers a problem does that with First, which stays the same for a site, and shows it with Called. Both look at whatever is like a
+// domain, also within a path, which goes by the first name: so they are not for a text with one.
 type FirstNames map[string]string
 
 var siteNames = regexp.MustCompile(`[a-z0-9-]+(?:\.[a-z0-9-]+)+`)
