@@ -838,7 +838,9 @@ func TestWhoeverIsToldToReloadSSHHearsWhomItLetsIn(t *testing.T) {
 		"passwords and root":           {false, "PermitRootLogin yes\n", "With these files, SSH accepts passwords, and root can log in (PermitRootLogin yes). "},
 		"root with a key":              {false, no + "PermitRootLogin prohibit-password\n", "With these files, root can log in (PermitRootLogin "},
 		"a block, although it is shut": {true, "Match User bob\nPasswordAuthentication yes\n", "With these files, " + own + ` allows "PasswordAuthentication yes" below "Match User bob". `},
-		"nobody more":                  {true, "MaxAuthTries 5\n", ""},
+		"root with a password from somewhere": {false, "PermitRootLogin prohibit-password\nMatch Address 198.51.100.7/32\nPermitRootLogin yes\n",
+			own + ` allows "PermitRootLogin yes" below "Match Address 198.51.100.7/32". `},
+		"nobody more": {true, "MaxAuthTries 5\n", ""},
 	} {
 		for _, port := range []string{"", "Port 2222\n"} {
 			h := ready(t)
@@ -856,9 +858,23 @@ func TestWhoeverIsToldToReloadSSHHearsWhomItLetsIn(t *testing.T) {
 			}
 			text := fmt.Sprint(h.setup(answers()), h.out.String())
 			_, advice, _ := strings.Cut(text, tt.want)
-			if !strings.Contains(text, tt.want) || !strings.Contains(advice, reload) || tt.want == "" && strings.Contains(text, "With these files") {
+			if !strings.Contains(text, tt.want) || !strings.Contains(advice, reload+". Keep this session open until you have logged in with another one") || tt.want == "" && strings.Contains(text, "With these files") {
 				t.Errorf("%s, %q: %s", name, port, text)
 			}
+		}
+	}
+}
+
+// With another port as well, whoever would be locked out is not told to have sshd read that.
+func TestNobodyIsToldToReloadSSHThatWouldLockHimOut(t *testing.T) {
+	t.Parallel()
+	for _, port := range []string{"", "Port 2222\n"} {
+		h := ready(t)
+		h.write("/etc/ssh/sshd_config.d/70-own.conf", port+"DenyUsers admin\n")
+		h.sshRead = time.Now().Add(-time.Hour)
+		text := fmt.Sprint(h.setup(answers()), h.out.String())
+		if !strings.Contains(text, "Do not reload SSH or restart the server yet") || !strings.Contains(text, `"DenyUsers admin"`) || strings.Contains(text, "systemctl reload ssh") {
+			t.Errorf("%q: %s", port, text)
 		}
 	}
 }

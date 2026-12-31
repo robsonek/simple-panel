@@ -612,9 +612,21 @@ func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
 			s.mustRemove("/etc/ssh/own.d/a.conf")
 		}, []string{"/etc/ssh/own.d was changed", "sudo simple-panel setup"}},
 		"an emptied file": {func(s *sshServer) {
+			s.closedBy("/etc/ssh/own.d/a.conf", "own.d/*.conf")
+			s.write("/etc/ssh/own.d/a.conf", "")
+		}, []string{"/etc/ssh/own.d/a.conf was changed", "sudo simple-panel setup"}},
+		"a file beside that of sshd, which is gone": {func(s *sshServer) {
 			s.closedBy("/etc/ssh/own.conf", "own.conf")
-			s.write("/etc/ssh/own.conf", "")
-		}, []string{"/etc/ssh/own.conf was changed", "sudo simple-panel setup"}},
+			s.mustRemove("/etc/ssh/own.conf")
+		}, []string{`/etc/ssh/sshd_config has the line "Include own.conf"`, "sudo simple-panel setup"}},
+		"a file elsewhere, which is gone": {func(s *sshServer) {
+			s.closedBy("/etc/own/a.conf", "/etc/own/a.conf")
+			s.mustRemove("/etc/own/a.conf")
+		}, []string{`"Include /etc/own/a.conf"`, sshd.DropInDir}},
+		"a file in one of several directories, which is gone": {func(s *sshServer) {
+			s.closedBy("/etc/ssh/own.d/x/a.conf", "/etc/ssh/own.d/*/a.conf")
+			s.mustRemove("/etc/ssh/own.d/x/a.conf")
+		}, []string{`"Include /etc/ssh/own.d/*/a.conf"`, sshd.DropInDir}},
 		"not running": {func(s *sshServer) {
 			s.write("/proc/net/tcp", "")
 		}, []string{"no SSH server is running"}},

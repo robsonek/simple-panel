@@ -145,7 +145,7 @@ func (a *Agent) comesBack(ctx context.Context) error {
 		if stale, err := sshd.Stale(ctx, a.run, a.at("/"), a.changed); err != nil {
 			return unknown(err)
 		} else if stale {
-			return refused("the files of the SSH server were changed since it has read them, and with them it may let in more, or not you. Run on the server: sudo simple-panel setup. It looks at that and says what to do next. Keep the session open until you have logged in with another one", ssh)
+			return refused("the files of the SSH server were changed since it has read them, and with them it may let in more, or not you. Run on the server: sudo simple-panel setup. It looks at that and says what to do next", ssh)
 		}
 	}
 

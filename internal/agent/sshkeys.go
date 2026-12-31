@@ -347,6 +347,12 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	} else if path != "" {
 		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet, and it may let in more then, or not you. Run \"sudo simple-panel setup\" on the server, which looks at that. If it has nothing against it, keep that session open, run \"sudo systemctl reload ssh\", and try in a second terminal whether you can still log in. Then try again", path))
 	}
+	// Its files can have said that sshd takes no passwords, for example, and be gone.
+	if line, found, err := sshd.Unwatched(a.root); err != nil {
+		return conf, err
+	} else if found {
+		return conf, rpc.Conflict(fmt.Sprintf("%s. The panel could not see that such a file was deleted, so it does not have the SSH server read its files. Put what is in it into a file in %s, delete that line, and run on the server: sudo simple-panel setup. It says what to do next. Then try again", line.Where(), sshd.DropInDir))
+	}
 	return conf, a.checkSiteNames()
 }
 

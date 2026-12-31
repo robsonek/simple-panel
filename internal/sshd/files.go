@@ -127,14 +127,9 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 				continue
 			}
 			for _, pattern := range line.Args {
-				if !filepath.IsAbs(pattern) {
-					pattern = filepath.Join("/etc/ssh", pattern)
-				}
-				// Only the directory tells that a file has gone. But one such as /etc changes all the
-				// time for other reasons, and so does /etc/ssh itself with every editor.
-				dir, wildcards := filepath.Dir(pattern), `*?[\`
-				if dir != "/etc/ssh" && !strings.ContainsAny(dir, wildcards) && (strings.HasPrefix(dir, "/etc/ssh/") || strings.ContainsAny(filepath.Base(pattern), wildcards)) {
-					dirs = append(dirs, dir)
+				pattern = included(pattern)
+				if tells(pattern) {
+					dirs = append(dirs, filepath.Dir(pattern))
 				}
 				files, err := filepath.Glob(filepath.Join(root, pattern))
 				if err != nil {
@@ -151,6 +146,33 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 	}
 	err = read(mainFile, "", 0)
 	return lines, paths, dirs, err
+}
+
+// included is what an argument of Include names.
+func included(pattern string) string {
+	if filepath.IsAbs(pattern) {
+		return pattern
+	}
+	return filepath.Join("/etc/ssh", pattern)
+}
+
+// tells reports whether the directory of files that Include names shows that one has gone, which nothing else does. One such as
+// /etc changes all the time for other reasons, and so does /etc/ssh itself with every editor.
+func tells(pattern string) bool {
+	const wildcards = `*?[\`
+	dir := filepath.Dir(pattern)
+	return dir != "/etc/ssh" && !strings.ContainsAny(dir, wildcards) && (strings.HasPrefix(dir, "/etc/ssh/") || strings.ContainsAny(filepath.Base(pattern), wildcards))
+}
+
+// Unwatched returns the first line of Include with files of which nobody could tell that one has gone, if there is any.
+func Unwatched(root string) (line Line, found bool, err error) {
+	lines, err := Lines(root)
+	for _, line := range lines {
+		if strings.EqualFold(line.Keyword, "Include") && slices.ContainsFunc(line.Args, func(pattern string) bool { return !tells(included(pattern)) }) {
+			return line, true, err
+		}
+	}
+	return Line{}, false, err
 }
 
 // Watched returns whatever changes together with the configuration of sshd: its files, also those without a line, and the

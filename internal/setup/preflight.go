@@ -112,7 +112,7 @@ func (s *Setup) sshMoves(ctx context.Context, conf sshd.Config) (string, error) 
 	if what == "" {
 		return "", nil
 	}
-	advice, err := s.sshAdvice(ctx, s.reloadAdvice(conf, "If the files are right")+". Log in there, and then run this command again")
+	advice, err := s.sshAdvice(ctx, s.reloadAdvice(ctx, conf, "If the files are right", ". Then run this command again"))
 	return what + ". " + advice, err
 }
 

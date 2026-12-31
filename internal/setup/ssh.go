@@ -250,18 +250,20 @@ func (s *Setup) openAgain(conf sshd.Config) bool {
 
 // readAgain is what to do about files that sshd has not read. Only the owner knows how he gets in.
 func (s *Setup) readAgain(ctx context.Context, conf sshd.Config) string {
-	if _, err := s.adminCanLogIn(ctx); err != nil {
-		return "The setup leaves that as it is. Do not reload SSH or restart the server yet, or you may lock yourself out: " + err.Error()
-	}
-	if s.openAgain(conf) {
+	if _, err := s.adminCanLogIn(ctx); err == nil && s.openAgain(conf) {
 		return "The setup leaves that as it is, and the next start of the SSH server lets in more. To prevent that, log in with your key and run: sudo simple-panel ssh confirm"
 	}
-	return "The setup leaves that as it is. " + s.reloadAdvice(conf, "If you are sure that you get in with your key")
+	return "The setup leaves that as it is. " + s.reloadAdvice(ctx, conf, "If you are sure that you get in with your key", "")
 }
 
-// reloadAdvice tells the owner to have sshd read its files, and first whom they let in. conf is what they say. Whatever else is about
-// that sends to the setup first, which says this.
-func (s *Setup) reloadAdvice(conf sshd.Config, condition string) string {
+// reloadAdvice tells the owner to have sshd read its files, unless the administrator could not log in then, and first whom they
+// let in. conf is what they say, and then what comes after the reload. Whatever else is about that sends to the setup first, which
+// says this.
+func (s *Setup) reloadAdvice(ctx context.Context, conf sshd.Config, condition, then string) string {
+	_, err := s.adminCanLogIn(ctx)
+	if err != nil {
+		return "Do not reload SSH or restart the server yet, or you may lock yourself out: " + err.Error()
+	}
 	lines, err := sshd.Lines(s.root)
 	if err != nil {
 		return "Do not reload SSH yet, because it cannot be found out whom its files let in: " + err.Error()
@@ -270,18 +272,17 @@ func (s *Setup) reloadAdvice(conf sshd.Config, condition string) string {
 	if conf.Passwords() {
 		in = append(in, "SSH accepts passwords")
 	}
-	root := conf.Setting("permitrootlogin")
 	if conf.Root {
-		in = append(in, "root can log in (PermitRootLogin "+root+")")
+		in = append(in, "root can log in (PermitRootLogin "+conf.Setting("permitrootlogin")+")")
 	}
-	for _, line := range sshd.Exceptions(lines, root) {
+	for _, line := range sshd.Exceptions(lines, sshd.NoRoot) { // also about root with a password, whom the line above can have with a key
 		in = append(in, line.InBlock())
 	}
 	first := ""
 	if len(in) > 0 {
 		first = "With these files, " + strings.Join(in, ", and ") + ". "
 	}
-	return first + condition + ", run: sudo systemctl reload ssh"
+	return first + condition + ", run: sudo systemctl reload ssh. Keep this session open until you have logged in with another one" + then
 }
 
 // sshAnswers makes sure that the running sshd is as its files say. same: it also accepts passwords if they allow them.
