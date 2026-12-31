@@ -90,6 +90,7 @@ The panel has the SSH server read its files once more by itself, but not if that
 - **A file of the SSH server was changed, and it has not read it yet.** Mostly it is this one. Before the update, the dashboard says "Somebody has changed the files of the SSH server, and it has not read them since": if you settle that first, the sites stay open.
 - **Its configuration does not work.** `sudo sshd -t` names the line. Correct it.
 - **It listens at another port than its configuration says.** Do not reload SSH before the first step below: the firewall may not let you in at the new port yet.
+- **It has a line `Include` that Debian does not have, or a link in the place of a file or directory.** Put the content into files in `/etc/ssh/sshd_config.d` and delete the line, or put a real file or directory there. The two steps below alone are often not enough then.
 - **There is a user of yours whose name begins with `sp_`,** as those of sites do. Give him another name when you can. The two steps below let the sites in again also without that.
 
 Then have it read its files:

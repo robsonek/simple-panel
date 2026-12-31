@@ -127,9 +127,14 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 				continue
 			}
 			for _, pattern := range line.Args {
-				pattern = included(pattern)
-				if tells(pattern) {
-					dirs = append(dirs, filepath.Dir(pattern))
+				if !filepath.IsAbs(pattern) {
+					pattern = filepath.Join("/etc/ssh", pattern)
+				}
+				// Only the directory tells that a file has gone. But one such as /etc changes all the
+				// time for other reasons, and so does /etc/ssh itself with every editor.
+				dir, wildcards := filepath.Dir(pattern), `*?[\`
+				if dir != "/etc/ssh" && !strings.ContainsAny(dir, wildcards) && (strings.HasPrefix(dir, "/etc/ssh/") || strings.ContainsAny(filepath.Base(pattern), wildcards)) {
+					dirs = append(dirs, dir)
 				}
 				files, err := filepath.Glob(filepath.Join(root, pattern))
 				if err != nil {
@@ -148,48 +153,28 @@ func load(root string) (lines []Line, paths, dirs []string, err error) {
 	return lines, paths, dirs, err
 }
 
-// included is what an argument of Include names.
-func included(pattern string) string {
-	if filepath.IsAbs(pattern) {
-		return pattern
+// Unusual returns what is not as Debian has it, and what to do about that, or "". Only a file in DropInDir is seen to have gone, by
+// the time of the directory. With another Include, or a link in the way, nobody could say that for certain.
+func Unusual(root string) (string, error) {
+	for _, path := range []string{"/etc/ssh", mainFile, DropInDir} {
+		info, err := os.Lstat(filepath.Join(root, path))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if info == nil || info.Mode()&os.ModeSymlink != 0 {
+			return path + " is gone or a link. Put a real one there, with what belongs into it", nil
+		}
 	}
-	return filepath.Join("/etc/ssh", pattern)
-}
-
-// tells reports whether the directory of files that Include names shows that one has gone, which nothing else does. One such as
-// /etc changes all the time for other reasons, and so does /etc/ssh itself with every editor.
-func tells(pattern string) bool {
-	const wildcards = `*?[\`
-	dir := filepath.Dir(pattern)
-	return dir != "/etc/ssh" && !strings.ContainsAny(dir, wildcards) && (strings.HasPrefix(dir, "/etc/ssh/") || strings.ContainsAny(filepath.Base(pattern), wildcards))
-}
-
-// Unwatched returns the first line of Include with files of which nobody could tell that one has gone, if there is any. The
-// directory can be gone as a whole, and a link in its place can lead to another one than before.
-func Unwatched(root string) (line Line, found bool, err error) {
 	lines, err := Lines(root)
 	if err != nil {
-		return Line{}, false, err
+		return "", err
 	}
 	for _, line := range lines {
-		if !strings.EqualFold(line.Keyword, "Include") {
-			continue
-		}
-		for _, pattern := range line.Args {
-			if pattern = included(pattern); !tells(pattern) {
-				return line, true, nil
-			}
-			info, err := os.Lstat(filepath.Join(root, filepath.Dir(pattern)))
-			gone := errors.Is(err, os.ErrNotExist)
-			if err != nil && !gone {
-				return Line{}, false, err
-			}
-			if gone || !info.IsDir() {
-				return line, true, nil
-			}
+		if strings.EqualFold(line.Keyword, "Include") && slices.ContainsFunc(line.Args, func(pattern string) bool { return !isDropIns(pattern) }) {
+			return line.Where() + ". Put what it includes into a file in " + DropInDir + ", and delete that line", nil
 		}
 	}
-	return Line{}, false, nil
+	return "", nil
 }
 
 // Watched returns whatever changes together with the configuration of sshd: its files, also those without a line, and the
@@ -316,6 +301,11 @@ func Overrides(options string) bool {
 	return false
 }
 
+// isDropIns reports whether an argument of Include is the one that Debian has.
+func isDropIns(pattern string) bool {
+	return pattern == DropInDir+"/*.conf" || pattern == "sshd_config.d/*.conf" // in /etc/ssh
+}
+
 // IncludesDropIns reports whether sshd reads DropInDir for all connections. conf
 // is the text of sshd_config.
 func IncludesDropIns(conf string) bool {
@@ -325,9 +315,7 @@ func IncludesDropIns(conf string) bool {
 		case len(fields) == 0:
 		case strings.EqualFold(fields[0], "Match"):
 			return false
-		case strings.EqualFold(fields[0], "Include") && slices.ContainsFunc(fields[1:], func(pattern string) bool {
-			return pattern == DropInDir+"/*.conf" || pattern == "sshd_config.d/*.conf" // in /etc/ssh
-		}):
+		case strings.EqualFold(fields[0], "Include") && slices.ContainsFunc(fields[1:], isDropIns):
 			return true
 		}
 	}

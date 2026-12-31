@@ -342,20 +342,15 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	if err != nil {
 		return conf, err
 	}
+	if unusual, err := sshd.Unusual(a.root); err != nil {
+		return conf, err
+	} else if unusual != "" {
+		return conf, rpc.Conflict(unusual + ", and run on the server: sudo simple-panel setup. It says what to do next. Then try again. The panel only has the SSH server read its files if it can see whether one of them was deleted")
+	}
 	if path, err := a.unreadSSHFile(read, interrupted); err != nil {
 		return conf, err
 	} else if path != "" {
 		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet, and it may let in more then, or not you. Run \"sudo simple-panel setup\" on the server, which looks at that. If it has nothing against it, keep that session open, run \"sudo systemctl reload ssh\", and try in a second terminal whether you can still log in. Then try again", path))
-	}
-	// Its files can have said that sshd takes no passwords, for example, and be gone.
-	if line, found, err := sshd.Unwatched(a.root); err != nil {
-		return conf, err
-	} else if found {
-		remedy := "Put what is in it into a file in " + sshd.DropInDir + ", delete that line"
-		if sshd.IncludesDropIns(line.Text) {
-			remedy = "Its directory is gone or a link: make a directory there, with the files that belong into it"
-		}
-		return conf, rpc.Conflict(fmt.Sprintf("%s. The panel could not see that such a file was deleted, so it does not have the SSH server read its files. %s, and run on the server: sudo simple-panel setup. It says what to do next. Then try again", line.Where(), remedy))
 	}
 	return conf, a.checkSiteNames()
 }

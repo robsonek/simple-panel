@@ -90,6 +90,7 @@ Panel sam każe serwerowi SSH jeszcze raz wczytać pliki, ale nie wtedy, gdy mog
 - **Plik serwera SSH został zmieniony, a serwer jeszcze go nie wczytał.** Najczęściej chodzi właśnie o to. Przed aktualizacją pulpit mówi, w starej wersji po angielsku, „Somebody has changed the files of the SSH server, and it has not read them since”: jeśli załatwisz to najpierw, witryny pozostaną otwarte.
 - **Jego konfiguracja nie działa.** `sudo sshd -t` podaje wiersz z błędem. Popraw go.
 - **Nasłuchuje na innym porcie, niż mówi jego konfiguracja.** Nie przeładowuj SSH przed pierwszym krokiem poniżej: zapora może Cię jeszcze nie wpuścić na nowym porcie.
+- **Ma wiersz `Include`, którego nie ma w Debianie, albo dowiązanie w miejscu pliku lub katalogu.** Przenieś zawartość do plików w `/etc/ssh/sshd_config.d` i usuń ten wiersz albo umieść tam prawdziwy plik lub katalog. Same dwa kroki poniżej często wtedy nie wystarczą.
 - **Na serwerze jest Twój własny użytkownik, którego nazwa zaczyna się od `sp_`,** tak jak nazwy użytkowników witryn. Zmień mu nazwę, gdy będzie to możliwe. Dwa kroki poniżej otwierają witryny znów także bez tego.
 
 Potem każ serwerowi wczytać pliki:

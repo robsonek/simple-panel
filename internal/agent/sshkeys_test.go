@@ -580,9 +580,8 @@ func wantReported(t *testing.T, err error, wants ...string) {
 }
 
 // closedBy has a file of the owner turn passwords off, which sshd has read. Whatever is written afterwards is later.
-func (s *sshServer) closedBy(path, include string) {
+func (s *sshServer) closedBy(path string) {
 	s.t.Helper()
-	s.write("/etc/ssh/sshd_config", "Include "+include+"\n"+s.read("/etc/ssh/sshd_config"))
 	s.write(path, "PasswordAuthentication no\nKbdInteractiveAuthentication no\n")
 	s.readSSH()
 	s.laterThanSSH()
@@ -614,46 +613,25 @@ func TestSSHServerIsLeftAloneIfAReloadWouldChangeMore(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"/etc/ssh/sshd_config.d", "sudo simple-panel setup", "sudo systemctl reload ssh"}},
-		"a removed file of another directory": {func(s *sshServer) {
-			s.closedBy("/etc/ssh/own.d/a.conf", "/etc/ssh/own.d/*.conf")
-			s.mustRemove("/etc/ssh/own.d/a.conf")
-		}, []string{"/etc/ssh/own.d was changed", "sudo simple-panel setup"}},
 		"an emptied file": {func(s *sshServer) {
-			s.closedBy("/etc/ssh/own.d/a.conf", "own.d/*.conf")
-			s.write("/etc/ssh/own.d/a.conf", "")
-		}, []string{"/etc/ssh/own.d/a.conf was changed", "sudo simple-panel setup"}},
-		"a file beside that of sshd, which is gone": {func(s *sshServer) {
-			s.closedBy("/etc/ssh/own.conf", "own.conf")
-			s.mustRemove("/etc/ssh/own.conf")
-		}, []string{`/etc/ssh/sshd_config has the line "Include own.conf"`, "sudo simple-panel setup"}},
-		"a file elsewhere, which is gone": {func(s *sshServer) {
-			s.closedBy("/etc/own/a.conf", "/etc/own/a.conf")
-			s.mustRemove("/etc/own/a.conf")
-		}, []string{`"Include /etc/own/a.conf"`, sshd.DropInDir}},
-		"a file in one of several directories, which is gone": {func(s *sshServer) {
-			s.closedBy("/etc/ssh/own.d/x/a.conf", "/etc/ssh/own.d/*/a.conf")
-			s.mustRemove("/etc/ssh/own.d/x/a.conf")
-		}, []string{`"Include /etc/ssh/own.d/*/a.conf"`, sshd.DropInDir}},
-		"a directory that is gone": {func(s *sshServer) {
-			s.closedBy("/etc/ssh/own.d/a.conf", "/etc/ssh/own.d/*.conf")
-			s.mustRemoveAll("/etc/ssh/own.d")
-		}, []string{`"Include /etc/ssh/own.d/*.conf"`, "delete that line"}},
-		"the one above it is gone": {func(s *sshServer) {
-			s.closedBy("/etc/ssh/own/x/a.conf", "/etc/ssh/own/x/*.conf")
-			s.mustRemoveAll("/etc/ssh/own")
-		}, []string{`"Include /etc/ssh/own/x/*.conf"`, "delete that line"}},
-		"a link that leads to another directory now": {func(s *sshServer) {
-			if err := errors.Join(os.MkdirAll(s.at("/etc/ssh/b"), 0o755), os.MkdirAll(s.at("/etc/ssh/a"), 0o755)); err != nil {
-				t.Fatal(err)
+			s.closedBy("/etc/ssh/sshd_config.d/40-own.conf")
+			s.write("/etc/ssh/sshd_config.d/40-own.conf", "")
+		}, []string{"/etc/ssh/sshd_config.d/40-own.conf was changed", "sudo simple-panel setup"}},
+		"a link that leads elsewhere now, above what another Include names": {func(s *sshServer) {
+			for _, dir := range []string{"/etc/ssh/a/x", "/etc/ssh/b/x"} {
+				if err := os.MkdirAll(s.at(dir), 0o755); err != nil {
+					t.Fatal(err)
+				}
 			}
-			s.link("a", "/etc/ssh/own.d")
-			s.closedBy("/etc/ssh/own.d/a.conf", "/etc/ssh/own.d/*.conf")
-			s.link("b", "/etc/ssh/own.d")
-		}, []string{`"Include /etc/ssh/own.d/*.conf"`, "delete that line"}},
-		"the directory of the panel is gone": {func(s *sshServer) {
-			s.closedBy("/etc/ssh/sshd_config.d/00-simple-panel.conf", "/etc/ssh/sshd_config.d/*.conf")
+			s.link("a", "/etc/ssh/own")
+			s.write("/etc/ssh/sshd_config", "Include own/x/*.conf\n"+s.read("/etc/ssh/sshd_config"))
+			s.closedBy("/etc/ssh/own/x/a.conf")
+			s.link("b", "/etc/ssh/own")
+		}, []string{`/etc/ssh/sshd_config has the line "Include own/x/*.conf"`, sshd.DropInDir, "sudo simple-panel setup"}},
+		"the directory is gone": {func(s *sshServer) {
+			s.closedBy("/etc/ssh/sshd_config.d/00-simple-panel.conf")
 			s.mustRemoveAll(sshd.DropInDir)
-		}, []string{sshd.IncludeLine, "make a directory there"}},
+		}, []string{sshd.DropInDir + " is gone or a link", "sudo simple-panel setup"}},
 		"not running": {func(s *sshServer) {
 			s.write("/proc/net/tcp", "")
 		}, []string{"no SSH server is running"}},
