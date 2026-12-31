@@ -695,6 +695,8 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 	want := map[string]string{
 		"POST /sites":                             sometimes, // a proxy, or a site that the server has already
 		"POST /sites/{id}/settings":               sometimes, // see siteOpens
+		"POST /sites/{id}/name":                   asked,     // it leads nobody to anything else, or it is the same as apply
+		"POST /sites/{id}/name/remove":            asked,     // the same
 		"POST /sites/{id}/apply":                  sometimes, // if it opens what the server refuses in the network, otherwise only what somebody has confirmed before
 		"POST /sites/{id}/recreate":               always,    // an empty one, which pushes the backups of the old one out
 		"POST /sites/{id}/delete":                 always,

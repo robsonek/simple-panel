@@ -39,6 +39,7 @@
         <div class="row-line">
           <span>{{.Name}}</span>
           <div class="fact">{{template "status-label" .}}{{range .Notes}} <div>{{say .}}</div>{{end}}</div>
+          {{- if .Rename}} <a class="btn btn-sm" href="/sites/{{$.Data.ID}}/settings#name">{{text "confirm.do_change_the_name"}}</a>{{end}}
         </div>
       </li>
       {{end -}}

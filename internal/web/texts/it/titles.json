@@ -61,6 +61,8 @@
   "restore_site": "Ripristino del sito {site} dal backup {backup} del giorno {time}",
   "site_create": "Creazione del sito {site}",
   "site_change": "Modifica del sito {site}",
+  "site_name": "Cambio del nome di {site} in {name}",
+  "site_former": "Rimozione del nome precedente {name} di {site}",
   "site_apply": "Applicazione delle impostazioni del sito {site}",
   "site_recreate": "Nuova creazione del sito {site}",
   "site_delete": "Eliminazione del sito {site}",

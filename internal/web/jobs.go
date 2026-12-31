@@ -39,6 +39,7 @@ type jobView struct {
 	Wait     *jobs.Wait // what else it is waiting for, if anything
 	Why      texts.Text // it does that
 	Result   resultPage // once it has ended
+	Step     *nameStep  // that is left once a site has another name
 	Seen     string     // changes whenever there is something new to show
 	Fragment bool       // the block replaces an earlier one
 }
@@ -197,6 +198,10 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 	if !view.Active() {
 		if view.Result, err = s.resultOf(r.Context(), job); err != nil {
 			return jobView{}, err
+		}
+		var req api.SiteApply
+		if job.Op == api.OpSiteApply && job.Status == store.JobSucceeded && json.Unmarshal(job.Payload, &req) == nil && view.Result.Path != "" {
+			view.Step = nameStepOf(req, view.Result.Path+"/ssh")
 		}
 	}
 	if job.Status == store.JobQueued && s.Queue.WaitingForAgent() {

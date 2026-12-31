@@ -144,6 +144,8 @@ func newServer(d Deps) *server {
 	s.handle("GET /sites/{id}/size", s.siteSize, automatic)
 	s.handle("GET /sites/{id}/settings", s.siteSettingsPage)
 	s.handle("POST /sites/{id}/settings", s.changeSite, asks("Change the site"), prepared(s.prepareChange))
+	s.handle("POST /sites/{id}/name", s.changeName, asks("Change the name of the site"), prepared(s.prepareName))
+	s.handle("POST /sites/{id}/name/remove", s.removeFormer, asks("Remove the earlier name"), prepared(s.prepareFormer))
 	s.handle("POST /sites/{id}/apply", s.applySite, destructive("Apply the settings again"), prepared(s.prepareApply))
 	s.handle("POST /sites/{id}/recreate", s.recreateSite, destructive("Create the site anew"), prepared(s.prepareRecreation))
 	s.handle("POST /sites/{id}/delete", s.deleteSite, destructive("Delete the site"), prepared(s.prepareDeletion))

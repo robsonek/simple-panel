@@ -63,3 +63,70 @@ func TestTheFirstNameOfASiteWithAnotherOne(t *testing.T) {
 		t.Errorf("the sites are %q, %v, want %q", names, err, want)
 	}
 }
+
+// A site gets its names back if the job for another one fails, and only then.
+func TestTheNamesOfASiteAfterItsJob(t *testing.T) {
+	s := openTemp(t)
+	www, first, next := domain(t, "www.shop.example"), domain(t, "shop.example"), domain(t, "new.example")
+	site := createSite(t, s, "shop.example")
+	finish(t, s, JobSucceeded)
+	change := func(change func(*api.SiteSpec)) {
+		t.Helper()
+		site, _ = s.SiteByID(t.Context(), site.ID)
+		if _, err := s.UpdateSite(t.Context(), site.ID, site.Version(), change, "Change", 0, testTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wants := func(what string, want api.SiteNames, free ...ident.Domain) {
+		t.Helper()
+		now, err := s.SiteByID(t.Context(), site.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if names := now.Spec.AllNames(); names.Main != want.Main || !slices.Equal(names.Aliases, want.Aliases) || !slices.Equal(names.Former, want.Former) {
+			t.Errorf("%s: %+v, want %+v", what, names, want)
+		}
+		for _, name := range free {
+			if err := s.CheckNames(t.Context(), 0, api.SiteSpec{Domain: domain(t, "x.example"), Main: name}); err != nil {
+				t.Errorf("%s: %s is not free: %v", what, name, err)
+			}
+		}
+		if err := s.CheckNames(t.Context(), 0, api.SiteSpec{Domain: domain(t, "x.example"), Main: now.Spec.Name()}); err == nil {
+			t.Errorf("%s: another site can have its name", what)
+		}
+	}
+	rename := func(spec *api.SiteSpec) {
+		spec.Main, spec.Aliases, spec.Former = next, nil, []ident.Domain{first, www}
+	}
+	change(func(spec *api.SiteSpec) { spec.Aliases = []ident.Domain{www} })
+	finish(t, s, JobSucceeded)
+	before, after := api.SiteNames{Aliases: []ident.Domain{www}}, api.SiteNames{Main: next, Former: []ident.Domain{first, www}}
+
+	change(rename)
+	wants("while the job waits", after)
+	finish(t, s, JobFailed)
+	wants("failed", before, next)
+	// Something else that fails keeps what was wished.
+	change(func(spec *api.SiteSpec) { spec.Aliases, spec.Enabled = nil, false })
+	finish(t, s, JobFailed)
+	wants("another change that has failed", api.SiteNames{})
+	change(func(spec *api.SiteSpec) { spec.Aliases = []ident.Domain{www} })
+	finish(t, s, JobSucceeded)
+
+	for _, end := range []JobStatus{JobFailed, JobSucceeded} {
+		change(rename)
+		finish(t, s, JobInterrupted)
+		wants("cut off", after)
+		change(nil)
+		finish(t, s, end)
+		if end == JobFailed {
+			wants("cut off, and then failed", before, next)
+		} else {
+			wants("cut off, and then succeeded", after)
+		}
+	}
+	// From now on, nobody takes that back.
+	change(func(spec *api.SiteSpec) { spec.Enabled = true })
+	finish(t, s, JobFailed)
+	wants("a later change that has failed", after)
+}

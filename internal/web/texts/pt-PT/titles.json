@@ -61,6 +61,8 @@
   "restore_site": "Restaurar o site {site} a partir da cópia {backup} de {time}",
   "site_create": "Criar o site {site}",
   "site_change": "Alterar o site {site}",
+  "site_name": "Alterar o nome de {site} para {name}",
+  "site_former": "Remover o nome anterior {name} de {site}",
   "site_apply": "Aplicar as definições do site {site}",
   "site_recreate": "Voltar a criar o site {site}",
   "site_delete": "Eliminar o site {site}",

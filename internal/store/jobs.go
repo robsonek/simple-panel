@@ -192,10 +192,15 @@ func (s *Store) FinishJob(ctx context.Context, jobID int64, status JobStatus, me
 		if err := auditOutcome(ctx, tx, now, status, "id = ?", jobID); err != nil {
 			return err
 		}
-		if status == JobSucceeded {
-			if err := releaseNames(ctx, tx, jobID); err != nil {
-				return err
-			}
+		var names error
+		switch status {
+		case JobSucceeded:
+			names = releaseNames(ctx, tx, jobID)
+		case JobFailed:
+			names = takeNamesBack(ctx, tx, jobID)
+		}
+		if names != nil {
+			return names
 		}
 		return forgetDeletedSites(ctx, tx)
 	})

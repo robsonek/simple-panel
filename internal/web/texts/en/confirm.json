@@ -30,6 +30,8 @@
   "do_change_the_program": "Change the program",
   "do_change_the_schedule_of_the_backups": "Change the schedule of the backups",
   "do_change_the_site": "Change the site",
+  "do_change_the_name": "Change the name of the site",
+  "do_remove_the_earlier_name": "Remove the earlier name",
   "do_change_who_reaches_ssh": "Change who reaches SSH",
   "do_change_who_reaches_the_port": "Change who reaches the port",
   "do_close_the_port": "Close the port",

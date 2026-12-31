@@ -6,12 +6,13 @@
 {{$form := $tab.Form -}}
 {{with $tab.Locked}}<div class="form-card">{{template "alert" (args "kind" "warning" "text" .)}}</div>{{end}}
 {{if $tab.OffOnly}}<p class="form-card">{{text "sites_settings.off_only"}}</p>{{end}}
+{{if not $tab.Locked}}{{template "site-name" .}}{{end}}
 <form class="card form-card mb-3" method="post" action="/sites/{{.ID}}/settings">
 <fieldset{{if or (and $busy (not $tab.Resend)) (and $tab.Locked (not $tab.OffOnly))}} disabled{{end}}>
   {{template "site-version" .}}
   {{- if not $tab.OffOnly}}
   <section class="card-body">
-    <h2>{{text "sites_settings.names"}}</h2>
+    <h2>{{text "sites_settings.other_names"}}</h2>
     {{template "field" (args "name" "aliases" "label" (text "site_blocks.field_aliases") "value" $form.Aliases "rows" 2 "optional" true "error" $form.Errors.aliases "hint" (text "site_blocks.aliases_hint"))}}
   </section>
   <section class="card-body">
@@ -66,4 +67,52 @@
   </div>
 </section>
 {{- end}}
+{{- end}}
+
+{{/* What the site is called, and its earlier names. Argument: a siteView of this page. */}}
+{{define "site-name" -}}
+{{$site := . -}}
+{{$form := .Tab.Naming -}}
+{{$busy := eq .Status "working" -}}
+<section class="card form-card mb-3" aria-labelledby="name-title">
+  <div class="card-body">
+    <h2 id="name-title">{{text "sites_settings.name"}}</h2>
+    <ul class="rows">
+      <li>
+        <details class="fold-row" id="name"{{if or $form.Name $form.Error}} open{{end}}>
+          <summary><span class="row-line"><span>{{text "sites_settings.name_row"}}</span> <span class="fact">{{.Spec.Name}}</span> <span class="btn btn-sm">{{text "sites_settings.change"}}<span class="visually-hidden">: {{text "sites_settings.name"}}</span></span></span></summary>
+          <form method="post" action="/sites/{{.ID}}/name">
+          <fieldset{{if $busy}} disabled{{end}}>
+            {{template "site-version" .}}
+            {{template "field" (args "name" "name" "id" "new-name" "label" (text "sites_settings.new_name") "value" $form.Name "autocomplete" "off" "error" $form.Error "hint" (text "sites_settings.new_name_hint"))}}
+            {{with $form.Record -}}
+            <div class="alert alert-warning" role="status">
+              <p>{{text "sites_settings.name_record" "domain" .Zone}}</p>
+              <dl class="facts mb-0">
+                <div><dt>{{text "sites_settings.record_type"}}</dt><dd><code>{{.Type}}</code></dd></div>
+                <div><dt>{{text "sites_settings.name_row"}}</dt><dd><code>{{.Name}}</code></dd></div>
+                <div><dt>{{text "sites_settings.record_address"}}</dt><dd><code>{{.Address}}</code></dd></div>
+              </dl>
+            </div>
+            {{- end}}
+            {{with $form.Hint}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
+            {{template "checkbox" (args "name" "redirect" "label" (text "sites_settings.redirect") "checked" $form.Redirect "optional" true "hint" (text "sites_settings.redirect_hint" "name" .Spec.Name))}}
+            <button class="btn btn-primary">{{if $form.Error}}{{text "sites_settings.check_again"}}{{else}}{{text "common.continue"}}{{end}}</button>
+          </fieldset>
+          </form>
+        </details>
+      </li>
+      {{range .Spec.Former -}}
+      <li>
+        <form class="row-line" method="post" action="/sites/{{$site.ID}}/name/remove">
+          {{template "site-version" $site}}
+          <input type="hidden" name="former" value="{{.}}">
+          <span>{{.}}</span> <span class="fact">{{text "sites_settings.leads_to" "name" $site.Spec.Name}}</span>
+          <button class="btn btn-sm"{{if $busy}} disabled{{end}}>{{text "account.remove"}}<span class="visually-hidden">: {{.}}</span></button>
+        </form>
+      </li>
+      {{end -}}
+    </ul>
+  </div>
+</section>
 {{- end}}

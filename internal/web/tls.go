@@ -170,7 +170,8 @@ func namesOfSite(spec api.SiteSpec) []string {
 
 // tlsNameRow is a name of the site while not all of them are in order.
 type tlsNameRow struct {
-	Name string
+	Name   string
+	Rename bool // it is what the site is called, and something is wrong with it
 	statusLabel
 	Notes []texts.Text
 }
@@ -200,6 +201,7 @@ func nameRows(state api.TLSState, names []string) (rows []tlsNameRow) {
 				row.Notes = append(row.Notes, texts.OnlyEnglish(sentenceEnd(oneLine(note))))
 			}
 		}
+		row.Rename = n.Name == names[0] && (n.Problem != "" || n.NoCloudflare)
 		inOrder = inOrder && n.Covered && len(row.Notes) == 0
 		rows = append(rows, row)
 	}

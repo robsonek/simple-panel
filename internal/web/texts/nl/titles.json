@@ -61,6 +61,8 @@
   "restore_site": "{site} terugzetten uit back-up {backup} van {time}",
   "site_create": "{site} aanmaken",
   "site_change": "{site} wijzigen",
+  "site_name": "Naam van {site} wijzigen in {name}",
+  "site_former": "Eerdere naam {name} van {site} verwijderen",
   "site_apply": "Instellingen van {site} opnieuw toepassen",
   "site_recreate": "{site} opnieuw aanmaken",
   "site_delete": "{site} verwijderen",
