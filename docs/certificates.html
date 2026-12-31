@@ -42,7 +42,8 @@
 <p>With a certificate, browsers open a site over <code>https</code> without a warning. The panel gets one from Let's Encrypt for every new site, and renews it by itself. If one ends soon nevertheless, the panel warns you, on the <strong>Dashboard</strong> and <a href="notifications.html">by mail</a>: Let's Encrypt writes to nobody.</p>
 <h2 id="getting-a-certificate">Getting a certificate <a class="anchor" href="#getting-a-certificate" aria-label="Link to: Getting a certificate">#</a></h2>
 <p>Point the DNS of all names of the site to the server, and wait. The panel looks every 15 minutes whether they lead there, and then orders the certificate. <strong>Check and order now</strong> on the tab <strong>Certificate</strong> does that at once.</p>
-<p>Until then, the site has a certificate that the server has made itself, about which browsers warn. It works over <code>http</code> meanwhile. Once a trusted certificate covers every name of the site, visitors who use <code>http</code> are sent to <code>https</code>.</p>
+<p>Until then, the site has a certificate that the server has made itself, about which browsers warn. It works over <code>http</code> meanwhile. Once there is a trusted certificate, visitors who use <code>http</code> are sent to <code>https</code>, at the names that are in it.</p>
+<p>A name that does not lead to the server does not keep the others waiting: they get a certificate without it, also if it is the first name of the site. Once it does lead there, it gets into the certificate by itself, within about 15 minutes.</p>
 <h2 id="what-the-tab-says">What the tab says <a class="anchor" href="#what-the-tab-says" aria-label="Link to: What the tab says">#</a></h2>
 <p>If several things are so at once, all of them stand there, the worst first. The overview of the site says the same.</p>
 <ul>
@@ -50,6 +51,7 @@
 <li><strong>Self-signed:</strong> the server has made it itself, so browsers warn. The one from Let's Encrypt has not come yet, or you have chosen it like that.</li>
 <li><strong>Incomplete:</strong> some names of the site are not in the certificate, so browsers warn there. The tab says which.</li>
 <li><strong>Browsers warn:</strong> this is about a certificate that you have uploaded, and the reason stands beside it, for example that the certificate of its issuer is missing.</li>
+<li><strong>Visitors see an error:</strong> a name is proxied at Cloudflare, which has no certificate for it. See <a href="certificates.html#if-cloudflare-has-no-certificate">If Cloudflare has no certificate</a>.</li>
 <li><strong>Order failed</strong> and <strong>Not possible for some names:</strong> what is in the way stands below <strong>Let's Encrypt</strong>.</li>
 <li><strong>Expires soon,</strong> with less than 14 days left, and <strong>Expired:</strong> upload a certificate of your own again. One from Let's Encrypt should have been renewed long before.</li>
 <li><strong>Not renewed yet:</strong> a certificate from Let's Encrypt is renewed about 30 days before its end, and this one was not. The panel orders a new one itself about 22 days before the end, and then the tab says if that fails. If you do not want to wait, look for the reason on the server: <code>sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log</code>.</li>
@@ -65,8 +67,17 @@
 <li><strong>Port 80 is closed,</strong> in a firewall of your provider. Let's Encrypt needs it.</li>
 <li><strong>You do not need the name.</strong> Take it out of <strong>Other names (optional)</strong> on the tab <strong>Settings</strong>.</li>
 </ul>
+<p>A name that is in the certificate stays in it if the DNS fails for a moment or Let's Encrypt refuses the name. When the panel has to order the next certificate, for another name or for a renewal, it only leaves the name out if two checks in a row find that it leads elsewhere, or if the present certificate is about to end. If you change the names of the site or choose <strong>Check and order now</strong>, one check is enough.</p>
 <p>After a failed order, the panel waits longer before it tries again by itself. The tab says until when. Saving other settings of the site does not order either. If the site gets other names, the panel orders at once.</p>
 <p>Let's Encrypt has limits of its own. Two of them are met now and then: five failed checks of the same name within an hour, and five certificates for exactly the same names within a week. The panel does not count that. <strong>Check and order now</strong> asks Let's Encrypt each time, and if it refuses, you read its answer, with the time from which it goes on if it names one. Until then, the panel orders nothing by itself for the same names.</p>
+<h2 id="if-cloudflare-has-no-certificate">If Cloudflare has no certificate <a class="anchor" href="#if-cloudflare-has-no-certificate" aria-label="Link to: If Cloudflare has no certificate">#</a></h2>
+<p>If a name is proxied at Cloudflare, visitors get the certificate of Cloudflare and not the one of your server. The free one there is only for the domain itself and names with one part before it, such as <code>shop.example.com</code>. For <code>www.shop.example.com</code> there is none, and browsers show an error about the handshake. No setting on your server helps against that, and neither does &quot;Full (strict)&quot;.</p>
+<p>Do one of these:</p>
+<ul>
+<li>Use a name with one part less, such as <code>www-shop.example.com</code>.</li>
+<li>Turn off the proxy for this name at Cloudflare (DNS only). Visitors then come to your server directly and get its certificate.</li>
+</ul>
+<p>If you have only just added the name at Cloudflare, wait a few minutes. While the tab names one, the panel looks again every 15 minutes. If you turn on the proxy later, choose <strong>Check and order now</strong> to have it looked at.</p>
 <h2 id="another-certificate">Another certificate <a class="anchor" href="#another-certificate" aria-label="Link to: Another certificate">#</a></h2>
 <p>Choose <strong>Change</strong> beside <strong>Chosen</strong>, and then one of these:</p>
 <ul>
@@ -75,6 +86,13 @@
 <li><strong>Self-signed:</strong> encrypted as well, but browsers warn about it. It is for tests.</li>
 </ul>
 <p>The panel orders no wildcard certificates, such as one for <code>*.example.com</code>. Upload one of your own if you need it.</p>
+<h2 id="only-https">Only https <a class="anchor" href="#only-https" aria-label="Link to: Only https">#</a></h2>
+<p>With <strong>Browsers open the site only over https (HSTS)</strong> on the tab <strong>Certificate</strong>, a browser that has been to the site goes straight to <code>https</code> for the next 30 days, even if somebody types or links <code>http</code>. So nobody on the way, such as in a public network, can lead it elsewhere. It is off until you turn it on.</p>
+<p>Nobody can take that back for the browsers, not even by turning it off. Without a valid certificate, they then open the site neither over <code>https</code> nor over <code>http</code>, and let nobody past the warning. So leave it off if the site is to move to a server without <code>https</code>, and renew a certificate of your own in time.</p>
+<p>It counts for the names of this site, at every port. A program of your own without <code>https</code> at one of these names, such as <code>http://example.com:8080</code>, needs another name, or you open it at the address of the server.</p>
+<p>The site only tells browsers while visitors who use <code>http</code> are sent to <code>https</code>. If that ends, for example because the certificate has expired, the tab says so. Browsers that know it already stay with <code>https</code>.</p>
+<p>To turn it off takes a code, and so does choosing <strong>Self-signed</strong> while it is on, which ends it as well.</p>
+<p>If your application sends the header <code>Strict-Transport-Security</code> itself, its own counts for its pages. Then leave this off, or images and other files tell the browsers something else than the pages. Also leave it off if you have set the header in a <a href="own-settings.html#directives-for-nginx">file of your own</a>: both would be sent, and only the one of the panel counts.</p>
 <h2 id="the-kind-of-key">The kind of key <a class="anchor" href="#the-kind-of-key" aria-label="Link to: The kind of key">#</a></h2>
 <p>The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. If you have chosen a curve for a certificate with certbot yourself, it stays.</p>
 <h2 id="the-certificate-of-the-panel">The certificate of the panel <a class="anchor" href="#the-certificate-of-the-panel" aria-label="Link to: The certificate of the panel">#</a></h2>
@@ -98,7 +116,9 @@
         <li><a href="#getting-a-certificate">Getting a certificate</a></li>
         <li><a href="#what-the-tab-says">What the tab says</a></li>
         <li><a href="#if-no-certificate-comes">If no certificate comes</a></li>
+        <li><a href="#if-cloudflare-has-no-certificate">If Cloudflare has no certificate</a></li>
         <li><a href="#another-certificate">Another certificate</a></li>
+        <li><a href="#only-https">Only https</a></li>
         <li><a href="#the-kind-of-key">The kind of key</a></li>
         <li><a href="#the-certificate-of-the-panel">The certificate of the panel</a></li>
         </ul></li>
@@ -131,7 +151,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.1. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.2. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

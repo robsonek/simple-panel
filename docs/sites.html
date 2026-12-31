@@ -128,7 +128,7 @@
 <h3 id="cloudflare">Cloudflare <a class="anchor" href="#cloudflare" aria-label="Link to: Cloudflare">#</a></h3>
 <p>If all names of the site are proxied at Cloudflare, turn on <strong>Only answer visitors who come through Cloudflare</strong>. Nobody can then get past the protection there by going to the server directly. The panel shows which names do not lead to Cloudflare yet, because nobody could open the site with those.</p>
 <p>This does not keep out other customers of Cloudflare: they can send requests to your server through it, past the rules of your own zone. Against that, Cloudflare has Authenticated Origin Pulls with a certificate of your own, which the panel does not set up.</p>
-<p>At Cloudflare, choose &quot;Full (strict)&quot; for SSL/TLS. With &quot;Flexible&quot;, visitors only see an error about too many redirects.</p>
+<p>At Cloudflare, choose &quot;Full (strict)&quot; for SSL/TLS. With &quot;Flexible&quot;, visitors only see an error about too many redirects. If a name has two parts before your domain, Cloudflare may have <a href="certificates.html#if-cloudflare-has-no-certificate">no certificate</a> for it.</p>
 <h3 id="http3">HTTP/3 <a class="anchor" href="#http3" aria-label="Link to: HTTP/3">#</a></h3>
 <p><strong>Offer HTTP/3</strong> makes a site faster over poor connections, as long as it has a certificate that browsers trust. The firewall of the server has the port 443 open for UDP, which this needs. If your provider has a firewall as well, open it there.</p>
 <h2 id="what-a-site-reaches">What a site reaches <a class="anchor" href="#what-a-site-reaches" aria-label="Link to: What a site reaches">#</a></h2>
@@ -315,7 +315,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.1. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.2. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

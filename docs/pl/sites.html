@@ -129,7 +129,7 @@
 <h3 id="cloudflare">Cloudflare <a class="anchor" href="#cloudflare" aria-label="Link do: Cloudflare">#</a></h3>
 <p>Jeśli wszystkie nazwy witryny mają w Cloudflare włączone proxy, włącz <strong>Odpowiadaj tylko odwiedzającym, którzy wchodzą przez Cloudflare</strong>. Nikt nie ominie wtedy tamtejszej ochrony, łącząc się z serwerem bezpośrednio. Panel pokazuje, które nazwy jeszcze nie prowadzą do Cloudflare, bo pod nimi nikt nie mógłby otworzyć witryny.</p>
 <p>Nie zatrzymuje to innych klientów Cloudflare: mogą wysyłać przez nie żądania do Twojego serwera, z pominięciem reguł Twojej strefy. Cloudflare ma na to Authenticated Origin Pulls z Twoim własnym certyfikatem, ale panel tego nie konfiguruje.</p>
-<p>W Cloudflare wybierz dla SSL/TLS „Full (strict)”. Przy „Flexible” odwiedzający widzą tylko błąd o zbyt wielu przekierowaniach.</p>
+<p>W Cloudflare wybierz dla SSL/TLS „Full (strict)”. Przy „Flexible” odwiedzający widzą tylko błąd o zbyt wielu przekierowaniach. Jeśli nazwa ma przed Twoją domeną dwie części, Cloudflare może <a href="certificates.html#if-cloudflare-has-no-certificate">nie mieć dla niej certyfikatu</a>.</p>
 <h3 id="http3">HTTP/3 <a class="anchor" href="#http3" aria-label="Link do: HTTP/3">#</a></h3>
 <p><strong>Udostępniaj przez HTTP/3</strong> przyspiesza witrynę przy słabym połączeniu, o ile ma ona certyfikat, któremu ufają przeglądarki. Zapora serwera ma otwarty potrzebny do tego port 443 dla UDP. Jeśli Twój dostawca też ma zaporę, otwórz ten port także tam.</p>
 <h2 id="what-a-site-reaches">Z czym łączy się witryna <a class="anchor" href="#what-a-site-reaches" aria-label="Link do: Z czym łączy się witryna">#</a></h2>
@@ -316,7 +316,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

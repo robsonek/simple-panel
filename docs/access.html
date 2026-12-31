@@ -132,6 +132,9 @@ sudo simple-panel user delete LOGIN
 <p><strong>The domain of the panel leads nowhere any more.</strong> Open the <a href="access.html#where-the-panel-answers">address of the server</a> instead, such as <code>https://192.0.2.7/</code>. A passkey does not work there, your password with a code does.</p>
 </li>
 <li>
+<p><strong>The browser refuses the domain because of its certificate,</strong> without a way to go on. First run <code>sudo simple-panel setup</code>, which renews the certificate or says what is in the way. Only if it says that the certificate cannot be renewed, open the address of the server as above, and accept the warning there. If nothing is wrong with the certificate, somebody may stand between you and the server: do not sign in from this network.</p>
+</li>
+<li>
 <p><strong>The browser shows &quot;403 Forbidden&quot;.</strong> Only some addresses can reach the panel, and yours has changed. This lets everybody reach the sign-in again, and you can then <a href="access.html#letting-only-some-addresses-in">allow the new address</a>:</p>
 <pre><code class="language-sh">sudo simple-panel access allow --any
 </code></pre>
@@ -218,6 +221,7 @@ sudo fail2ban-client unban ADDRESS
 <li><strong>At its domain,</strong> such as <code>https://panel.example.com/</code>. No site can have this name.</li>
 <li><strong>At the address of the server,</strong> such as <code>https://192.0.2.7/</code>. So you still get in when something is wrong with the DNS. The browser warns there, because the certificate is not for the address.</li>
 </ul>
+<p>Once a browser has opened the domain with a certificate that it trusts, it goes there only over <code>https</code> for 30 days, and lets nobody past a warning. If the certificate has expired, <a href="access.html#lost-access">Lost access</a> says what to do. This counts for every port of the domain: a program of your own there without <code>https</code>, such as <code>http://panel.example.com:8080</code>, needs another name, or you open it at the address of the server.</p>
 <p>It does not answer the server itself, neither a site on it nor a tunnel over SSH. So somebody who has broken into a site cannot try the sign-in from inside, not even if <a href="access.html#letting-only-some-addresses-in">only some addresses</a> can reach the panel. That does not hold if the <a href="security.html#what-remains">public address of the server is at your provider</a>: do not let that address in then.</p>
 <h2 id="another-domain">Another domain <a class="anchor" href="#another-domain" aria-label="Link to: Another domain">#</a></h2>
 <pre><code class="language-sh">sudo simple-panel domain panel.example.com
@@ -371,7 +375,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.1. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.2. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

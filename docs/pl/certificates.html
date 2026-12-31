@@ -43,7 +43,8 @@
 <p>Dzięki certyfikatowi przeglądarki otwierają witrynę przez <code>https</code> bez ostrzeżenia. Panel zamawia go w Let's Encrypt dla każdej nowej witryny i sam go odnawia. Jeśli mimo to któryś ma się wkrótce skończyć, panel ostrzega Cię na stronie <strong>Pulpit</strong> i <a href="notifications.html">mailem</a>, bo Let's Encrypt do nikogo nie pisze.</p>
 <h2 id="getting-a-certificate">Skąd wziąć certyfikat <a class="anchor" href="#getting-a-certificate" aria-label="Link do: Skąd wziąć certyfikat">#</a></h2>
 <p>Skieruj DNS wszystkich nazw witryny na serwer i poczekaj. Panel co 15 minut sprawdza, czy prowadzą na ten serwer, i wtedy zamawia certyfikat. <strong>Sprawdź i zamów teraz</strong> na zakładce <strong>Certyfikat</strong> robi to od razu.</p>
-<p>Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym przeglądarki ostrzegają. Tymczasem działa przez <code>http</code>. Gdy zaufany certyfikat obejmie wszystkie nazwy witryny, odwiedzający, którzy wchodzą przez <code>http</code>, są kierowani na <code>https</code>.</p>
+<p>Do tego czasu witryna ma certyfikat, który serwer wystawił sam i przed którym przeglądarki ostrzegają. Tymczasem działa przez <code>http</code>. Gdy tylko jest zaufany certyfikat, odwiedzający, którzy wchodzą przez <code>http</code>, są kierowani na <code>https</code> pod nazwami, które w nim są.</p>
+<p>Nazwa, która nie prowadzi na serwer, nie wstrzymuje pozostałych: dostają certyfikat bez niej, nawet jeśli jest to pierwsza nazwa witryny. Gdy już tu prowadzi, sama trafia do certyfikatu w ciągu około 15 minut.</p>
 <h2 id="what-the-tab-says">Co mówi zakładka <a class="anchor" href="#what-the-tab-says" aria-label="Link do: Co mówi zakładka">#</a></h2>
 <p>Jeśli pasuje kilka naraz, są tam wszystkie, najgorszy na początku. To samo mówi zakładka Przegląd tej witryny.</p>
 <ul>
@@ -51,6 +52,7 @@
 <li><strong>Samopodpisany:</strong> serwer wystawił go sam, więc przeglądarki ostrzegają. Certyfikatu z Let's Encrypt jeszcze nie ma albo tak zostało wybrane.</li>
 <li><strong>Niekompletny:</strong> niektórych nazw witryny nie ma w certyfikacie, więc przeglądarki tam ostrzegają. Zakładka mówi, których.</li>
 <li><strong>Przeglądarki ostrzegają:</strong> dotyczy certyfikatu wgranego przez Ciebie, a powód jest obok, na przykład brakuje certyfikatu jego wystawcy.</li>
+<li><strong>Odwiedzający widzą błąd:</strong> nazwa ma w Cloudflare włączone proxy, a Cloudflare nie ma dla niej certyfikatu. Zobacz <a href="certificates.html#if-cloudflare-has-no-certificate">Gdy Cloudflare nie ma certyfikatu</a>.</li>
 <li><strong>Zamówienie się nie udało</strong> i <strong>Niemożliwe dla niektórych nazw:</strong> co przeszkadza, jest napisane w części <strong>Let's Encrypt</strong>.</li>
 <li><strong>Wkrótce się kończy,</strong> gdy zostało mniej niż 14 dni, i <strong>Wygasł:</strong> swój własny certyfikat wgraj ponownie. Certyfikat z Let's Encrypt powinien był się odnowić dużo wcześniej.</li>
 <li><strong>Jeszcze nieodnowiony:</strong> certyfikat z Let's Encrypt odnawia się około 30 dni przed końcem, a ten się nie odnowił. Panel sam zamawia nowy około 22 dni przed końcem, a jeśli to się nie uda, zakładka o tym mówi. Jeśli nie chcesz czekać, poszukaj powodu na serwerze: <code>sudo tail -n 50 /var/log/letsencrypt/letsencrypt.log</code>.</li>
@@ -66,8 +68,17 @@
 <li><strong>Port 80 jest zamknięty,</strong> w zaporze Twojego dostawcy. Let's Encrypt go potrzebuje.</li>
 <li><strong>Nie potrzebujesz tej nazwy.</strong> Usuń ją z pola <strong>Inne nazwy (opcjonalnie)</strong> na zakładce <strong>Ustawienia</strong>.</li>
 </ul>
+<p>Nazwa, która jest w certyfikacie, zostaje w nim, gdy DNS zawodzi na chwilę albo gdy Let's Encrypt ją odrzuca. Kiedy panel musi zamówić następny certyfikat, dla innej nazwy albo przy odnowieniu, pomija tę nazwę tylko wtedy, gdy dwa kolejne sprawdzenia mówią, że prowadzi gdzie indziej, albo gdy obecny certyfikat ma się wkrótce skończyć. Jeśli zmienisz nazwy witryny albo wybierzesz <strong>Sprawdź i zamów teraz</strong>, wystarcza jedno sprawdzenie.</p>
 <p>Po nieudanym zamówieniu panel czeka dłużej, zanim sam spróbuje ponownie. Zakładka mówi, do kiedy. Zapisanie innych ustawień witryny też niczego nie zamawia. Jeśli witryna dostanie inne nazwy, panel zamawia od razu.</p>
 <p>Let's Encrypt ma własne limity. Na dwa z nich można czasem trafić: pięć nieudanych sprawdzeń tej samej nazwy w ciągu godziny i pięć certyfikatów dla dokładnie tych samych nazw w ciągu tygodnia. Panel tego nie liczy. <strong>Sprawdź i zamów teraz</strong> za każdym razem pyta Let's Encrypt, a jeśli odmówi, widzisz jego odpowiedź i godzinę, od której przyjmie zamówienie, o ile ją poda. Do tego czasu panel sam nie zamawia niczego dla tych samych nazw.</p>
+<h2 id="if-cloudflare-has-no-certificate">Gdy Cloudflare nie ma certyfikatu <a class="anchor" href="#if-cloudflare-has-no-certificate" aria-label="Link do: Gdy Cloudflare nie ma certyfikatu">#</a></h2>
+<p>Jeśli nazwa ma w Cloudflare włączone proxy, odwiedzający dostają certyfikat Cloudflare, a nie ten z Twojego serwera. Darmowy obejmuje tam tylko samą domenę i nazwy z jedną częścią przed nią, na przykład <code>shop.example.com</code>. Dla <code>www.shop.example.com</code> nie ma żadnego i przeglądarki pokazują błąd nawiązywania połączenia. Nie pomoże na to żadne ustawienie na Twoim serwerze ani „Full (strict)”.</p>
+<p>Zrób jedno z tych:</p>
+<ul>
+<li>Użyj nazwy krótszej o jedną część, na przykład <code>www-shop.example.com</code>.</li>
+<li>Wyłącz dla tej nazwy proxy w Cloudflare (DNS only). Odwiedzający łączą się wtedy bezpośrednio z Twoim serwerem i dostają jego certyfikat.</li>
+</ul>
+<p>Jeśli dopiero co dodano tę nazwę w Cloudflare, poczekaj kilka minut. Dopóki zakładka wymienia taką nazwę, panel sprawdza ją co 15 minut. Jeśli włączysz proxy później, wybierz <strong>Sprawdź i zamów teraz</strong>, żeby panel to sprawdził.</p>
 <h2 id="another-certificate">Inny certyfikat <a class="anchor" href="#another-certificate" aria-label="Link do: Inny certyfikat">#</a></h2>
 <p>Wybierz <strong>Zmień</strong> obok <strong>Wybrany</strong>, a potem jeden z tych:</p>
 <ul>
@@ -76,6 +87,13 @@
 <li><strong>Samopodpisany:</strong> też szyfruje, ale przeglądarki przed nim ostrzegają. Jest do testów.</li>
 </ul>
 <p>Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla <code>*.example.com</code>. Jeśli taki jest Ci potrzebny, wgraj własny.</p>
+<h2 id="only-https">Tylko https <a class="anchor" href="#only-https" aria-label="Link do: Tylko https">#</a></h2>
+<p>Z opcją <strong>Przeglądarki otwierają witrynę tylko przez https (HSTS)</strong> na zakładce <strong>Certyfikat</strong> przeglądarka, która była już w witrynie, przez następne 30 dni wchodzi od razu przez <code>https</code>, nawet jeśli ktoś wpisze albo podlinkuje <code>http</code>. Nikt po drodze, na przykład w sieci publicznej, nie skieruje jej więc gdzie indziej. Opcja jest wyłączona, dopóki jej nie włączysz.</p>
+<p>Nikt nie może cofnąć tego przeglądarkom, nawet wyłączając opcję. Bez ważnego certyfikatu nie otworzą wtedy witryny ani przez <code>https</code>, ani przez <code>http</code>, i nie pozwolą pominąć ostrzeżenia. Nie włączaj jej więc, jeśli witryna ma się przenieść na serwer bez <code>https</code>, a własny certyfikat odnawiaj na czas.</p>
+<p>Dotyczy to nazw tej witryny na każdym porcie. Twój własny program bez <code>https</code> pod jedną z tych nazw, na przykład <code>http://example.com:8080</code>, potrzebuje innej nazwy albo otwieraj go pod adresem serwera.</p>
+<p>Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez <code>http</code>, są kierowani na <code>https</code>. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy <code>https</code>.</p>
+<p>Wyłączenie tej opcji wymaga kodu, tak samo jak wybranie przy włączonej opcji certyfikatu <strong>Samopodpisany</strong>, które też ją kończy.</p>
+<p>Jeśli Twoja aplikacja sama wysyła nagłówek <code>Strict-Transport-Security</code>, na jej stronach liczy się tylko ten. Zostaw wtedy opcję wyłączoną, bo inaczej obrazy i inne pliki mówią przeglądarkom coś innego niż strony. Zostaw ją wyłączoną także wtedy, gdy ten nagłówek jest w Twoim <a href="own-settings.html#directives-for-nginx">własnym pliku</a>: wysyłane byłyby oba, a liczy się tylko ten z panelu.</p>
 <h2 id="the-kind-of-key">Rodzaj klucza <a class="anchor" href="#the-kind-of-key" aria-label="Link do: Rodzaj klucza">#</a></h2>
 <p>Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.</p>
 <h2 id="the-certificate-of-the-panel">Certyfikat panelu <a class="anchor" href="#the-certificate-of-the-panel" aria-label="Link do: Certyfikat panelu">#</a></h2>
@@ -99,7 +117,9 @@
         <li><a href="#getting-a-certificate">Skąd wziąć certyfikat</a></li>
         <li><a href="#what-the-tab-says">Co mówi zakładka</a></li>
         <li><a href="#if-no-certificate-comes">Gdy certyfikat się nie pojawia</a></li>
+        <li><a href="#if-cloudflare-has-no-certificate">Gdy Cloudflare nie ma certyfikatu</a></li>
         <li><a href="#another-certificate">Inny certyfikat</a></li>
+        <li><a href="#only-https">Tylko https</a></li>
         <li><a href="#the-kind-of-key">Rodzaj klucza</a></li>
         <li><a href="#the-certificate-of-the-panel">Certyfikat panelu</a></li>
         </ul></li>
@@ -132,7 +152,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

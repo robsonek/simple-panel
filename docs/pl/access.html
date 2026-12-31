@@ -133,6 +133,9 @@ sudo simple-panel user delete LOGIN
 <p><strong>Domena panelu nigdzie już nie prowadzi.</strong> Otwórz zamiast niej <a href="access.html#where-the-panel-answers">adres serwera</a>, na przykład <code>https://192.0.2.7/</code>. Klucz dostępu tam nie działa, a hasło z kodem tak.</p>
 </li>
 <li>
+<p><strong>Przeglądarka odrzuca domenę z powodu certyfikatu.</strong> Nie daje wtedy przejść dalej. Najpierw wykonaj <code>sudo simple-panel setup</code>, które odnawia certyfikat albo mówi, co przeszkadza. Tylko jeśli powie, że certyfikatu nie da się odnowić, otwórz adres serwera, jak wyżej, i zaakceptuj tam ostrzeżenie. Jeśli z certyfikatem wszystko jest w porządku, ktoś może stać między Tobą a serwerem: nie loguj się z tej sieci.</p>
+</li>
+<li>
 <p><strong>Przeglądarka pokazuje „403 Forbidden”.</strong> Z panelem mogą połączyć się tylko niektóre adresy, a Twój się zmienił. To polecenie znów dopuszcza wszystkich do logowania, a Ty możesz potem <a href="access.html#letting-only-some-addresses-in">zezwolić na nowy adres</a>:</p>
 <pre><code class="language-sh">sudo simple-panel access allow --any
 </code></pre>
@@ -219,6 +222,7 @@ sudo fail2ban-client unban ADDRESS
 <li><strong>Pod swoją domeną,</strong> na przykład <code>https://panel.example.com/</code>. Żadna witryna nie może mieć tej nazwy.</li>
 <li><strong>Pod adresem serwera,</strong> na przykład <code>https://192.0.2.7/</code>. Dzięki temu wejdziesz także wtedy, gdy coś jest nie tak z DNS. Przeglądarka tam ostrzega, bo certyfikat nie jest wystawiony na ten adres.</li>
 </ul>
+<p>Przeglądarka, która raz otworzyła domenę z zaufanym certyfikatem, przez 30 dni wchodzi tam tylko przez <code>https</code> i nie pozwala pominąć ostrzeżenia. Co zrobić, gdy certyfikat wygasł, mówi <a href="access.html#lost-access">Utracony dostęp</a>. Dotyczy to każdego portu domeny: Twój własny program bez <code>https</code>, na przykład <code>http://panel.example.com:8080</code>, potrzebuje innej nazwy albo otwieraj go pod adresem serwera.</p>
 <p>Nie odpowiada samemu serwerowi: ani witrynie, która na nim działa, ani tunelowi przez SSH. Ktoś, kto włamał się do witryny, nie może więc próbować logowania od środka, nawet jeśli z panelem mogą połączyć się <a href="access.html#letting-only-some-addresses-in">tylko niektóre adresy</a>. Nie dotyczy to serwera, którego <a href="security.html#what-remains">publiczny adres jest u dostawcy</a>: nie wpuszczaj wtedy tego adresu.</p>
 <h2 id="another-domain">Inna domena <a class="anchor" href="#another-domain" aria-label="Link do: Inna domena">#</a></h2>
 <pre><code class="language-sh">sudo simple-panel domain panel.example.com
@@ -372,7 +376,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

@@ -142,6 +142,7 @@ sudo simple-panel nginx reload
 }
 </code></pre>
 <p>Dyrektywa, którą panel już tam ma, na przykład <code>gzip</code> albo <code>ssl_protocols</code>, nie może tam wystąpić dwa razy: nginx mówi wtedy, że to duplikat. Wpisz ją do pliku każdej witryny, która potrzebuje innej wartości.</p>
+<p>Witryna z włączoną opcją <a href="certificates.html#only-https">Tylko https</a> wysyła nagłówki z <code>add_header</code> z plików obu rodzajów. Nie ustawiaj tego samego w obu, bo przyjdzie dwa razy.</p>
 <p>Kopie zapasowe zawierają pliki obu rodzajów, ale żadne polecenie ich nie przywraca, zobacz <a href="recovery.html#after-a-recovery">Po odzyskaniu</a>.</p>
 <h2 id="how-long-wrong-passwords-block-an-address">Jak długo błędne hasła blokują adres <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link do: Jak długo błędne hasła blokują adres">#</a></h2>
 <p>Po pięciu błędnych hasłach w ciągu dziesięciu minut adres przez godzinę nie może połączyć się z SSH. Zmienia to ten plik:</p>
@@ -217,7 +218,7 @@ bantime = 1d
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.1. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

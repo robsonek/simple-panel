@@ -141,6 +141,7 @@ sudo simple-panel nginx reload
 }
 </code></pre>
 <p>A directive that the panel has there already, such as <code>gzip</code> or <code>ssl_protocols</code>, cannot be there twice: nginx says that it is a duplicate. Write that into the file of each site that needs another value.</p>
+<p>A site that has <a href="certificates.html#only-https">Only https</a> turned on sends the headers of <code>add_header</code> from both kinds of files. Do not set the same one in both: it would come twice.</p>
 <p>Backups have the files of both kinds, but no command brings them back, see <a href="recovery.html#after-a-recovery">After a recovery</a>.</p>
 <h2 id="how-long-wrong-passwords-block-an-address">How long wrong passwords block an address <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link to: How long wrong passwords block an address">#</a></h2>
 <p>An address cannot reach SSH for an hour after five wrong passwords within ten minutes. This file changes that:</p>
@@ -216,7 +217,7 @@ bantime = 1d
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.1. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.2. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>
