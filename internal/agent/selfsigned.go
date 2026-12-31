@@ -24,6 +24,8 @@ import (
 const (
 	certificateLife  = 10 * 365 * 24 * time.Hour
 	certificateRenew = 30 * 24 * time.Hour // before it expires
+
+	certificateEarlier = time.Hour // than now it begins, for clients whose clock is late
 )
 
 // certificatePath is a file with both the certificate and its key. As two files
@@ -79,7 +81,7 @@ func SelfSigned(names []string, addresses []net.IP, now time.Time) ([]byte, erro
 		Subject:               pkix.Name{CommonName: "SimplePanel self-signed"},
 		DNSNames:              names,
 		IPAddresses:           addresses,
-		NotBefore:             now.Add(-time.Hour), // for clients whose clock is late
+		NotBefore:             now.Add(-certificateEarlier),
 		NotAfter:              now.Add(certificateLife),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},

@@ -229,7 +229,9 @@ func (v *visitor) convertLink(n *html.Node) error {
 	}
 	host := u.Hostname()
 	switch {
-	case host == "example.com" || strings.HasSuffix(host, ".example.com"): // a site that is made up
+	case host == "example.com" || strings.HasSuffix(host, ".example.com"), // a site that is made up
+		slices.ContainsFunc(n.Attr, func(a html.Attribute) bool { return a.Key == "download" }): // a file of the server
+		unset(n, "download")
 		set(n, "href", noticePage)
 		set(n, noticed, "")
 	case u.Host != "" || u.Path == "": // elsewhere, or on the same page

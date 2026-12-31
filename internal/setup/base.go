@@ -213,6 +213,13 @@ func (s *Setup) mariadb(ctx context.Context) error {
 	}
 	var due bool
 	if err := s.exclusively(ctx, s.run, func() error { // the agent can have it listen for others at any moment
+		certificate, gid, err := agent.WantedMariaDBCertificate(s.root)
+		if err == nil && certificate != nil {
+			_, err = s.ensure(agent.MariaDBCertificate, certificate, 0o640, gid)
+		}
+		if err != nil {
+			return err
+		}
 		config, err := agent.MariaDBConfig(s.root)
 		if err == nil {
 			due, err = s.put("mariadb", map[string][]byte{mariadbConf: config, mariadbDropIn: agent.MariaDBDropIn()})

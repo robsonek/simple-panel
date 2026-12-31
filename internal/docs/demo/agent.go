@@ -339,6 +339,7 @@ func databases(spec api.SiteSpec) api.DBList {
 	}
 	if name == blogSite {
 		list.Databases[0].Remote = &api.RemoteAccess{From: reachBlog, Passwords: 1}
+		list.Certificate = "a file that the demo does not have"
 	}
 	return list
 }

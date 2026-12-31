@@ -566,6 +566,32 @@ func TestMariaDBHasRoomForManyUsers(t *testing.T) {
 	}
 }
 
+// MariaDB does not start with a damaged file, and the agent, which would write it again, only runs after it.
+func TestTheCertificateOfMariaDBIsRepairedBeforeItsStart(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	if ok, err := h.exists(agent.MariaDBCertificate); ok || err != nil {
+		t.Errorf("no database is open to other addresses, and there is a certificate: %v", err)
+	}
+	h.write("/etc/group", h.read("/etc/group")+"mysql:x:104:\n")
+	h.write(agent.MariaDBCertificate, "[mariadbd]\nssl_cert = "+agent.MariaDBCertificate+"\nMIIB\n")
+	h.stop("mariadb.service")
+	atStart := ""
+	h.before = func(line string) {
+		if strings.HasSuffix(line, "restart mariadb.service") {
+			atStart = h.read(agent.MariaDBCertificate)
+		}
+	}
+	h.mustSetup(*h.Earlier())
+	if info, err := os.Stat(h.at(agent.MariaDBCertificate)); err != nil || info.Mode() != 0o640 || !strings.Contains(atStart, "PRIVATE KEY") || strings.Contains(atStart, "\nMIIB\n") {
+		t.Errorf("%v, MariaDB was started with %q", err, atStart)
+	}
+	h.mustSetup(*h.Earlier())
+	if h.read(agent.MariaDBCertificate) != atStart {
+		t.Error("the next setup has made another one")
+	}
+}
+
 func TestRenderedFiles(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())

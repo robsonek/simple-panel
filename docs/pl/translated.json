@@ -25,9 +25,9 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "5d623b338ff8db92b15f303d9af6ca9e51daa1cd",
-    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access other-databases deleting-a-database if-a-database-does-not-work",
-    "links": "#direct-access backups.md#restoring-a-site notifications.md sites.md#what-a-site-reaches"
+    "english": "e2659d84848fac6743b7746b059c5593886ffbd8",
+    "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access checking-the-certificate other-databases deleting-a-database if-a-database-does-not-work",
+    "links": "#checking-the-certificate #direct-access backups.md#restoring-a-site notifications.md sites.md#what-a-site-reaches"
   },
   "deployment.md": {
     "english": "9681acc42113a398f4ec3bd7b438d3031bb37b59",
