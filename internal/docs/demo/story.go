@@ -271,15 +271,13 @@ func exampleKey(owner string) ident.SSHKey {
 
 // opened adds a rule of the firewall.
 func (s *story) opened(when time.Time, who, port, from, note string) {
-	network := must(ident.ParseNetwork(from))
-	rule := api.FirewallRule{Port: must(ident.ParsePort(port)), Proto: "tcp", From: &network, Note: note}
 	c := change{at: when, who: who, op: api.OpFirewallApply, title: texts.Of("titles.port_open_to", "port", port+"/tcp", "from", from), took: time.Second}
 	s.done(c, func(user int64) (int64, error) {
 		list, err := s.db.Firewall(s.ctx)
 		if err != nil {
 			return 0, err
 		}
-		return s.db.ChangePort(s.ctx, list.Version(), rule.Port, rule.Proto, []api.FirewallRule{rule}, nil, s.titled(c.title), user, when)
+		return s.db.ChangePort(s.ctx, list.Version(), store.FirewallPort{Port: must(ident.ParsePort(port)), Proto: "tcp", From: []netip.Prefix{must(ident.ParseNetwork(from))}, Note: note}, nil, s.titled(c.title), user, when)
 	})
 }
 

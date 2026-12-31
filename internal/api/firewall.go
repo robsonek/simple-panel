@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/netip"
 	"slices"
 
@@ -48,21 +47,22 @@ func (s FirewallSSH) Check() error {
 	return CheckFirewallNetworks(s.From)
 }
 
-// CheckFirewallNetworks returns what is wrong with a list of addresses that reach a port, or nil.
+// CheckFirewallNetworks returns what is wrong with a list of addresses that reach a port, or nil. It has to be in its shortest form: only
+// then can somebody tell from two lists who comes and who goes.
 func CheckFirewallNetworks(networks []netip.Prefix) error {
 	if len(networks) > MaxFirewallRules {
-		return fmt.Errorf("a port can be open to at most %d addresses and networks", MaxFirewallRules)
+		return ident.Rule("a port can be open to at most %d addresses and networks", MaxFirewallRules)
 	}
-	for i, network := range networks {
+	for _, network := range networks {
 		if err := ident.CheckNetwork(network); err != nil {
 			return err
-		}
-		if slices.Contains(networks[:i], network) {
-			return fmt.Errorf("%s is given twice", network)
 		}
 	}
 	if ident.CoveredFamily(networks) != "" {
 		return ident.ErrEverybody
+	}
+	if !slices.Equal(ident.Shortest(networks), networks) {
+		return errors.New("a list of addresses is not in its shortest form")
 	}
 	return nil
 }
@@ -107,6 +107,10 @@ type FirewallStatus struct {
 	Fixed  []FixedPort
 	Rules  []FirewallRule  // those of the list of the panel that are there, also if the present panel does not know them
 	Others []FirewallOther // which go with the next change
+
+	// Unsure are the ports of SSH, of the websites and of the list, such as "3000/tcp", of which another rule may keep somebody out or let in
+	// others.
+	Unsure []string
 
 	// Differs are rules that only the files of ufw have or only the kernel, after a change that has failed halfway.
 	Differs []string

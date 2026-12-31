@@ -101,6 +101,7 @@
   "firewall.lets_in_all": "State of the firewall.",
   "firewall.open": "State of a port.",
   "firewall.open_to_all": "State of a port.",
+  "firewall.not_certain": "State of a port.",
   "firewall.not_needed": "State of a port.",
   "firewall.everybody": "For whom a port is open, as a remark about it.",
   "firewall.only": "For whom a port is open. {from} is an address or a network, or a list of them.",

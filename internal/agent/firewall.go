@@ -145,7 +145,7 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) 
 		return status, rpc.Failed("cannot read the rules of the firewall", err)
 	}
 	status.Active, status.Refuses, status.IPv6 = state.On, state.Refuses, state.IPv6
-	status.Differs = state.Differs
+	status.Unsure, status.Differs = state.Unsure, state.Differs
 	status.SSH, status.Others = want.SSH, state.Others
 	isMissing := func(r api.FirewallRule) bool { return slices.ContainsFunc(state.Missing, r.Same) } // the kernel may not have it
 	status.Rules = slices.DeleteFunc(state.Own, isMissing)

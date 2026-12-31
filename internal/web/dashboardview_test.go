@@ -174,7 +174,7 @@ func TestTheNotesOfTheDashboard(t *testing.T) {
 			p.finish(store.JobFailed, "no")
 			p.state.Rules = append(p.state.Rules, portRule("3001", "tcp", ""))
 		}, false, "Firewall On Last backup"},
-		"the server lacks a rule": {func(p *firewallPanel) { p.add("port", "3001"); p.finish(store.JobSucceeded, "") }, true, "Firewall Error: On, but not all is as usual"},
+		"the server lacks a rule": {func(p *firewallPanel) { p.state.Rules = p.state.Rules[:1] }, true, "Firewall Error: On, but not all is as usual"},
 		"it is off":               {func(p *firewallPanel) { p.state.Active = false }, false, "Firewall Error: Off"},
 	} {
 		p := firewallOfAServer(t)

@@ -13,7 +13,7 @@ import (
 // The firewall belongs to the panel, so who gets in after a change is what the list says. A question says what it is about, and names
 // whatever goes besides: rules of somebody else, and those of the panel that the list does not have any more.
 
-// newOnes returns those of a list that another one does not let in. Both are for some.
+// newOnes returns those of a list that another one does not let in. Both are for some, and in their shortest form.
 func newOnes(before, after []netip.Prefix) []netip.Prefix {
 	return slices.DeleteFunc(slices.Clone(after), func(network netip.Prefix) bool { return ident.Covers(before, network) })
 }
@@ -49,11 +49,11 @@ func othersOf(state api.FirewallStatus) (all, closing []string) {
 
 // extraRules returns the rules of the panel that the server has, and that neither the list has nor a change of it. While a job waits, it
 // deletes them.
-func extraRules(state api.FirewallStatus, list store.FirewallRules, after []api.FirewallRule) (extra []api.FirewallRule) {
+func extraRules(state api.FirewallStatus, list store.FirewallPorts, after []api.FirewallRule) (extra []api.FirewallRule) {
 	if pending, _ := splitApply(list.Applied); pending != nil {
 		return nil
 	}
-	wanted := slices.Concat(list.Rules, after)
+	wanted := slices.Concat(list.Rules(), after)
 	for _, rule := range state.Rules {
 		if !slices.ContainsFunc(wanted, rule.Same) {
 			extra = append(extra, rule)
@@ -89,6 +89,10 @@ func (req firewallRequest) question(after []api.FirewallRule, loses bool, says .
 		add(state.Installed && !state.Active, texts.Of("firewall.ask_apply_off"))
 		add(state.Active && !state.Refuses, texts.Of("firewall.ask_closes_rest"))
 		add(len(extra) > 0, texts.Of("firewall.ask_also_closes", "ports", ruleNames(extra)))
+		if pending, _ := splitApply(req.list.Applied); pending == nil { // or it opens them anyway
+			again := req.opensAgain()
+			add(len(again) > 0, texts.Of("firewall.ask_opens_again", "ports", ruleNames(again)))
+		}
 		add(len(others) > 0, texts.Of("firewall.ask_others_go", "rules", asTheyAre(others)))
 		add(len(closing) > 0, texts.Of("firewall.ask_others_close", "rules", asTheyAre(closing)))
 	}
@@ -104,29 +108,29 @@ func (req firewallRequest) withoutIPv6(says ...texts.Text) texts.Text {
 	return texts.Sentences(says...)
 }
 
-func (req firewallRequest) openingQuestion(port portAccess) texts.Text {
-	says := texts.Of("firewall.ask_open_to", "port", port.name(), "from", networkTexts(port.From))
+func (req firewallRequest) openingQuestion(port store.FirewallPort) texts.Text {
+	says := texts.Of("firewall.ask_open_to", "port", port.Name(), "from", networkTexts(port.From))
 	if len(port.From) == 0 {
-		says = req.withoutIPv6(texts.Of("firewall.ask_open_to_all", "port", port.name()))
+		says = req.withoutIPv6(texts.Of("firewall.ask_open_to_all", "port", port.Name()))
 	}
-	return req.question(port.rules(), false, texts.Sentences(says, serviceOn(req.state, req.problem == nil, port)))
+	return req.question(port.Rules(), false, texts.Sentences(says, serviceOn(req.state, req.problem == nil, port)))
 }
 
-func (req firewallRequest) changeQuestion(before, port portAccess) texts.Text {
-	says := []texts.Text{texts.Of("firewall.ask_change_only", "port", port.name(), "from", networkTexts(port.From))}
+func (req firewallRequest) changeQuestion(before, port store.FirewallPort) texts.Text {
+	says := []texts.Text{texts.Of("firewall.ask_change_only", "port", port.Name(), "from", networkTexts(port.From))}
 	if len(port.From) == 0 {
-		says[0] = req.withoutIPv6(texts.Of("firewall.ask_change_all", "port", port.name()))
+		says[0] = req.withoutIPv6(texts.Of("firewall.ask_change_all", "port", port.Name()))
 	}
-	return req.question(port.rules(), opens(port.From, before.From), append(says, whoIsNew(before.From, port.From)...)...)
+	return req.question(port.Rules(), opens(port.From, before.From), append(says, whoIsNew(before.From, port.From)...)...)
 }
 
-func (req firewallRequest) closingQuestion(port portAccess) texts.Text {
-	says := texts.Of("firewall.ask_close_to_all", "port", port.name())
+func (req firewallRequest) closingQuestion(port store.FirewallPort) texts.Text {
+	says := texts.Of("firewall.ask_close_to_all", "port", port.Name())
 	fixed, isFixed := fixedPortOf(req.state, port)
 	if isFixed {
 		says = texts.Of("firewall.stays_fixed", "purpose", purposeInText(fixed))
 	} else if len(port.From) > 0 {
-		says = texts.Of("firewall.ask_close_to", "port", port.name(), "from", networkTexts(port.From))
+		says = texts.Of("firewall.ask_close_to", "port", port.Name(), "from", networkTexts(port.From))
 	}
 	return req.question(nil, !isFixed, texts.Sentences(says, serviceOn(req.state, req.problem == nil, port)))
 }

@@ -383,6 +383,64 @@ func TestALeftoverBesideARuleByHand(t *testing.T) {
 	}
 }
 
+// A rule of somebody else is only a doubt about the ports that it can be about, and for the addresses that it can be about.
+func TestWhichPortsAreCertain(t *testing.T) {
+	const all = "22/tcp 3000/tcp 3000/udp 3001/tcp 443/tcp 443/udp 80/tcp"
+	for by, want := range map[string]string{
+		"":                              "",
+		"deny 3001":                     "3001/tcp", // which takes the place of nothing
+		"allow 25/tcp":                  "",
+		"allow 8000:9000/tcp":           "",
+		"allow 2999:3000/tcp":           "3000/tcp",
+		"limit 80,443/tcp":              "443/tcp 80/tcp",
+		"allow 3000/udp":                "", // everybody gets in there anyway
+		"deny from 203.0.113.9":         "3000/udp 443/tcp 443/udp 80/tcp",
+		"deny from 192.0.2.7":           all,
+		"allow from 192.0.2.7":          "",
+		"allow from 192.0.2.0/23":       "22/tcp 3000/tcp 3001/tcp",
+		"limit from 10.0.0.0/8":         all,
+		"allow in on wg0":               "22/tcp 3000/tcp 3001/tcp",
+		"reject 443/udp":                "443/udp",
+		"allow proto esp from 10.0.0.1": "",
+		"allow out 3000/tcp":            "",
+		"route deny 3000":               "",
+	} {
+		h := newHost(t)
+		s := h.server()
+		want22 := Wanted{SSH: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}, Rules: []api.FirewallRule{rule(t, "3000/tcp", "192.0.2.0/25"), rule(t, "3000/tcp", "192.0.2.128/25"), rule(t, "3000/udp", ""), rule(t, "3001/tcp", "192.0.2.0/24")}}
+		if err := s.Clean(t.Context(), want22, []int{22}); err != nil {
+			t.Fatal(err)
+		}
+		if by != "" {
+			h.Do(by)
+			h.Write(t, h.root)
+		}
+		if state, err := s.Look(t.Context(), h.file(), []int{22}); err != nil || strings.Join(state.Unsure, " ") != want {
+			t.Errorf("%q: %v, unsure of %q, want %q", by, err, state.Unsure, want)
+		}
+	}
+	// So does one of the panel that is not wanted any more, and one that only the kernel still has.
+	h := newHost(t)
+	s, some := h.server(), []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
+	if err := s.Clean(t.Context(), Wanted{Rules: []api.FirewallRule{rule(t, "3000/tcp", ""), rule(t, "3001/tcp", "198.51.100.7/32")}}, []int{22}); err != nil {
+		t.Fatal(err)
+	}
+	want := Wanted{SSH: some, Rules: []api.FirewallRule{rule(t, "3000/tcp", "192.0.2.0/24")}}
+	if state, err := s.Look(t.Context(), want, []int{22}); err != nil || !slices.Equal(state.Unsure, []string{"22/tcp", "3000/tcp"}) {
+		t.Errorf("%v, %q", err, state.Unsure)
+	}
+	if err := s.Clean(t.Context(), want, []int{22}); err != nil {
+		t.Fatal(err)
+	}
+	h.Keeps = "allow tcp 3000"
+	h.Do("allow from 198.51.100.7 to any port 3000 proto tcp")
+	h.Do("delete allow from 198.51.100.7 to any port 3000 proto tcp")
+	h.Write(t, h.root)
+	if state, err := s.Look(t.Context(), want, []int{22}); err != nil || !slices.Equal(state.Unsure, []string{"3000/tcp"}) {
+		t.Errorf("only in the kernel: %v, %q", err, state.Unsure)
+	}
+}
+
 // Without rules for IPv6, a list with only such addresses lets in nobody.
 func TestAListForSSHThatLetsInNobody(t *testing.T) {
 	h := newHost(t)
@@ -641,6 +699,7 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 	addresses := []string{"192.0.2.7", "192.0.2.200", "198.51.100.9", "10.0.0.1", "2001:db8::1", "2001:db9::1"}
 	ports := []string{"22/tcp", "2222/tcp", "80/tcp", "443/tcp", "443/udp", "3000/tcp", "3000/udp", "3001/tcp", "25/tcp"}
 	cards := []string{"eth0", "wg0", "eth9"}
+	sure := 0
 	randomtest.Each(t, 400, 80, func(t *testing.T, seed uint64) {
 		random := rand.New(rand.NewPCG(seed, 1761))
 		one := func(all ...string) string { return all[random.IntN(len(all))] }
@@ -732,6 +791,25 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			}
 			if h.On && h.Agrees() != (len(state.Differs) == 0 && state.Refuses == (h.Policy == "DROP")) {
 				say(fmt.Sprintf("the page sees %+v", state), w)
+			}
+			// Whatever it calls open is so, for whom it says and for nobody else.
+			is := wish{h.file(), w.ssh}
+			for _, port := range ports {
+				number, proto := 0, ""
+				_, _ = fmt.Sscanf(strings.Replace(port, "/", " ", 1), "%d %s", &number, &proto)
+				lacks := slices.ContainsFunc(state.Missing, func(r api.FirewallRule) bool { return r.Port.String()+"/"+r.Proto == port })
+				if !h.On || !state.Refuses || len(state.Differs) > 0 || lacks || slices.Contains(state.Unsure, port) || !slices.ContainsFunc(addresses, func(from string) bool { return isWanted(is, from, port) }) {
+					continue
+				}
+				sure++
+				for _, from := range addresses {
+					for _, card := range cards {
+						if want := isWanted(is, from, port) && !(h.NoIPv6 && strings.Contains(from, ":")); h.Connects(from, card, number, proto) != want {
+							say(fmt.Sprintf("%s is certain, and from %s over %s: %v. Unsure: %q", port, from, card, !want, state.Unsure), is)
+							return
+						}
+					}
+				}
 			}
 		}
 		isRight := func(w wish) {
@@ -912,6 +990,9 @@ func TestRandomChangesEndWithWhatIsWanted(t *testing.T) {
 			now, lost = next, false
 		}
 	})
+	if sure == 0 {
+		t.Error("the page was never certain of anything")
+	}
 }
 
 // closing are the rules of somebody else that are no plain allow.

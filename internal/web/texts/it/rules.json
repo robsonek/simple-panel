@@ -65,6 +65,7 @@
   "many_redirects": {"one": "Un sito può avere al massimo {n} reindirizzamento.", "many": "Un sito può avere al massimo {n} reindirizzamenti.", "other": "Un sito può avere al massimo {n} reindirizzamenti."},
   "redirected_twice": "Il percorso {path} è reindirizzato due volte.",
   "circle": "Si crea un ciclo: {paths}.",
+  "many_reach_port": {"one": "Una porta può essere aperta al massimo per {n} indirizzo o rete.", "many": "Una porta può essere aperta al massimo per {n} indirizzi e reti.", "other": "Una porta può essere aperta al massimo per {n} indirizzi e reti."},
   "many_blocked": {"one": "Un sito può bloccare al massimo {n} indirizzo o rete.", "many": "Un sito può bloccare al massimo {n} indirizzi e reti.", "other": "Un sito può bloccare al massimo {n} indirizzi e reti."},
   "many_left_out": {"one": "Al massimo {n} indirizzo o rete può fare a meno della password.", "many": "Al massimo {n} indirizzi e reti possono fare a meno della password.", "other": "Al massimo {n} indirizzi e reti possono fare a meno della password."},
   "gate_for_nobody": "La password non verrebbe chiesta a nessuno con un indirizzo {kind}. Rimuovi invece la password.",
