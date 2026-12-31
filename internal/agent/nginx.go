@@ -264,7 +264,12 @@ func Unreachable(ip netip.Addr) bool {
 
 // vhostNames returns the names in the present virtual host of a site, if any. A name can be there more than once.
 func (a *Agent) vhostNames(domain ident.Domain) ([]string, error) {
-	data, err := os.ReadFile(a.at(vhostPath(domain)))
+	return a.servedIn(vhostPath(domain))
+}
+
+// servedIn returns the names in a virtual host, or nil if the file is not there.
+func (a *Agent) servedIn(path string) ([]string, error) {
+	data, err := os.ReadFile(a.at(path))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}

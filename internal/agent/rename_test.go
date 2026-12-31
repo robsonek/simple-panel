@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -378,31 +379,18 @@ func TestTheAgentIsKilledWhileANameIsCertified(t *testing.T) {
 			defer func() { _ = recover() }()
 			s.apply(renamed)
 		}()
-		s.during = nil
+		s.during, s.naming = nil, ident.Domain{} // the next agent knows nothing of it
 		if there, _ := s.exists(namesPath(spec.Domain)); !there || s.read(vhostPath(spec.Domain)) != conf {
 			t.Errorf("after the kill: %v\n%s", there, s.read(vhostPath(spec.Domain)))
 		}
 		if state := s.status(spec); len(state.Drift) > 0 || state.Attention != "" {
 			t.Errorf("after the kill: %+v", state)
 		}
-		// Whatever is applied next has nginx forget these names.
-		s.reset()
-		s.apply(spec)
-		if there, _ := s.exists(namesPath(spec.Domain)); there || !strings.Contains(strings.Join(s.lines(), "\n"), "reload-or-restart nginx") {
-			t.Errorf("the same settings again: %v\n%s", there, strings.Join(s.lines(), "\n"))
-		}
-		s.during = func() { panic("killed") }
-		func() {
-			defer func() { _ = recover() }()
-			s.apply(renamed)
-		}()
-		s.during = nil
 		s.refuse = again
 		if again == "" {
 			s.apply(renamed)
 			s.uses("asked again", renamed, api.TLSLetsEncrypt, true, "new.test")
 		} else {
-			s.naming = ident.Domain{} // the next agent knows nothing of it
 			s.reset()
 			s.tendCertificates(t.Context())
 			s.wantOrders("the loop")
@@ -438,6 +426,137 @@ func TestADeletionTakesTheFileForANameAlong(t *testing.T) {
 		if there, err := s.exists(path); err != nil || there {
 			t.Errorf("%s is left: %v", path, err)
 		}
+	}
+}
+
+// Another site that wants the name does not have to wait until the loop has ordered for all others.
+func TestTheLoopFirstEndsWhatAChangeOfANameHasLeft(t *testing.T) {
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	spec := leSite(t, "old.test")
+	s.apply(spec)
+	s.during = func() { panic("killed") }
+	func() {
+		defer func() { _ = recover() }()
+		s.apply(called(t, spec, "new.test"))
+	}()
+	s.naming = ident.Domain{}
+	s.during = func() {
+		if there, _ := s.exists(namesPath(spec.Domain)); there {
+			t.Error("the loop orders for another site first")
+		}
+	}
+	late := leSite(t, "late.test")
+	s.apply(late)
+	s.records["late.test"] = ownAddress
+	s.reset()
+	s.tendCertificates(t.Context())
+	s.wantOrders("the loop", "late.test")
+
+	// Killed right before the file was written.
+	if err := s.mark(namesMarker(spec.Domain), markApply); err != nil {
+		t.Fatal(err)
+	}
+	s.during = nil
+	s.tendCertificates(t.Context())
+	if there, err := s.exists(markerPath(namesMarker(spec.Domain))); err != nil || there {
+		t.Errorf("the marker is still there: %v", err)
+	}
+}
+
+// The files of a site are written again during the order, as right after an update. The challenges go on.
+func TestFilesAreRenewedWhileANameIsCertified(t *testing.T) {
+	s := newTLS(t)
+	s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+	s.running[nginxService] = true
+	spec := leSite(t, "old.test")
+	s.apply(spec)
+	s.during = func() {
+		s.during = nil
+		s.write(vhostPath(spec.Domain), "of the version before")
+		if err := s.renewSite(t.Context(), spec.Domain); err != nil {
+			t.Error(err)
+		}
+		if conf := s.read(vhostPath(spec.Domain)); !strings.Contains(conf, "server_name old.test;") {
+			t.Errorf("the site was not renewed:\n%s", conf)
+		}
+		if there, _ := s.exists(namesPath(spec.Domain)); !there || !strings.Contains(s.read(namesPath(spec.Domain)), "server_name new.test;") {
+			t.Error("nginx does not answer the challenges any more")
+		}
+	}
+	renamed := called(t, spec, "new.test", "old.test")
+	s.apply(renamed)
+	s.uses("renewed meanwhile", renamed, api.TLSLetsEncrypt, true, "new.test", "old.test")
+}
+
+// The loop has waited for certbot while the certificate for the new name was ordered, and one of the present names can be had now. It
+// must not order in its place before the site has that one.
+func TestTheLoopLeavesASiteAloneThatGetsAName(t *testing.T) {
+	for i := range 20 {
+		s := newTLS(t)
+		s.records["old.test"], s.records["www.old.test"], s.records["new.test"] = ownAddress, "", ownAddress
+		spec := leSite(t, "old.test", "www.old.test")
+		s.apply(spec)
+		s.records["www.old.test"] = ownAddress
+		s.time = s.time.Add(24 * time.Hour)
+		s.reset()
+		var loop sync.WaitGroup
+		var release func()
+		s.during = func() {
+			s.during = nil
+			loop.Go(func() {
+				_, _, _ = s.certify(t.Context(), spec.Domain, byItself, issueLockWait, quiet) // it has looked before the change began
+			})
+			var err error
+			if release, err = s.acquire(t.Context(), changeLock); err != nil { // for which the change has to wait then
+				t.Error(err)
+			}
+			loop.Go(func() { time.Sleep(time.Duration(20+i) * time.Millisecond); release() })
+		}
+		renamed := called(t, spec, "new.test", "old.test")
+		renamed.Aliases = nil
+		s.apply(renamed)
+		loop.Wait()
+		s.wantOrders("both at once", "new.test old.test")
+		s.uses("both at once", renamed, api.TLSLetsEncrypt, true, "new.test", "old.test")
+		if s.beingNamed(spec.Domain) {
+			t.Error("the loop would never look after this site again")
+		}
+	}
+}
+
+// The site has all that it needs, so its page has nothing to say about a name that it did not get.
+func TestARefusedNameIsNoErrorOfTheCertificate(t *testing.T) {
+	for what, during := range map[string]func(*tlsServer){
+		"refused": func(s *tlsServer) { s.refuse = "  Domain: new.test\n  Type:   caa\n  Detail: x\n" },
+		"a limit": func(s *tlsServer) { s.refuse = limitWordsOf(s.time.Add(48 * time.Hour)) },
+		"killed":  func(*tlsServer) { panic("killed") },
+	} {
+		s := newTLS(t)
+		s.records["old.test"], s.records["new.test"] = ownAddress, ownAddress
+		spec := leSite(t, "old.test")
+		s.apply(spec)
+		s.during = func() { during(s) }
+		func() {
+			defer func() { _ = recover() }()
+			if _, err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet); err == nil {
+				t.Errorf("%s: it has worked", what)
+			}
+		}()
+		if state := s.tls(spec); state.Error != "" || len(state.Names) != 1 || !state.Names[0].Covered || state.Names[0].Problem != "" {
+			t.Errorf("%s: %+v", what, state)
+		}
+	}
+	// What is wrong with a name of its own stays.
+	s := newTLS(t)
+	s.records["old.test"], s.records["www.old.test"], s.records["new.test"] = ownAddress, ownAddress, ownAddress
+	s.refuse = "  Domain: www.old.test\n  Type:   caa\n  Detail: x\n"
+	spec := leSite(t, "old.test", "www.old.test")
+	s.apply(spec)
+	own := s.tls(spec).Error
+	s.refuse = "  Domain: new.test\n  Type:   caa\n  Detail: x\n"
+	if _, err := s.applyCertified(t.Context(), called(t, spec, "new.test"), quiet); err == nil || own == "" || s.tls(spec).Error != own {
+		t.Errorf("%v: %q and before %q", err, s.tls(spec).Error, own)
 	}
 }
 

@@ -23,8 +23,20 @@ import (
 // whoever stops, the site has just what it had. Nothing but the settings, the certificate and the virtual host is about these names:
 // everything else of the site goes by SiteSpec.Domain, which never changes.
 
-// prepareName gets a certificate for the name that spec gives a site, if it needs one. What follows goes on with the context that this
-// returns, also if the client has left meanwhile.
+// applyNamed is applySite with a certificate for the name of the site, if it gets another one. It takes changeLock itself. What follows
+// goes on with the context that this returns, also if the client has left meanwhile.
+func (a *Agent) applyNamed(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (context.Context, error) {
+	defer a.beginName(spec.Domain)()
+	ctx, err := a.prepareName(ctx, spec, p)
+	if err != nil {
+		return ctx, err
+	}
+	_, err = exclusively(a, a.applySite)(ctx, spec, p)
+	a.endNames(ctx, spec.Domain, p)
+	return ctx, err
+}
+
+// prepareName gets a certificate for the name that spec gives a site, if it needs one. The context is for applyNamed.
 func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progress) (context.Context, error) {
 	if ctx.Value(newSiteKey{}) != nil {
 		return ctx, nil // a site that is here already is another one, which checkState says
@@ -47,7 +59,6 @@ func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progre
 		return ctx, nil
 	}
 
-	defer a.beginName(spec.Domain)()
 	if _, err := exclusively(a, a.answerForNames)(ctx, spec, p); err != nil {
 		return ctx, err
 	}
@@ -56,10 +67,14 @@ func (a *Agent) prepareName(ctx context.Context, spec api.SiteSpec, p rpc.Progre
 	if ctx.Err() != nil {
 		return ctx, ctx.Err() // the next start ends the rest
 	}
-	if fresh, freshErr := a.certificateOfName(spec); len(fresh) > 0 || freshErr != nil {
-		return ctx, freshErr // configure takes back what answerForNames has done
+	fresh, freshErr := a.certificateOfName(spec)
+	if len(fresh) > 0 {
+		return ctx, nil // configure takes it, and ends what answerForNames has done
 	}
 	a.endNames(ctx, spec.Domain, p)
+	if freshErr != nil {
+		return ctx, freshErr
+	}
 	keeps := fmt.Sprintf("the site keeps the name %s, because there is no certificate for %s. %s", before.Name(), name, message)
 	if err != nil {
 		return ctx, rpc.Failed(keeps, err)
@@ -109,8 +124,10 @@ func (a *Agent) answerForNames(ctx context.Context, spec api.SiteSpec, p rpc.Pro
 
 // forgetNames takes back what answerForNames has done. The caller has changeLock.
 func (a *Agent) forgetNames(ctx context.Context, domain ident.Domain, _ rpc.Progress) (struct{}, error) {
-	if there, err := a.exists(namesPath(domain)); err != nil || !there {
+	if there, err := a.exists(namesPath(domain)); err != nil {
 		return struct{}{}, err
+	} else if !there {
+		return struct{}{}, a.remove(markerPath(namesMarker(domain))) // of an agent that was killed right before it wrote the file
 	}
 	if err := a.changeNginx(ctx, namesMarker(domain), namesFile(domain, nil)); err != nil {
 		return struct{}{}, err
@@ -120,7 +137,7 @@ func (a *Agent) forgetNames(ctx context.Context, domain ident.Domain, _ rpc.Prog
 
 // endNames is forgetNames at the end of a change, whatever came of it.
 func (a *Agent) endNames(ctx context.Context, domain ident.Domain, p rpc.Progress) {
-	if there, err := a.exists(namesPath(domain)); err == nil && !there {
+	if left, err := a.namesLeft(); err == nil && !slices.Contains(left, domain) {
 		return
 	}
 	if _, err := exclusively(a, a.forgetNames)(ctx, domain, p); err != nil {
@@ -128,7 +145,8 @@ func (a *Agent) endNames(ctx context.Context, domain ident.Domain, p rpc.Progres
 	}
 }
 
-// beginName notes that a site is about to get a name, until end is called.
+// beginName notes that a site is about to get its settings, and perhaps a name, until end is called. Meanwhile, the loop leaves its
+// certificate alone.
 func (a *Agent) beginName(domain ident.Domain) (end func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -140,23 +158,39 @@ func (a *Agent) beginName(domain ident.Domain) (end func()) {
 	}
 }
 
+func (a *Agent) beingNamed(domain ident.Domain) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.naming == domain
+}
+
+// namesLeft returns the sites for which answerForNames has begun and forgetNames has not ended.
+func (a *Agent) namesLeft() (sites []ident.Domain, err error) {
+	for _, of := range []struct{ dir, before, after string }{{vhostDir, "new~", ".conf"}, {unfinishedDir, "names:", ""}} {
+		paths, err := filepath.Glob(a.at(filepath.Join(of.dir, of.before+"*"+of.after)))
+		if err != nil {
+			return nil, err
+		}
+		for _, path := range paths {
+			domain, err := ident.ParseDomain(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), of.before), of.after))
+			if err == nil && !slices.Contains(sites, domain) { // or it is a temporary file
+				sites = append(sites, domain)
+			}
+		}
+	}
+	return sites, nil
+}
+
 // forgetLeftNames takes back what an agent that was killed has left.
 func (a *Agent) forgetLeftNames(ctx context.Context) error {
-	paths, err := filepath.Glob(a.at(filepath.Join(vhostDir, "new~*.conf")))
+	sites, err := a.namesLeft()
 	if err != nil {
 		return err
 	}
 	var errs []error
-	for _, path := range paths {
-		domain, err := ident.ParseDomain(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "new~"), ".conf"))
-		if err != nil {
-			continue // a temporary file
-		}
-		_, err = exclusively(a, func(ctx context.Context, domain ident.Domain, p rpc.Progress) (struct{}, error) {
-			a.mu.Lock()
-			begun := a.naming == domain
-			a.mu.Unlock()
-			if begun {
+	for _, domain := range sites {
+		_, err := exclusively(a, func(ctx context.Context, domain ident.Domain, p rpc.Progress) (struct{}, error) {
+			if a.beingNamed(domain) {
 				return struct{}{}, nil
 			}
 			return a.forgetNames(ctx, domain, p)
@@ -215,15 +249,18 @@ func (a *Agent) certifyName(ctx context.Context, before, spec api.SiteSpec, p rp
 }
 
 // takeNames returns the files that a site needs for its names before its virtual host: the certificate that waits for a new name, the
-// end of what answerForNames has done, because the virtual host has the names from now on, and the self-signed certificate.
+// end of what answerForNames has done, once the virtual host has the names, and the self-signed certificate. Whoever writes the files of
+// the site with its present names meanwhile, such as RenewFiles, leaves the challenges alone.
 func (a *Agent) takeNames(spec api.SiteSpec) ([]file, error) {
 	files, err := a.certificateOfName(spec)
 	if err != nil {
 		return nil, err
 	}
-	if there, err := a.exists(namesPath(spec.Domain)); err != nil {
+	waiting, err := a.servedIn(namesPath(spec.Domain))
+	if err != nil {
 		return nil, err
-	} else if there {
+	}
+	if slices.ContainsFunc(waiting, func(name string) bool { return slices.Contains(siteNames(spec), name) }) {
 		files = append(files, namesFile(spec.Domain, nil))
 	}
 	certificate, _, err := a.certificateFile(spec)
@@ -248,7 +285,7 @@ func (a *Agent) certificateOfName(spec api.SiteSpec) ([]file, error) {
 // its name was refused at the end or cut off. The present one can lack in it, so that stays as long as it is good.
 func (a *Agent) forAnotherName(c certified, fresh *x509.Certificate) bool {
 	present := a.trusted(c)
-	return c.site != nil && present != nil && !a.endsSoon(present) &&
+	return c.site != nil && present != nil && (!a.endsSoon(present) || a.beingNamed(c.domain)) &&
 		slices.ContainsFunc(fresh.DNSNames, func(name string) bool { return !slices.Contains(c.names, name) })
 }
 
