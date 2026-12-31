@@ -57,6 +57,7 @@
   "direct_locked_why": "Het paneel laat niemand binnen tot dit is opgelost: {problem}",
   "direct_unknown": "Het is niet zeker wie de firewall binnenlaat. [Naar Firewall](firewall)",
   "direct_not_off": "Het is niet zeker dat er niemand meer binnenkomt. Het paneel probeert het elke minuut opnieuw.",
+  "direct_not_queued": "Het wachtwoord hieronder geldt, maar de directe toegang is niet ingeschakeld. Kies nog eens **Inschakelen**: het wachtwoord blijft hetzelfde.",
   "direct_turn_on": "Inschakelen",
   "direct_turn_off": "Uitschakelen",
   "direct_change": "Wijzigen",

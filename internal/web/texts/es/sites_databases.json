@@ -57,6 +57,7 @@
   "direct_locked_why": "El panel no deja entrar a nadie hasta que se resuelva esto: {problem}",
   "direct_unknown": "No es seguro a quién deja entrar el firewall. [Ir a Firewall](firewall)",
   "direct_not_off": "No es seguro que ya no entre nadie. El panel lo vuelve a intentar cada minuto.",
+  "direct_not_queued": "La contraseña de abajo es válida, pero la conexión directa no se activó. Elige **Activar** otra vez: la contraseña sigue siendo la misma.",
   "direct_turn_on": "Activar",
   "direct_turn_off": "Desactivar",
   "direct_change": "Cambiar",

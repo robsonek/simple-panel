@@ -177,9 +177,22 @@ type ServerStatus struct {
 	// repaired since, unless NetworkProblem says something.
 	NetworkWaited string
 
+	// Databases are those whose direct access has not been as it is to be for longer than a minute. DatabasesUnknown: nobody has looked
+	// yet, or MariaDB does not say it.
+	Databases        []DatabaseTrouble
+	DatabasesUnknown bool
+
 	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
 	// it is not known.
 	Panel ident.Domain `json:",omitzero"`
+}
+
+// DatabaseTrouble is a database to which nobody gets in from other addresses although it is on, or, with Open, one to which somebody may
+// still get in although it is off.
+type DatabaseTrouble struct {
+	Site ident.Domain
+	Name string
+	Open bool
 }
 
 // Unguarded is one thing that sites are not kept from.

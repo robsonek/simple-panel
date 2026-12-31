@@ -25,9 +25,9 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "12e8384dd72237a55c0d69359c7c43a1b1a374cf",
+    "english": "5d623b338ff8db92b15f303d9af6ca9e51daa1cd",
     "anchors": "databases creating-a-database a-lost-password copying-data using-a-database-program-on-your-computer direct-access other-databases deleting-a-database if-a-database-does-not-work",
-    "links": "#direct-access backups.md#restoring-a-site sites.md#what-a-site-reaches"
+    "links": "#direct-access backups.md#restoring-a-site notifications.md sites.md#what-a-site-reaches"
   },
   "deployment.md": {
     "english": "9681acc42113a398f4ec3bd7b438d3031bb37b59",
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "5b98bd73dd434c1b761be80c54ec0e534a4d18af",
+    "english": "5df01ce25fa4562589950fef5548a5a71157fb28",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

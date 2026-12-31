@@ -192,6 +192,12 @@ func serverTroubles() []serverTrouble {
 			p.status.Unguarded = []api.Unguarded{{About: api.UnguardedModule, What: "the kernel has the module smc"}}
 		}, "/server", []string{"has a module that no site needs", "when the server restarts"}},
 
+		{"nobody gets in to a database", func(p *serverPanel, _ store.Site) {
+			p.status.Databases = []api.DatabaseTrouble{{Site: domain("a.example"), Name: "blog"}, {Site: domain("a.example"), Name: "shop"}}
+		}, "/sites/1/databases", []string{"Direct access to databases is not as it should be", "although it is off: blog and shop. The tab Databases of the site says why.", "Go to the site"}},
+		{"somebody may still get in to one", func(p *serverPanel, _ store.Site) {
+			p.status.Databases = []api.DatabaseTrouble{{Site: domain("a.example"), Name: "shop", Open: true}}
+		}, "/sites/1/databases", []string{"Direct access to databases is not as it should be", "somebody may still get in although it is off: shop."}},
 		{"no backups", func(p *serverPanel, _ store.Site) { p.backups = api.BackupList{} }, "/backups", []string{"makes no backups"}},
 		{"old backup", func(p *serverPanel, _ store.Site) { p.backups.Places[0].LastSuccess = p.time.Add(-49 * time.Hour) }, "/backups", []string{"On this server", "more than 48 hours"}},
 		{"old hourly backup", func(p *serverPanel, _ store.Site) {

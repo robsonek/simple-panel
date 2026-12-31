@@ -78,6 +78,7 @@
   "direct_locked_why": "O painel não deixa ninguém entrar até que isto seja resolvido: {problem}",
   "direct_unknown": "Não é certo quem o firewall deixa entrar. [Ir para Firewall](firewall)",
   "direct_not_off": "Não é certo que ninguém mais entre. O painel tenta de novo a cada minuto.",
+  "direct_not_queued": "A senha abaixo vale, mas o acesso direto não foi ativado. Escolha **Ativar** de novo: a senha continua a mesma.",
   "direct_turn_on": "Ativar",
   "direct_turn_off": "Desativar",
   "direct_change": "Alterar",

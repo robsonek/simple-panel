@@ -342,8 +342,9 @@ func (s *server) turnOnDirect(w http.ResponseWriter, r *http.Request) error {
 	if secret == nil {
 		return err
 	}
-	if secret.Job, err = s.addJob(r, api.OpDBRemote, req.job(), title); err != nil {
-		return err
+	if secret.Job, err = s.addJob(r, api.OpDBRemote, req.job(), title); err != nil { // the password counts already, and nobody else has it
+		s.Log.Error("cannot turn on direct access to a database", "site", req.site.Spec.Domain.String(), "database", req.db.Name.String(), "error", err)
+		return s.renderDatabases(w, r, http.StatusInternalServerError, req.site, texts.Of("sites_databases.direct_not_queued"), databasesTab{Secret: secret})
 	}
 	return s.renderDatabases(w, r, http.StatusOK, req.site, nil, databasesTab{Secret: secret})
 }
