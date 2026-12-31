@@ -1,0 +1,194 @@
+//go:build vm
+
+package vm
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"fmt"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
+)
+
+// opensAllTheTime opens https://NAME/ all the time, as a browser that knows the authority does. stop returns how often it got each answer: a status
+// with where it leads, or what was wrong.
+func opensAllTheTime(roots *x509.CertPool, name string) (stop func() map[string]int) {
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: roots}, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "tcp", publicIP+":443")
+		}}}
+	got, end := map[string]int{}, make(chan struct{})
+	var mu sync.Mutex
+	var all sync.WaitGroup
+	all.Go(func() {
+		for {
+			select {
+			case <-end:
+				return
+			case <-time.After(25 * time.Millisecond):
+			}
+			all.Go(func() {
+				res, err := client.Get("https://" + name + "/")
+				answer := fmt.Sprint(err)
+				if err == nil {
+					res.Body.Close()
+					answer = strings.TrimSpace(fmt.Sprint(res.StatusCode, " ", res.Header.Get("Location")))
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				got[answer]++
+			})
+		}
+	})
+	return func() map[string]int { close(end); all.Wait(); return got }
+}
+
+// A site gets another name while people visit it. Whoever comes by the present one notices nothing, whatever happens to the agent.
+func TestTLSAnotherName(t *testing.T) {
+	needWebBase(t)
+	installCertbot(t)
+	needBackups(t)
+	a := webServer(t)
+	roots := internet(t)
+	name := func(s string) ident.Domain { return parse(t, ident.ParseDomain, s) }
+	called := func(spec api.SiteSpec, main string, former ...string) api.SiteSpec {
+		spec.Main, spec.Former = name(main), nil
+		if spec.Main == spec.Domain {
+			spec.Main = ident.Domain{}
+		}
+		for _, one := range former {
+			spec.Former = append(spec.Former, name(one))
+		}
+		return spec
+	}
+	apply := func(spec api.SiteSpec) error { _, err := call[struct{}](t, api.OpSiteApply, spec); return err }
+	wants := func(when string, got map[string]int, answers ...string) {
+		t.Helper()
+		t.Logf("%s: %v", when, got)
+		for answer := range got {
+			if !slices.Contains(answers, answer) {
+				t.Errorf("%s: %q", when, answer)
+			}
+		}
+		for _, answer := range answers {
+			if got[answer] == 0 {
+				t.Errorf("%s: never %q", when, answer)
+			}
+		}
+	}
+
+	spec := phpSpec(t, "old.test", "8.4")
+	spec.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "old.test", publicIP)
+	points(t, "new.test", elsewhere)
+	mustApply(t, spec)
+	put(t, spec, "public/index.php", "<?php echo $_SERVER['HTTP_HOST'], ' ', __DIR__;")
+	eventually(t, "the first name is trusted", func() bool { return trusts(roots, "old.test", "443") })
+	eventually(t, "the site answers", func() bool { x, err := request("https://old.test/", nil); return err == nil && x.status == 200 })
+	mustRun(t, "backup", "run", "--site", "old.test")
+	php := func() string {
+		return output(t, "/usr/bin/systemctl", "show", "--property=MainPID", "sp-fpm-"+spec.User.String()+".service")
+	}
+	pid := php()
+
+	// The new name does not lead here: the site stays as it is.
+	stop := opensAllTheTime(roots, "old.test")
+	if err := apply(called(spec, "new.test", "old.test")); err == nil || !strings.Contains(err.Error(), "the site keeps the name old.test") {
+		t.Errorf("a name that leads elsewhere: %v", err)
+	}
+	wants("a name that leads elsewhere", stop(), "200")
+
+	points(t, "new.test", publicIP)
+	stop = opensAllTheTime(roots, "old.test")
+	if err := apply(called(spec, "new.test", "old.test")); err != nil {
+		t.Fatalf("%v\n%s", err, a.logged())
+	}
+	time.Sleep(time.Second)
+	wants("another name", stop(), "200", "308 https://new.test/")
+	if x := get(t, "https://new.test/"); x.body != "new.test /var/www/old.test/public" || !trusts(roots, "new.test", "443") {
+		t.Errorf("the new name: %d %q", x.status, x.body)
+	}
+	if x := get(t, "http://old.test/a?b=c"); x.status != 308 || x.header.Get("Location") != "https://new.test/a?b=c" || !strings.Contains(x.header.Get("Cache-Control"), "max-age=3600") {
+		t.Errorf("the old name over http: %+v", x)
+	}
+	if now := php(); now != pid {
+		t.Errorf("PHP has started again: %s and then %s", pid, now)
+	}
+	checkHealthy(t, spec)
+
+	// Root says the present name. The backups go on, and one from before does not bring the old name back.
+	if out, err := simplePanel("backup", "run", "--site", "old.test"); err == nil || !strings.Contains(out, "old.test is called new.test now") {
+		t.Errorf("the first name in a command: %v %s", err, out)
+	}
+	mustRun(t, "backup", "run", "--site", "new.test")
+	if list := string(mustRun(t, "backup", "list", "--site", "new.test")); strings.Count(list, "old.test") != 2 || strings.Count(list, "called new.test") != 1 {
+		t.Errorf("the backups: %s", list)
+	}
+	first := siteBackups(t, spec).Snapshots
+	mustRun(t, "backup", "restore", "--site", "new.test", "--snapshot", first[len(first)-1].ID, "--files", "--no-safety-backup")
+	if x := get(t, "https://new.test/"); x.status != 200 || !trusts(roots, "new.test", "443") {
+		t.Errorf("after a restore: %d %q", x.status, x.body)
+	}
+
+	// The present name has gone from the DNS, and the agent is killed on the way.
+	points(t, "new.test")
+	for i, wait := range []time.Duration{100 * time.Millisecond, time.Second, 2500 * time.Millisecond} {
+		to := fmt.Sprintf("n%d.test", i)
+		points(t, to, publicIP)
+		stop, done := opensAllTheTime(roots, "old.test"), make(chan error, 1)
+		renamed := called(spec, to, "old.test")
+		go func() { done <- apply(renamed) }()
+		time.Sleep(wait)
+		a.signal(t, syscall.SIGKILL)
+		err := <-done
+		a = startAgent(t)
+		if err := apply(renamed); err != nil {
+			t.Errorf("killed after %s, and asked again: %v\n%s", wait, err, a.logged())
+		}
+		got := stop()
+		t.Logf("killed after %s (%v): %v", wait, err, got)
+		for answer := range got {
+			if !strings.HasPrefix(answer, "308 https://") {
+				t.Errorf("killed after %s: %q", wait, answer)
+			}
+		}
+		if !trusts(roots, to, "443") {
+			t.Errorf("killed after %s: %s is not trusted", wait, to)
+		}
+		checkHealthy(t, spec)
+	}
+
+	// The first name goes to another site, which had one of its own.
+	mustApply(t, called(spec, "n2.test"))
+	other := phpSpec(t, "other.test", "8.4")
+	other.TLS.Mode = api.TLSLetsEncrypt
+	points(t, "other.test", publicIP)
+	mustApply(t, other)
+	put(t, other, "public/index.php", "<?php echo 'the other one';")
+	mustApply(t, called(other, "old.test"))
+	eventually(t, "the other site has the name", func() bool {
+		x, err := request("https://old.test/", nil)
+		return err == nil && x.body == "the other one" && trusts(roots, "old.test", "443")
+	})
+	if x := get(t, "https://n2.test/"); x.body != "n2.test /var/www/old.test/public" {
+		t.Errorf("the first site: %q", x.body)
+	}
+	mustRun(t, "site", "delete", "old.test", "--yes")
+	if exists("/var/www/other.test")() || !exists("/var/www/old.test")() {
+		t.Error("the wrong site was deleted")
+	}
+	mustDelete(t, spec)
+	if left, _ := simplePanel("backup", "list", "--site", "n2.test"); !strings.Contains(left, "There is no backup") && !strings.Contains(left, "called n2.test") {
+		t.Errorf("after the deletion: %s", left)
+	}
+}
