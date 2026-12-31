@@ -65,6 +65,8 @@ php wp-cli.phar --path=public search-replace '//OLD' '//NEW' --all-tables-with-p
 
 The first one fetches WP-CLI, the program of WordPress for the command line. The second one changes the address in all tables of this site, and says in how many places. Some page builders write addresses in another way and have a tool of their own for this.
 
+**Do it at once if only `www.` comes or goes**, for example from `example.com` to `www.example.com`. WordPress then sends everybody back to the name that it knows, and the server to the new one, so nobody gets in until you have run the commands. A browser that was there meanwhile can remember this until its cache is emptied.
+
 If you restore the databases from a backup that is older than the new name, the old address is back. Then the second command helps again.
 
 ## Mails

@@ -65,6 +65,8 @@ php wp-cli.phar --path=public search-replace '//OLD' '//NEW' --all-tables-with-p
 
 Pierwsze pobiera WP-CLI, program WordPressa do wiersza poleceń. Drugie zmienia adres we wszystkich tabelach tej witryny i mówi, w ilu miejscach. Niektóre kreatory stron zapisują adresy inaczej i mają do tego własne narzędzie.
 
+**Zrób to od razu, jeśli tylko dochodzi albo znika `www.`**, na przykład przy zmianie z `example.com` na `www.example.com`. WordPress odsyła wtedy wszystkich na nazwę, którą zna, a serwer na nową, więc nikt nie wejdzie, dopóki nie wykonasz poleceń. Przeglądarka, która była tam w tym czasie, może to pamiętać aż do wyczyszczenia jej pamięci podręcznej.
+
 Jeśli przywrócisz bazy danych z kopii zapasowej starszej niż nowa nazwa, wróci stary adres. Wtedy znów pomoże drugie polecenie.
 
 ## Maile

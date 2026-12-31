@@ -188,12 +188,14 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 
 	// With www, which WordPress takes for a matter of its own.
 	points(t, "www.blog.test", publicIP)
-	path = started(t, "with www", b.agree(t, site+"/name", send("www.blog.test", true), "blog.test gets the name www.blog.test"))
+	path = started(t, "with www", b.agree(t, site+"/name", send("www.blog.test", true), "sends everybody back to the old name until you have run the commands"))
 	if status, log := b.jobEnds(t, "with www", path); status != "Succeeded" {
 		t.Fatalf("with www: %s %q", status, log)
 	}
 	x := get(t, "https://www.blog.test/")
-	t.Logf("with www, before the commands: %d %s", x.status, fmt.Sprint(x.header))
+	if x.status != 301 || x.header.Get("Location") != "https://blog.test/" { // or the question says something that is not so
+		t.Errorf("with www, before the commands: %d %s", x.status, fmt.Sprint(x.header))
+	}
 	m := regexp.MustCompile(`(?s)<pre class="commands" id="step-commands">(.*?)</pre>`).FindStringSubmatch(b.get(t, path).body)
 	if m == nil {
 		t.Fatal("no commands")
