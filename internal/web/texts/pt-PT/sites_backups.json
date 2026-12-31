@@ -37,8 +37,8 @@
   "lacks_database": "Falta uma base de dados",
   "called": "Chamava-se então {name}",
 
-  "label": "{day}, {clock} UTC, {place}, ID {id}",
-  "label_with": "{day}, {clock} UTC, {place}, ID {id}, {remark}",
+  "label": "{time}, {place}, ID {id}",
+  "label_with": "{time}, {place}, ID {id}, {remark}",
   "two_remarks": "{first}, {second}",
   "in_text_local": "neste servidor",
   "in_text_remote": "na localização remota",

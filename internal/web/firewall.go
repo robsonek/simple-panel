@@ -83,7 +83,7 @@ func (f firewallForm) ForSSH() bool { return f.Kind == formSSH }
 
 // Protocols returns the choices.
 func (f firewallForm) Protocols() []option {
-	return []option{{"tcp", "TCP", f.Proto != "udp"}, {"udp", "UDP", f.Proto == "udp"}}
+	return []option{{Value: "tcp", Label: "TCP", Selected: f.Proto != "udp"}, {Value: "udp", Label: "UDP", Selected: f.Proto == "udp"}}
 }
 
 // networks returns who gets in, or nobody if that is everybody or if the form says at its field what is wrong.

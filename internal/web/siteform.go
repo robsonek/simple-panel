@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"golang.org/x/net/publicsuffix"
@@ -349,6 +350,7 @@ type option struct {
 	Value    string
 	Label    any // a text, or a string that is the same in every language
 	Selected bool
+	At       time.Time // a texts.Exact in the label, if it has one: no tag can be in there, and the browser shows it in its own zone
 }
 
 // Version is the one that is chosen for the form.
@@ -416,10 +418,10 @@ func (f siteForm) PHPOptions() []option {
 		if len(f.Versions) > 0 {
 			label = texts.Of("site_blocks.not_installed", "version", selected)
 		}
-		options = append(options, option{selected, label, true})
+		options = append(options, option{Value: selected, Label: label, Selected: true})
 	}
 	for _, v := range f.Versions {
-		options = append(options, option{v, v, v == selected})
+		options = append(options, option{Value: v, Label: v, Selected: v == selected})
 	}
 	return options
 }

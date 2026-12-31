@@ -223,18 +223,23 @@ func (b siteBackup) Where() texts.Text { return placeTitle(b.Place) }
 
 // label tells it from any other one, also of the same minute, within a sentence.
 func (b siteBackup) label() texts.Text {
-	place, day, clock := texts.Of("sites_backups.in_text_local"), texts.Day(b.Time.UTC()), b.Time.UTC().Format("15:04:05")
+	place, at := texts.Of("sites_backups.in_text_local"), texts.Exact(b.Time)
 	if b.Place == api.BackupRemote {
 		place = texts.Of("sites_backups.in_text_remote")
 	}
 	if len(b.inText) == 0 {
-		return texts.Of("sites_backups.label", "day", day, "clock", clock, "place", place, "id", b.Short())
+		return texts.Of("sites_backups.label", "time", at, "place", place, "id", b.Short())
 	}
 	remark := b.inText[0]
 	if len(b.inText) > 1 {
 		remark = texts.Of("sites_backups.two_remarks", "first", remark, "second", b.inText[1])
 	}
-	return texts.Of("sites_backups.label_with", "day", day, "clock", clock, "place", place, "id", b.Short(), "remark", remark)
+	return texts.Of("sites_backups.label_with", "time", at, "place", place, "id", b.Short(), "remark", remark)
+}
+
+// choice is the backup in a list to choose from.
+func (b siteBackup) choice(selected bool) option {
+	return option{Value: b.Value(), Label: b.label(), Selected: selected, At: b.Time}
 }
 
 func backupTime(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
@@ -334,7 +339,7 @@ func (s *server) renderSiteBackups(w http.ResponseWriter, r *http.Request, statu
 	}
 	tab.Runs = runsFor(list, tab.Missing != nil)
 	for i, b := range tab.Backups {
-		tab.Choices = append(tab.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && i == 0})
+		tab.Choices = append(tab.Choices, b.choice(b.Value() == chosen || chosen == "" && i == 0))
 	}
 	return s.renderSite(w, r, status, "sites_backups", site, notice, tab)
 }

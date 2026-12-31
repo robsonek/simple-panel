@@ -37,8 +37,8 @@
   "lacks_database": "Bir veritabanı eksik",
   "called": "O zamanki adı: {name}",
 
-  "label": "{day}, {clock} UTC, {place}, kimlik {id}",
-  "label_with": "{day}, {clock} UTC, {place}, kimlik {id}, {remark}",
+  "label": "{time}, {place}, kimlik {id}",
+  "label_with": "{time}, {place}, kimlik {id}, {remark}",
   "two_remarks": "{first}, {second}",
   "in_text_local": "bu sunucuda",
   "in_text_remote": "uzak konumda",

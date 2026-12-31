@@ -94,7 +94,7 @@ func restoreOf(domain ident.Domain, site *store.Site, list api.BackupList, chose
 	}
 	for _, snap := range list.Snapshots {
 		b := describeBackup(snap, domain, name)
-		m.Choices = append(m.Choices, option{b.Value(), b.label(), b.Value() == chosen || chosen == "" && snap.Place == first.Place && snap.ID == first.ID})
+		m.Choices = append(m.Choices, b.choice(b.Value() == chosen || chosen == "" && snap.Place == first.Place && snap.ID == first.ID))
 	}
 	earlier := slices.ContainsFunc(list.Snapshots, func(snap api.BackupSnapshot) bool { return snap.Reason == "" && snap.Time.Before(first.Time) })
 	switch {

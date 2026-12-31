@@ -242,7 +242,7 @@ func keptWhere(list api.BackupList) []keptIn {
 func intervals(now int) []option {
 	var options []option
 	for _, hours := range api.BackupHours {
-		options = append(options, option{strconv.Itoa(hours), intervalName(hours), hours == now})
+		options = append(options, option{Value: strconv.Itoa(hours), Label: intervalName(hours), Selected: hours == now})
 	}
 	return options
 }
