@@ -703,7 +703,7 @@ func TestARestoreThatBeginsBeforeTheExpiryIsSeen(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- s.forgetExpired(t.Context(), local, found, quiet) }()
+	go func() { done <- s.forgetExpired(t.Context(), local, found, nil, quiet) }()
 	for held := false; !held; {
 		if held, err = s.isHeld(expiryLock); err != nil {
 			t.Fatal(err)

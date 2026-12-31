@@ -291,12 +291,15 @@ func TestBackupOnANearlyFullDisk(t *testing.T) {
 	}
 
 	before := free()
-	out = mustDocumented(t, "sudo simple-panel backup retention --days 7", "--days 7", "--days 7 --weeks 0 --months 0 --yes")
+	out = mustDocumented(t, "sudo simple-panel backup retention --days 7 --once", "--days 7", "--days 7 --weeks 0 --months 0 --yes")
 	if after := free(); after < before+350 || !strings.Contains(out, "That has freed") {
 		t.Errorf("%d MB were free, and now %d", before, after)
 	}
 	if n := strings.Count(restic("snapshots", "--host", "shop.test"), "shop.test  "); n < 7 {
 		t.Errorf("%d backups are left", n)
+	}
+	if out := mustRun(t, "backup", "retention"); !strings.Contains(string(out), "Backups are kept for 14 days, and") {
+		t.Errorf("it has changed for how long backups are kept: %s", out)
 	}
 	mustDocumented(t, "sudo du -xh --max-depth=1 /var/www /var/backups /var/log /var/lib/mysql /var/lib | sort -h | tail -n 20")
 	mustDocumented(t, "sudo simple-panel site delete old.example.com --without-backup", "old.example.com", "old.test --yes")

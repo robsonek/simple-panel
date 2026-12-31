@@ -41,6 +41,8 @@ func TestBackupArguments(t *testing.T) {
 		{"retention --days 30", true},
 		{"retention", true},
 		{"retention --days 14 --weeks 8 --months 12 --yes", true},
+		{"retention --days 7 --once", true},
+		{"retention --once", false},
 		{"retention --days many", false},
 		{"retention --weeks", false},
 		{"retention --months 1.5", false},
@@ -142,7 +144,7 @@ func TestRecommendedBackupCommandsExist(t *testing.T) {
 			t.Fatal(err)
 		}
 		for line := range strings.Lines(string(data)) {
-			for _, word := range regexp.MustCompile(`--(days|weeks|months|only|yes)(?:[^a-z-]|$)`).FindAllStringSubmatch(line, -1) {
+			for _, word := range regexp.MustCompile(`--(days|weeks|months|once|yes)(?:[^a-z-]|$)`).FindAllStringSubmatch(line, -1) {
 				if !strings.HasPrefix(strings.TrimSpace(line), "//") && flags.Lookup(word[1]) == nil {
 					t.Errorf("%s: \"backup retention\" has no option --%s: %s", name, word[1], strings.TrimSpace(line))
 				}

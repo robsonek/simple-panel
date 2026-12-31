@@ -33,6 +33,6 @@
   "site_busy": "Outra alteração deste site ainda não terminou.",
   "site_changed_not_restored": "O site foi alterado nesse meio-tempo. Nada foi restaurado. Abra o site novamente.",
   "failed": "O painel não conseguiu fazer isso. O motivo está no log dele, no servidor.",
-  "disk_full": "O disco do servidor está cheio, por isso o painel não consegue gravar nada. Libere espaço por SSH, por exemplo mantendo menos backups: `sudo simple-panel backup retention --days 7`. O comando diz quantos serão excluídos antes de excluí-los.",
-  "disk_full_freed": "O disco do servidor está cheio, por isso o painel não consegue gravar nada. Ele acabou de liberar a pequena reserva que guarda para isso; tente o mesmo mais uma vez e depois desative ou exclua o que enche o disco. Se não funcionar, libere espaço por SSH, por exemplo mantendo menos backups: `sudo simple-panel backup retention --days 7`. O comando diz quantos serão excluídos antes de excluí-los."
+  "disk_full": "O disco do servidor está cheio, por isso o painel não consegue gravar nada. Libere espaço por SSH, por exemplo mantendo menos backups: `sudo simple-panel backup retention --days 7 --once`. O comando diz quantos serão excluídos antes de excluí-los.",
+  "disk_full_freed": "O disco do servidor está cheio, por isso o painel não consegue gravar nada. Ele acabou de liberar a pequena reserva que guarda para isso; tente o mesmo mais uma vez e depois desative ou exclua o que enche o disco. Se não funcionar, libere espaço por SSH, por exemplo mantendo menos backups: `sudo simple-panel backup retention --days 7 --once`. O comando diz quantos serão excluídos antes de excluí-los."
 }

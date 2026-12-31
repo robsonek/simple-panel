@@ -366,13 +366,13 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 
 Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacząć operację. Trzyma na to 8 MB, które zwalnia, gdy nic już nie da się zapisać: spróbuj wtedy jeszcze raz i wyłącz albo usuń witrynę, która zapełnia dysk. Gdy i to miejsce się skończy, zalogowana osoba może czytać strony jeszcze przez najwyżej godzinę, ale nikt nie może się zalogować, a po ponownym uruchomieniu panel pokazuje tylko stronę, która o tym mówi. Wszystko, co jest tu opisane, działa przez SSH, także wtedy. Gdy miejsce się znajdzie, panel uruchamia się sam.
 
-1. Przechowuj mniej kopii. To działa także na pełnym dysku. Polecenie podaje, ile kopii zniknie w każdym miejscu, i pyta o zgodę, a potem od razu usuwa te z serwera i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny, która jest na serwerze, zostaje:
+1. Usuń starsze kopie z serwera. To działa także na pełnym dysku. Polecenie podaje, ile kopii zniknie, i pyta o zgodę, a potem je usuwa i podaje, ile miejsca to zwolniło. Najnowsza kopia każdej witryny, która jest na serwerze, zostaje. Dzięki `--once` w zdalnym miejscu nic nie znika, a następne kopie są przechowywane tak długo jak dotąd:
 
    ```sh
-   sudo simple-panel backup retention --days 7
+   sudo simple-panel backup retention --days 7 --once
    ```
 
-   Kopie z tygodni i miesięcy zostają. `sudo simple-panel backup retention --weeks 0 --months 0` usuwa także je, na zawsze.
+   Kopie z tygodni i miesięcy zostają. `sudo simple-panel backup retention --weeks 0 --months 0 --once` usuwa z serwera także je, na zawsze.
 
 2. Jeśli to nie wystarczy, sprawdź, co zajmuje miejsce. Usuń duże pliki, których nikt nie potrzebuje, albo całe witryny:
 
@@ -383,10 +383,9 @@ Panel też potrzebuje trochę miejsca, żeby ktoś mógł się zalogować i zacz
 
    Drugie polecenie pyta o nazwę witryny i nie robi ostatniej kopii, która znów potrzebowałaby miejsca. Wcześniejsze kopie witryny zostają. Aby usunąć pojedyncze pliki witryny, zaloguj się jako jej użytkownik przez SFTP lub SSH. Witryna może nadać plikom dowolne nazwy, także takie, w których jest polecenie, więc nie wklejaj ich do powłoki roota.
 
-3. Gdy miejsce już jest, przywróć liczbę dni i zrób nową kopię. Pierwsze polecenie podało, jaka była wcześniej; jeśli nikt jej nie zmieniał, to 14.
+3. Gdy miejsce już jest, zrób nową kopię:
 
    ```sh
-   sudo simple-panel backup retention --days 14
    sudo simple-panel backup run
    ```
 

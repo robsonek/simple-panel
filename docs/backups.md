@@ -364,13 +364,13 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 
 The panel needs a little room as well, to let somebody sign in and to begin a job. It keeps 8 MB for that, which it frees when nothing can be stored any more: then try once more, and disable or delete the site that fills the disk. If that room is used up too, pages of somebody who is signed in can still be read for up to an hour, but nobody can sign in, and after a restart the panel only shows a page that says so. Everything here works over SSH, also then. The panel starts by itself once there is room.
 
-1. Keep fewer backups. This works on a disk that is full. It says how many go in each place and asks, then removes those on the server at once and says how much room that has made. The newest backup of every site that is on the server stays:
+1. Delete older backups on the server. This works on a disk that is full. It says how many go and asks, then removes them and says how much room that has made. The newest backup of every site that is on the server stays. Because of `--once`, nothing goes in the remote place, and the next backups are kept for as long as before:
 
    ```sh
-   sudo simple-panel backup retention --days 7
+   sudo simple-panel backup retention --days 7 --once
    ```
 
-   The weekly and monthly backups stay. `sudo simple-panel backup retention --weeks 0 --months 0` deletes those as well, for good.
+   The weekly and monthly backups stay. `sudo simple-panel backup retention --weeks 0 --months 0 --once` deletes those on the server as well, for good.
 
 2. If that is not enough, see what needs the space. Delete large files that nobody needs, or whole sites:
 
@@ -381,10 +381,9 @@ The panel needs a little room as well, to let somebody sign in and to begin a jo
 
    The second command asks for the name of the site, and makes no last backup, which would need space again. The earlier backups of the site stay. To delete single files of a site, log in as that site over SFTP or SSH. A site gives its files any name, also one that has a command in it, so do not paste such names into a shell of root.
 
-3. Once there is room, set the days back, and make a new backup. The first command has said what the number was before; it is 14 if you have never changed it.
+3. Once there is room, make a new backup:
 
    ```sh
-   sudo simple-panel backup retention --days 14
    sudo simple-panel backup run
    ```
 

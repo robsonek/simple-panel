@@ -34,6 +34,10 @@ const backupUsage = `usage: simple-panel backup setup [FLAGS]            add or 
                                                    months that have one, in every place;
                                                    what you leave out stays as it is.
                                                    Older ones go from this server now
+       simple-panel backup retention [--days N] [--weeks N] [--months N] --once [--yes]
+                                                   for a full disk: delete the others now,
+                                                   from this server only, and keep the
+                                                   numbers for later as they are
        simple-panel backup limit --hours N         give the backup of each site N hours in
                                                    each place, 6 unless you change it
        simple-panel backup unlock [--from local|remote] [--force]
@@ -218,9 +222,13 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 	flags.Func("days", "", number(&change.Days))
 	flags.Func("weeks", "", number(&change.Weeks))
 	flags.Func("months", "", number(&change.Months))
+	flags.BoolVar(&change.Once, "once", false, "")
 	sure := flags.Bool("yes", false, "")
 	if err := parseFlags(flags, args); err != nil {
 		return nil, err
+	}
+	if change.Once && change.Days == nil && change.Weeks == nil && change.Months == nil {
+		return nil, errors.New("say with --once how many days, weeks or months are to stay")
 	}
 	if change.Days == nil && change.Weeks == nil && change.Months == nil {
 		return func(ctx context.Context) error {
@@ -291,6 +299,9 @@ func said(change operations.RetentionChange) string {
 		if unit.n != nil {
 			all = append(all, fmt.Sprintf("%d %s", *unit.n, unit.name))
 		}
+	}
+	if change.Once {
+		all = append(all, "once, on this server")
 	}
 	return strings.Join(all, ", ")
 }
