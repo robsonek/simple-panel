@@ -14,7 +14,7 @@ var schema string
 
 // schemaVersion is what a database with this schema has as the user_version of SQLite. A program refuses one with
 // another version: before version 1.0 there is no way from one to the next.
-const schemaVersion = 101
+const schemaVersion = 102
 
 // makeSchema gives a new database its tables. All of them come at once, or none.
 func makeSchema(ctx context.Context, db *sql.DB) error {
