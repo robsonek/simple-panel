@@ -566,7 +566,7 @@ func TestRefusalDoesNotPromiseAnOpenPort(t *testing.T) {
 		h := ready(t)
 		h.write(move, "Port 2222\n")
 		breaks(h)
-		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "port 2222/tcp is not open in the firewall") || !strings.Contains(err.Error(), "Do not reload") || strings.Contains(err.Error(), "run: systemctl reload ssh") {
+		if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "port 2222/tcp is not open in the firewall") || !strings.Contains(err.Error(), "Do not reload") || strings.Contains(err.Error(), "systemctl reload ssh") {
 			t.Errorf("%s: %v", name, err)
 		}
 		h.start(h.root)
@@ -817,6 +817,64 @@ func TestLaterSetupHasSSHReadNothingOfOthers(t *testing.T) {
 		}
 		if h.loaded[sshService] != loaded || h.optional(sshDropIn) != before || slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "reload ssh") }) {
 			t.Errorf("%s: something about SSH was changed:\n%s", name, h.out)
+		}
+	}
+}
+
+// Nobody is told to have sshd read its files without hearing whom they let in, also if they have another port.
+func TestWhoeverIsToldToReloadSSHHearsWhomItLetsIn(t *testing.T) {
+	t.Parallel()
+	const (
+		own    = "/etc/ssh/sshd_config.d/70-own.conf"
+		no     = "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+		reload = "run: sudo systemctl reload ssh"
+	)
+	for name, tt := range map[string]struct {
+		confirmed bool
+		content   string
+		want      string // right before the advice
+	}{
+		"passwords":                    {false, "PermitRootLogin no\n", "With these files, SSH accepts passwords. "},
+		"passwords and root":           {false, "PermitRootLogin yes\n", "With these files, SSH accepts passwords, and root can log in (PermitRootLogin yes). "},
+		"root with a key":              {false, no + "PermitRootLogin prohibit-password\n", "With these files, root can log in (PermitRootLogin "},
+		"a block, although it is shut": {true, "Match User bob\nPasswordAuthentication yes\n", "With these files, " + own + ` allows "PasswordAuthentication yes" below "Match User bob". `},
+		"root with a password from somewhere": {false, "PermitRootLogin prohibit-password\nMatch Address 198.51.100.7/32\nPermitRootLogin yes\n",
+			own + ` allows "PermitRootLogin yes" below "Match Address 198.51.100.7/32". `},
+		"nobody more": {true, "MaxAuthTries 5\n", ""},
+	} {
+		for _, port := range []string{"", "Port 2222\n"} {
+			h := ready(t)
+			if tt.confirmed {
+				if err := h.ConfirmSSH(t.Context(), session()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				h.write("/etc/ssh/sshd_config.d/50-cloud-init.conf", "")
+			}
+			h.write(own, port+tt.content)
+			if port == "" { // but for the times, sshd is as its files say
+				h.systemctl([]string{"reload", sshService})
+				h.sshRead = time.Now().Add(-time.Hour)
+			}
+			text := fmt.Sprint(h.setup(answers()), h.out.String())
+			_, advice, _ := strings.Cut(text, tt.want)
+			if !strings.Contains(text, tt.want) || !strings.Contains(advice, reload+". Keep this session open until you have logged in with another one") || tt.want == "" && strings.Contains(text, "With these files") {
+				t.Errorf("%s, %q: %s", name, port, text)
+			}
+		}
+	}
+}
+
+// With another port as well, whoever would be locked out is not told to have sshd read that.
+func TestNobodyIsToldToReloadSSHThatWouldLockHimOut(t *testing.T) {
+	t.Parallel()
+	for _, port := range []string{"", "Port 2222\n"} {
+		h := ready(t)
+		h.write("/etc/ssh/sshd_config.d/70-own.conf", port+"DenyUsers admin\n")
+		h.sshRead = time.Now().Add(-time.Hour)
+		text := fmt.Sprint(h.setup(answers()), h.out.String())
+		if !strings.Contains(text, "Do not reload SSH or restart the server yet") || !strings.Contains(text, `"DenyUsers admin"`) || strings.Contains(text, "systemctl reload ssh") {
+			t.Errorf("%q: %s", port, text)
 		}
 	}
 }

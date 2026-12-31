@@ -48,7 +48,7 @@ func sshWarnings(ssh api.SSHStatus) (warnings []warning) {
 			texts.Of("warnings.ssh_other_port"), "sudo simple-panel setup")
 	case ssh.Stale:
 		add("ssh-old-config", "warning", stale,
-			texts.Of("warnings.ssh_stale_text"), "sudo systemctl reload ssh")
+			texts.Of("warnings.ssh_stale_text"), "sudo simple-panel setup")
 	}
 	if ssh.Down {
 		add("ssh-down", "danger", texts.Of("warnings.ssh_down"), texts.Of("warnings.ssh_down_text"), "sudo systemctl enable --now ssh.service; sudo systemctl status ssh.service")

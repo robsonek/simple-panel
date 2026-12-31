@@ -105,7 +105,7 @@
     "links": "#a-reverse-proxy #an-application-that-needs-more #if-something-is-refused #what-a-site-reaches backups.md#a-site-that-was-deleted certificates.md#if-no-certificate-comes deployment.md#why-the-reload-comes-last laravel.md laravel.md#mails logs.md own-settings.md own-settings.md#directives-for-nginx php.md#mails programs.md recovery.md#one-site-is-broken redis.md server.md#the-dashboard server.md#the-rules-for-the-network server.md#what-takes-space-on-the-disk status.md#your-own-site wordpress.md wordpress.md#mails"
   },
   "ssh.md": {
-    "english": "89babae8f6b2f4d63d7424c6d82dd739c4498b2d",
+    "english": "3f3a5ed32d2760773d5fefec50a1d6e96b51c107",
     "anchors": "ssh-and-sftp letting-somebody-in connecting what-a-session-can-do taking-access-away two-kinds-of-logins another-port-for-ssh if-you-cannot-connect nobody-gets-into-any-site",
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },

@@ -281,7 +281,7 @@ func TestAdministratorThatAMatchBlockRefuses(t *testing.T) {
 		want    []string // parts of the reason; nil if accepted
 		limit   string   // the warning, if accepted
 	}{
-		"denied":                    {conf: "Match User %s\nDenyUsers %s\n", want: []string{file, `"DenyUsers %s" below "Match User %s"`, "delete it", "systemctl reload ssh"}},
+		"denied":                    {conf: "Match User %s\nDenyUsers %s\n", want: []string{file, `"DenyUsers %s" below "Match User %s"`, "delete it", "sudo simple-panel setup"}},
 		"denied group":              {conf: "Match User %s\nDenyGroups %s x\n", want: []string{`"DenyGroups %s x" below "Match User %s"`, `"DenyGroups x"`}},
 		"others only":               {conf: "Match User %s\nAllowUsers bob\n", want: []string{`"AllowUsers bob" below "Match User %s"`, `"AllowUsers bob %s"`}},
 		"other groups":              {conf: "Match User %s\nAllowGroups wheel\n", want: []string{`"AllowGroups wheel" below "Match User %s"`, `"AllowGroups wheel %s"`}},
