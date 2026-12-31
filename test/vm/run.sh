@@ -19,7 +19,8 @@
 #
 # The clone gets cmd/simple-panel as /usr/bin/simple-panel; tests run as root.
 # For tests of the package and of the setup, see needs_packages, it also gets two
-# versions of the .deb in /tmp; for tests of install.sh, see needs_repos, signed
+# versions of the .deb in /tmp; for those of an update from a release, see
+# needs_released, also that one; for tests of install.sh, see needs_repos, signed
 # package repositories, which takes Docker and gpg on this machine; for tests of
 # certificates, see needs_pebble, the ACME server Pebble, which is kept in
 # dist/pebble; for tests of backups, see needs_s3, the S3 server versitygw, which is
@@ -206,6 +207,28 @@ build_packages() {
 	done
 }
 
+# needs_released TESTS tells whether these tests begin with the package of a release.
+needs_released() {
+	case $1 in
+	*UpgradeFrom*) ;;
+	*) return 1 ;;
+	esac
+}
+
+# build_released DIR puts the package of version 0.8.0 into DIR, the first one whose database comes along. It is made from its
+# tag, in a clone outside of this repository, by the script that has made the release.
+build_released() (
+	released=0.8.0
+	arch=$(guest_arch)
+	work=$(mktemp -d /tmp/sp-released.XXXXXX) || exit
+	trap 'rm -rf "$work"' EXIT
+	git clone --quiet --shared --no-checkout "$root" "$work/src" || exit
+	git -C "$work/src" checkout --quiet --detach "v$released" ||
+		die "there is no tag v$released here; get it with: git fetch --tags"
+	ARCH=$arch VERSION=$released OUT=$work "$work/src/scripts/build-deb.sh" &&
+		mv "$work/simple-panel_${released}_$arch.deb" "$1/simple-panel_released.deb"
+)
+
 # needs_repos TESTS tells whether these tests install from a repository.
 needs_repos() {
 	case $1 in
@@ -349,7 +372,7 @@ send_files() {
 	for more in installation backups recovery php-without-sury laravel deployment wordpress status own-settings server; do
 		files+=("$root/docs/$more.md")
 	done
-	for more in simple-panel_old.deb simple-panel_new.deb repos.tar pebble pebble-challtestsrv versitygw; do
+	for more in simple-panel_old.deb simple-panel_new.deb simple-panel_released.deb repos.tar pebble pebble-challtestsrv versitygw; do
 		[ ! -f "$2/$more" ] || files+=("$2/$more")
 	done
 	lima copy "${files[@]}" "$1:/tmp/"
@@ -571,6 +594,7 @@ run_tests() {
 	build_binaries "$build"
 	tests=$(selected "$@")
 	! needs_packages "$tests" || build_packages "$build"
+	! needs_released "$tests" || build_released "$build"
 	! needs_repos "$tests" || build_repos "$build"
 	! needs_pebble "$tests" || get_pebble "$build"
 	! needs_s3 "$tests" || get_s3 "$build"
