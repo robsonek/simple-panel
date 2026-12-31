@@ -103,5 +103,6 @@
   "accepted_not_stored": "The certificate was accepted, but the panel could not store that the site is to use it. The reason is in its log on the server. Below is what the server uses now.",
   "accepted_changed": "The certificate was accepted, but the site was changed meanwhile, so the panel has not stored that the site is to use it. Below is what the server uses now.",
   "accepted_busy": "The certificate was accepted, but another change of the site has not ended, so the panel has not stored that the site is to use it. That change may bring the previous certificate back. Below is what the server uses now.",
-  "ask_upload": "This uploads a certificate for {site}."
+  "ask_upload": "This uploads a certificate for {site}.",
+  "ask_hsts_ends": "Browsers are no longer told to open {site} only over https, and those that know it already go on until their 30 days are over."
 }

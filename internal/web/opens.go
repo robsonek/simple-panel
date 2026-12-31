@@ -157,7 +157,12 @@ func failedNoWider(site store.Site) bool {
 }
 
 // prepareSettings is for a form that sends all settings of a site, and that needs no code for its own sake.
-func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
+func (s *server) prepareSettings(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
+	return s.askAboutSettings(r, func(*api.TLSSpec) {})
+}
+
+// askAboutSettings is prepareSettings for a form that changes the certificate as change does. If that ends HSTS, it takes a code.
+func (s *server) askAboutSettings(r *http.Request, change func(*api.TLSSpec)) (description texts.Text, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
 		return nil, false, err
@@ -165,11 +170,19 @@ func (s *server) prepareSettings(w http.ResponseWriter, r *http.Request) (descri
 	if versionOf(r) != site.Version() || site.Status() == store.SiteWorking || s.lockReason(r.Context(), site) != nil {
 		return nil, true, nil // the form does nothing then, and says why
 	}
-	opens := s.opensOnServer(r.Context(), site, site.Spec, nil)
-	if len(opens) == 0 {
+	after := site.Spec
+	change(&after.TLS)
+	var lines []texts.Text
+	if endsHSTS(site.Spec.TLS, after.TLS) {
+		lines = append(lines, texts.Of("sites_tls.ask_hsts_ends", "site", site.Spec.Domain))
+	}
+	if opens := s.opensOnServer(r.Context(), site, after, nil); len(opens) > 0 {
+		lines = slices.Concat(lines, []texts.Text{texts.Of("sites_settings.ask_apply", "site", site.Spec.Domain)}, opens)
+	}
+	if len(lines) == 0 {
 		return nil, true, nil
 	}
-	return texts.Lines(append([]texts.Text{texts.Of("sites_settings.ask_apply", "site", site.Spec.Domain)}, opens...)...), true, nil
+	return texts.Lines(lines...), true, nil
 }
 
 // unread reports whether a form that says itself what it does has to say more first, because its job opens something else as

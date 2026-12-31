@@ -103,5 +103,6 @@
   "accepted_not_stored": "O certificado foi aceito, mas o painel não conseguiu registrar que o site deve usá-lo. O motivo está no log dele, no servidor. Abaixo está o que o servidor usa agora.",
   "accepted_changed": "O certificado foi aceito, mas o site foi alterado nesse meio-tempo, por isso o painel não registrou que o site deve usá-lo. Abaixo está o que o servidor usa agora.",
   "accepted_busy": "O certificado foi aceito, mas outra alteração do site não terminou, por isso o painel não registrou que o site deve usá-lo. Pode ser que essa alteração traga o certificado anterior de volta. Abaixo está o que o servidor usa agora.",
-  "ask_upload": "Isso envia um certificado para o site {site}."
+  "ask_upload": "Isso envia um certificado para o site {site}.",
+  "ask_hsts_ends": "Os navegadores não são mais informados de que devem abrir {site} somente por https, e os que já sabem continuam assim até o fim dos seus 30 dias."
 }
