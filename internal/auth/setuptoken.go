@@ -151,7 +151,7 @@ func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, passwor
 		return nil, ErrInvalidLogin
 	}
 	step, ok := TOTP{t.TOTPSecret}.Verify(normalizeCode(code), s.now(), 0)
-	if !ok {
+	if !ok || TooLong("", code) {
 		return nil, ErrSetupCode
 	}
 	hash, err := hashPassword(ctx, s.random, s.params, password)

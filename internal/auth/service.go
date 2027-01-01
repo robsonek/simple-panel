@@ -116,7 +116,7 @@ func (s *Service) Login(ctx context.Context, login, password, code string, addr 
 func (s *Service) logIn(ctx context.Context, u store.User, login, password, code string, addr netip.Addr, mark string) (*http.Cookie, error) {
 	// It would be refused without computing a hash, for any account alike, and
 	// the size of the limiter relies on every counted failure costing one.
-	if len(password) > maxPassword {
+	if TooLong(password, code) {
 		return nil, ErrInvalidCredentials
 	}
 	browser := s.knownBrowser(u, mark)
@@ -235,6 +235,9 @@ func (s *Service) changePassword(ctx context.Context, session *Session, current,
 // confirm is check for a user who is logged in, with the limit that applies to
 // one. The caller resets the limit once the code is used up.
 func (s *Service) confirm(ctx context.Context, live store.Session, password *string, code string) (store.Code, error) {
+	if TooLong("", code) { // whoever has a password looks at that first
+		return store.Code{}, ErrInvalidCredentials
+	}
 	owner := sessionOwner(live.TokenHash)
 	if !s.confirms.take(owner, s.now()) {
 		return store.Code{}, ErrTooManyAttempts

@@ -220,6 +220,18 @@ func TestLargeAndBrokenForms(t *testing.T) {
 	if res := p.post("/login", "login", strings.Repeat("x", maxBody)); res.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Errorf("large form: %d, want 413", res.StatusCode)
 	}
+	// Without a session, a form is small. The largest one that somebody can need still gets to its page.
+	link, longest := p.setupLink(""), strings.Repeat("%", 1024)
+	for path, fields := range map[string][]string{
+		"/login": {"login", strings.Repeat("a", 64), "password", longest, "code", strings.Repeat("%", 64)}, link: {"login", "second", "password", longest, "password2", longest, "code", "000000"}, "/login/passkey": {passkeyField, strings.Repeat("x", 5<<10)},
+	} {
+		if res := p.post(path, fields...); res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("the longest form at %s: %d, want 422", path, res.StatusCode)
+		}
+		if res := p.post(path, append(fields, "more", strings.Repeat("x", strangerBody))...); res.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Errorf("more at %s: %d, want 413", path, res.StatusCode)
+		}
+	}
 	r := httptest.NewRequest("POST", "/login", strings.NewReader("login=%zz"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if res := p.send(r); res.StatusCode != http.StatusBadRequest {

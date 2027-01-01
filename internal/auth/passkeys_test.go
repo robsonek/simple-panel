@@ -619,8 +619,8 @@ func TestAPasskeyNeedsThePasswordAndACode(t *testing.T) {
 	p.sleep(totpPeriod)
 	code = a.totp.Code(p.time)
 	for name, c := range map[string][2]string{
-		"nothing": {"", ""}, "no password": {"", code}, "a wrong password": {"wrong", code}, "no code": {a.password, ""},
-		"a passkey in place of the code": {a.password, p.signed(s, b, "add a passkey")},
+		"nothing": {"", ""}, "no password": {"", code}, "a wrong password": {"wrong", code}, "no code": {a.password, ""}, "a wrong code": {a.password, "000000"},
+		"a passkey in place of the code": {a.password, p.signed(s, b, "add a passkey")}, // which is too long to be counted
 	} {
 		if err := begin(c[0], c[1]); err != ErrInvalidCredentials {
 			t.Errorf("%s: %v", name, err)

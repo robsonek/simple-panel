@@ -255,6 +255,48 @@ func TestOverlongPasswordsDoNotFillTheLimiter(t *testing.T) {
 	p.login(a)
 }
 
+// A code that is longer than anybody can have is refused like a wrong one wherever one is taken, before the request waits for anything.
+func TestOverlongCodesAreNeverChecked(t *testing.T) {
+	p := newPanel(t)
+	a := p.account("admin")
+	s, _ := p.login(a)
+	p.sleep(totpPeriod)
+	code := a.totp.Code(p.time) + strings.Repeat(" ", maxCode) // without its spaces, it would be right
+	token := p.setupToken("admin")
+	pending, err := p.PendingSetup(t.Context(), token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.limiter = newLimiter(20)
+	release := occupyHashSlots(t) // whoever waits for one is never answered
+	defer release()
+	for i := range 100 {
+		if _, _, err := p.Login(t.Context(), fmt.Sprint("flood", i), goodPassword, code, addr4(i), ""); err != ErrInvalidCredentials {
+			t.Fatalf("sign-in %d: %v", i+1, err)
+		}
+	}
+	if n := len(p.limiter.accounts.entries); n != 0 {
+		t.Errorf("%d of them count", n)
+	}
+	for range maxFailures + 1 {
+		if err := p.Reauth(t.Context(), s, code); err != ErrInvalidCredentials {
+			t.Errorf("reauth: %v", err)
+		}
+	}
+	if _, err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", code); err != ErrInvalidCredentials {
+		t.Errorf("a new password: %v", err)
+	}
+	if _, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop", a.password, code); err != ErrInvalidCredentials {
+		t.Errorf("a new passkey: %v", err)
+	}
+	if _, _, err := p.RedeemSetupToken(t.Context(), token, "admin", goodPassword, pending.TOTP.Code(p.time)+strings.Repeat(" ", maxCode)); err != ErrSetupCode {
+		t.Errorf("a setup link: %v", err)
+	}
+	if err := p.Reauth(t.Context(), s, " "+a.recovery[0][:4]+" - "+a.recovery[0][5:]+"\n"); err != nil {
+		t.Errorf("a code as people type it: %v", err)
+	}
+}
+
 func TestUnknownAccountsAreLimitedToo(t *testing.T) {
 	p := newPanel(t)
 	for i := range 6 {
