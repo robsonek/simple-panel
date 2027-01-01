@@ -621,7 +621,8 @@ func TestUploadThatCouldNotBeStored(t *testing.T) {
 		if stored.Get("mode") != api.TLSCustom {
 			t.Fatalf("%s: the offer is %v", name, stored)
 		}
-		if res := p.confirm(p.submit(page+"/mode", stored)); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSCustom {
+		// The server has it already, so that takes no second code.
+		if res := p.submit(page+"/mode", stored); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSCustom {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}
 		p.finish(store.JobSucceeded, "")
