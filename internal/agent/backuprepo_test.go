@@ -124,6 +124,18 @@ func TestSetUpRemote(t *testing.T) {
 	}
 }
 
+// Whoever can write into a place chooses the hosts of its snapshots, and root reads the list.
+func TestOnlySitesAreFoundInARemotePlace(t *testing.T) {
+	s, r, _ := backupServer(t)
+	r.repos[remoteAddress] = &fakeRepo{password: "old key", snapshots: []fakeSnapshot{
+		madeAt(panelHost, "", s.now()), madeAt("shop.test", "", s.now()), madeAt("\x1b]0;title\a\x1b[2Jevil", "", s.now()), madeAt("a.test\nb.test", "", s.now()),
+	}}
+	result, err := s.SetUpRemote(t.Context(), RemoteOptions{Config: s3Config(), RecoveryKey: "old key"}, quiet)
+	if err != nil || len(result.Sites) != 1 || result.Sites[0].Domain != "shop.test" {
+		t.Errorf("%+v, %v", result, err)
+	}
+}
+
 func TestAppendOnlyStaysUntilSomebodySaysOtherwise(t *testing.T) {
 	s, _, _ := backupServer(t)
 	set := func(appendOnly, keep bool) bool {

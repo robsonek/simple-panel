@@ -12,6 +12,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -144,7 +145,7 @@ func (s *Setup) RemoveGate(ctx context.Context) error {
 // was done counts more, so an error is only told.
 func (s *Setup) audit(ctx context.Context, action, target string) {
 	if _, err := s.asPanel(ctx, "audit", "--", action, target); err != nil {
-		fmt.Fprintf(s.out, "Warning: this is not in the audit log of the panel: %v\n", err)
+		fmt.Fprintf(s.out, "Warning: this is not in the audit log of the panel: %s\n", status.Plain(err.Error()))
 	}
 }
 

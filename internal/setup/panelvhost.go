@@ -18,6 +18,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/cloudflare"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -365,7 +366,7 @@ func (s *Setup) askAgent(ctx context.Context) error {
 }
 
 // asPanel runs this program as the user of the panel, who owns the database.
-// Files that root creates there would keep the panel out.
+// Files that root creates there would keep the panel out. What it says can be printed: root does not trust the panel either.
 func (s *Setup) asPanel(ctx context.Context, args ...string) (string, error) {
 	user, err := s.lookup(api.PanelUser)
 	if err != nil {
@@ -377,5 +378,5 @@ func (s *Setup) asPanel(ctx context.Context, args ...string) (string, error) {
 	res, err := s.run.Run(ctx, sysrun.Cmd{
 		Path: "/usr/bin/simple-panel", Args: args, As: &sysrun.Cred{UID: uint32(user.uid), GID: uint32(user.gid)},
 	})
-	return strings.TrimSpace(res.Stdout), withStderr(err)
+	return strings.TrimSpace(status.Plain(res.Stdout)), withStderr(err)
 }

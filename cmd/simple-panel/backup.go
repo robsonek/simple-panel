@@ -257,7 +257,7 @@ func backupRetention(args []string, stdout io.Writer, flags *flag.FlagSet) (func
 		return func(ctx context.Context) error {
 			plan, err := operations.New(sysrun.Exec{}).PlanRetention(ctx, change)
 			if err == nil {
-				fmt.Fprintln(stdout, strings.Join(plan.Describe(), "\n"))
+				fmt.Fprintln(stdout, status.Plain(strings.Join(plan.Describe(), "\n"))) // with what a place has answered
 			}
 			return err
 		}, nil
@@ -300,7 +300,7 @@ func changeRetention(ctx context.Context, a keeper, change operations.RetentionC
 		if question == "" || question == confirmed {
 			break
 		}
-		fmt.Fprintln(stdout, question)
+		fmt.Fprintln(stdout, status.Plain(question)) // with what a place has answered
 		if sure {
 			break
 		}
