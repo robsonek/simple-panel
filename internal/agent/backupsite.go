@@ -264,7 +264,7 @@ func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path strin
 		if err != nil {
 			return err
 		}
-		p(fmt.Sprintf("Leaving out the view %s of %s, which uses something that does not exist", tail(string(view)), name))
+		p(fmt.Sprintf("Leaving out the view %q of %s, which uses something that does not exist", view, name))
 		args = append(args, "--ignore-table="+name+"."+string(view))
 	}
 	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

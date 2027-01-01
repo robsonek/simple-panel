@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/robsonek/simple-panel/internal/store"
 )
 
 func TestChangePassword(t *testing.T) {
@@ -63,6 +66,48 @@ func TestChangePasswordIsLimited(t *testing.T) {
 		t.Errorf("%d %s", res.StatusCode, res.text())
 	}
 	p.wantAudit("admin | password.change | admin | " + clientIP + " | too many attempts")
+}
+
+// Somebody has a copy of a session, and enters wrong codes again and again. Its owner ends it with a new password all the same.
+func TestACopiedSessionDoesNotKeepItsOwnerFromEndingIt(t *testing.T) {
+	p := newServerPanel(t)
+	copied := p.cookie
+	p.signIn()
+	own := p.cookie
+	wrong := func() {
+		t.Helper()
+		p.cookie = copied
+		var res response
+		for range 6 {
+			res = p.post("/server/reboot", "boot", "one", codeField, "000000")
+		}
+		if res.StatusCode != http.StatusTooManyRequests {
+			t.Errorf("the sixth wrong code: %d", res.StatusCode)
+		}
+		p.cookie = own
+	}
+	for range 3 {
+		wrong()
+		p.time = p.time.Add(15*time.Minute + time.Second)
+		p.get("/")
+	}
+	wrong()
+	if res := p.confirm(p.post("/server/reboot", "boot", "one")); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("the owner confirms something: %d %s", res.StatusCode, res.text())
+	}
+	p.finish(store.JobFailed, "")
+	p.cookie = copied
+	if res := p.post("/server/reboot", "boot", "one", codeField, p.code()); res.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("the code of the owner gives the copy new attempts: %d", res.StatusCode)
+	}
+	p.cookie = own
+	if res := p.post("/account/password", "current", p.password, "password", "another good password", "password2", "another good password", "code", p.code()); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("a new password: %d %s", res.StatusCode, res.text())
+	}
+	p.cookie = copied
+	if res := p.get("/"); !res.redirectsTo("/login") {
+		t.Errorf("the copy still works: %d", res.StatusCode)
+	}
 }
 
 func TestAllAccountsAreListed(t *testing.T) {

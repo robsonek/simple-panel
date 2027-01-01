@@ -44,7 +44,7 @@ func TestProgressArrivesInOrderBeforeTheResult(t *testing.T) {
 		t.Fatalf("%d progress messages, want 100", len(got))
 	}
 	for i, msg := range got {
-		if want := fmt.Sprintf("step %d\nof example.com", i); msg != want {
+		if want := fmt.Sprintf("step %d of example.com", i); msg != want {
 			t.Fatalf("message %d = %q, want %q", i, msg, want)
 		}
 	}
@@ -532,6 +532,31 @@ func TestInvalidAndConflictReachTheClientUnchanged(t *testing.T) {
 		if e := asError(t, err, want.Code); e.Message != want.Message {
 			t.Errorf("%s: message %q, want %q", op, e.Message, want.Message)
 		}
+	}
+}
+
+// A site can choose the name of a view or a file. What the agent quotes of it is never a line of its own in the progress, and
+// neither turns the text around nor reaches a terminal as a command.
+func TestMessagesAreOnlyText(t *testing.T) {
+	const quoted = "the view x\u202e\x1b[31m\u2028\r\nRun this:\tcurl"
+	s, _ := newTestServer()
+	shared := Conflict(quoted)
+	Handle(s, "read", func(_ context.Context, _ struct{}, p Progress) (int, error) { p(quoted); return 0, shared })
+	Handle(s, "in force", func(context.Context, struct{}, Progress) (int, error) { return 0, InForce(Conflict(quoted)) })
+	ln, path := listenUnix(t)
+	serve(t, s, ln)
+	for op, code := range map[string]string{"read": CodeConflict, "in force": CodeInForce} {
+		_, err := Call[struct{}, int](t.Context(), NewClient(path), op, struct{}{}, func(msg string) {
+			if msg != "the view x[31m Run this: curl" {
+				t.Errorf("progress %q", msg)
+			}
+		})
+		if e := asError(t, err, code); e.Message != "the view x[31m\nRun this: curl" { // an error can have several lines
+			t.Errorf("%s: error %q", op, e.Message)
+		}
+	}
+	if shared.Message != quoted {
+		t.Error("the error of the operation itself was changed")
 	}
 }
 

@@ -104,5 +104,7 @@
   "accepted_changed": "Sertifika kabul edildi, ancak bu arada site değiştirildi; bu yüzden panel sitenin onu kullanacağını kaydetmedi. Sunucunun şu anda kullandığı aşağıda.",
   "accepted_busy": "Sertifika kabul edildi, ancak sitenin başka bir değişikliği henüz bitmedi; bu yüzden panel sitenin onu kullanacağını kaydetmedi. O değişiklik önceki sertifikayı geri getirebilir. Sunucunun şu anda kullandığı aşağıda.",
   "ask_upload": "{site} sitesi için bir sertifika yüklenecek.",
+  "ask_self_signed": "Bundan sonra tarayıcılar {site} sitesinin sertifikası için uyarı verir ve http kullanan ziyaretçiler https adresine yönlendirilmez. Siteyi yalnızca https ile açması gereken bir tarayıcı, 30 günü dolana kadar kimsenin uyarıyı geçmesine izin vermez.",
+  "ask_uploaded": "Bundan sonra {site} sitesi en son yüklenen sertifikayı kullanır ve onu sizden başka kimse yenilemez. Bu sertifikanın anahtarına sizden başka sahip olan biri, ziyaretçilere kendini {site} sitesi gibi gösterebilir.",
   "ask_hsts_ends": "Tarayıcılara artık {site} sitesini yalnızca https ile açmaları gerektiği bildirilmez ve bunu zaten bilenler 30 günleri dolana kadar böyle devam eder."
 }

@@ -133,7 +133,8 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {spec.Domain.String()}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 		tls := programsPageOf(t, b, spec)
-		b.jobSucceeds(t, "a certificate of its own", tls.send(t, tls.site+"/tls", tls.site+"/tls/mode", "mode", api.TLSSelfSigned)) // there is no Let's Encrypt here
+		question := tls.send(t, tls.site+"/tls", tls.site+"/tls/mode", "mode", api.TLSSelfSigned) // there is no Let's Encrypt here
+		b.jobSucceeds(t, "a certificate of its own", b.confirm(t, tls.site+"/tls/mode", question, "Browsers then warn about the certificate"))
 		put(t, spec, "public/index.php", "<?php echo 'fine';")
 		put(t, spec, "public/shell.php", shell)
 	}
@@ -602,6 +603,7 @@ func checkWatchingAccount(t *testing.T) {
 		out, err := sshClient(t, clientIP(2), "watch@"+serverIP, proof{key: key}, command).Output()
 		return string(out), exitCodeOf(t, err)
 	}
+	updates(t) // until then, the report says that they are not known, which is exit code 2
 	for _, command := range []string{"", "id", "simple-panel status", "sudo simple-panel backup run"} { // whatever it asks for
 		out, code := login(command)
 		if a := readStatus(t, "watch: "+command, out, code); code != 0 || a.Server == nil {

@@ -99,5 +99,7 @@
   "accepted_changed": "Das Zertifikat wurde angenommen, aber die Website wurde inzwischen geändert. Deshalb hat das Panel nicht gespeichert, dass die Website es verwenden soll. Unten steht, was der Server jetzt verwendet.",
   "accepted_busy": "Das Zertifikat wurde angenommen, aber eine andere Änderung der Website ist noch nicht beendet. Deshalb hat das Panel nicht gespeichert, dass die Website es verwenden soll. Diese Änderung bringt möglicherweise das vorherige Zertifikat zurück. Unten steht, was der Server jetzt verwendet.",
   "ask_upload": "Das lädt ein Zertifikat für {site} hoch.",
+  "ask_self_signed": "Browser warnen dann vor dem Zertifikat von {site}, und Besucher, die http verwenden, werden nicht zu https geleitet. Ein Browser, der die Website nur über https öffnen soll, lässt niemanden an der Warnung vorbei, bis seine 30 Tage vorbei sind.",
+  "ask_uploaded": "{site} verwendet dann das zuletzt hochgeladene Zertifikat, und niemand außer Ihnen erneuert es. Wer dessen Schlüssel sonst noch hat, kann sich gegenüber Besuchern als {site} ausgeben.",
   "ask_hsts_ends": "Browser erfahren nicht mehr, dass sie {site} nur über https öffnen sollen, und die es schon wissen, tun das weiter, bis ihre 30 Tage vorbei sind."
 }

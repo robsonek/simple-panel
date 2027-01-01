@@ -17,6 +17,6 @@ func runUpdates(ctx context.Context, args []string, stdout, stderr io.Writer) in
 		return 2
 	}
 	return asRoot(ctx, "run-updates", stderr, func(ctx context.Context) error {
-		return operations.New(sysrun.Exec{}).RunUpdates(ctx, args[0], func(line string) { fmt.Fprintln(stdout, line) })
+		return operations.New(sysrun.Exec{}).RunUpdates(ctx, args[0], printTo(stdout))
 	})
 }

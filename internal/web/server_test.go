@@ -702,7 +702,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/delete":                 always,
 		"POST /sites/{id}/php":                    sometimes, // the same as apply
 		"POST /sites/{id}/tls/issue":              never,
-		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply, and if it ends HSTS
+		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply, and unless it leads to Let's Encrypt
 		"POST /sites/{id}/tls/hsts":               sometimes, // the same as apply, and to turn it off
 		"POST /sites/{id}/tls/upload":             always,
 		"POST /sites/{id}/access":                 sometimes, // see accessOpens
@@ -717,9 +717,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/databases/direct/password": always,
 		"POST /sites/{id}/databases/direct/off":      never,
 
-		"POST /sites/{id}/redis":                  asked, // if one that is there would lose jobs. A new one is empty, and only the site reaches it
-		"POST /sites/{id}/redis/apply":            asked, // only what somebody has confirmed before
-		"POST /sites/{id}/redis/{name}":           asked, // if jobs can be lost, which the site can do itself
+		"POST /sites/{id}/redis":                  sometimes, // if one that is there can lose jobs by it. A new one is empty, and only the site reaches it
+		"POST /sites/{id}/redis/apply":            sometimes, // the same. The rest is only what somebody has confirmed before
+		"POST /sites/{id}/redis/{name}":           sometimes, // if jobs and sessions can be lost by it, see redisLoses
 		"POST /sites/{id}/redis/{name}/remove":    always,
 		"POST /sites/{id}/cron":                   always,
 		"POST /sites/{id}/cron/apply":             asked, // only what somebody has confirmed before

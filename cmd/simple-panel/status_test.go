@@ -128,6 +128,18 @@ func TestStatusForRoot(t *testing.T) {
 	}
 }
 
+// The program that looks runs as the panel, which root does not trust.
+func TestWhatTheLookSaysAboutItsFailureIsText(t *testing.T) {
+	fake := &sysruntest.Fake{Handle: func(sysruntest.Call) (sysrun.Result, error) {
+		return sysrun.Result{}, &sysrun.ExitError{Cmd: "x", Code: 1, Stderr: "no\x1b[2J \u202edatabase\n"}
+	}}
+	var stderr bytes.Buffer
+	rootStatus{run: fake, as: sysrun.Cred{UID: 990, GID: 990}}.report(t.Context(), []string{"site", "a.test"}, false, io.Discard, &stderr)
+	if !strings.HasSuffix(stderr.String(), "\nno[2J database\n") {
+		t.Errorf("%q", stderr.String())
+	}
+}
+
 // Without --json the same is there as text, and about a site nobody asks how the web interface does.
 func TestStatusOfOneSiteForRoot(t *testing.T) {
 	fake := &sysruntest.Fake{Handle: func(c sysruntest.Call) (sysrun.Result, error) {

@@ -671,7 +671,7 @@ func TestTheLastPlaceIsKeptWhileThePasswordIsChecked(t *testing.T) {
 			case <-time.After(time.Millisecond):
 			}
 			p.confirms.mu.Lock()
-			checking = len(p.confirms.accounts.entries) > 0
+			checking = len(p.confirms.owners.entries) > 0
 			p.confirms.mu.Unlock()
 		}
 		if p.challenges.add(challenge{owner: "somebody else"}, p.time) {
@@ -683,7 +683,7 @@ func TestTheLastPlaceIsKeptWhileThePasswordIsChecked(t *testing.T) {
 		}
 		release()
 		<-done
-		p.confirms.reset(a.login)
+		p.confirms.reset(s.ID())
 		return asked, err
 	}
 	fill := func() {

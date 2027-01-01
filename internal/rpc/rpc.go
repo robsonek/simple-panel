@@ -44,9 +44,9 @@ const (
 	shutdownGrace = 30 * time.Second // for running Handle operations when Serve is stopped
 )
 
-// Progress reports a step of an operation to the client. It never fails and may
-// be called from several goroutines. Messages for a client that has left or
-// does not keep up are dropped.
+// Progress reports a step of an operation to the client, which gets it as one
+// line. It never fails and may be called from several goroutines. Messages for a
+// client that has left or does not keep up are dropped.
 type Progress func(msg string)
 
 // Values of Error.Code.

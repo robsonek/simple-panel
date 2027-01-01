@@ -5,7 +5,7 @@
     "links": "access.md#lost-access backups.md backups.md#the-disk-is-full deployment.md installation.md installation.md#two-steps-that-make-the-server-safe laravel.md notifications.md programs.md recovery.md redis.md sites.md#adding-a-site sites.md#if-a-site-does-not-work ssh.md#two-kinds-of-logins wordpress.md"
   },
   "access.md": {
-    "english": "394974b84649b2618b7faae19d38b1e7683ff9e3",
+    "english": "8ab5ca02187aa48360f805989e8a8c6e12cb99d5",
     "anchors": "signing-in-and-access signing-in authentication-codes new-recovery-codes passkeys a-lost-device a-passkey-that-you-do-not-know your-account lost-access the-keys-of-the-administrator another-emergency-password a-lost-key a-password-in-front-of-the-panel addresses-that-are-not-asked-for-it letting-only-some-addresses-in where-the-panel-answers another-domain commands-on-the-server what-php-reports",
     "links": "#a-lost-device #a-lost-key #a-passkey-that-you-do-not-know #a-password-in-front-of-the-panel #addresses-that-are-not-asked-for-it #another-domain #letting-only-some-addresses-in #lost-access #passkeys #what-php-reports #where-the-panel-answers backups.md deployment.md#why-the-reload-comes-last firewall.md#who-reaches-ssh notifications.md own-settings.md programs.md recovery.md#after-a-recovery security.md#what-remains status.md"
   },
@@ -15,7 +15,7 @@
     "links": "#removing-backups-by-hand #the-disk-is-full #when-a-backup-fails notifications.md programs.md programs.md#pausing-a-program-from-the-site recovery.md recovery.md#reading-a-backup-without-the-panel redis.md#backups-and-restores server.md#the-rules-for-the-network sites.md#a-reverse-proxy sites.md#what-a-site-reaches"
   },
   "certificates.md": {
-    "english": "7f43667646f05b83c9eb75a6ce66d60f24ccc390",
+    "english": "2c0ddfe91ad9465f6a623f36dce652892cf74235",
     "anchors": "certificates getting-a-certificate what-the-tab-says if-no-certificate-comes if-cloudflare-has-no-certificate another-certificate only-https the-kind-of-key the-certificate-of-the-panel",
     "links": "#if-cloudflare-has-no-certificate access.md#another-domain notifications.md own-settings.md#directives-for-nginx"
   },
@@ -85,7 +85,7 @@
     "links": "#after-a-recovery #one-site-is-broken #only-the-old-disk #only-the-remote-storage #reading-a-backup-without-the-panel access.md#a-password-in-front-of-the-panel backups.md#a-site-that-was-deleted backups.md#where-backups-are-and-for-how-long notifications.md#setting-them-up redis.md#backups-and-restores"
   },
   "redis.md": {
-    "english": "c85347cc50ce3f8b77da5c2c3dc67c9e65192960",
+    "english": "339571edb3940ea0f8de970635b31202170c0096",
     "anchors": "redis adding-redis one-or-two how-much-memory what-the-states-mean updates backups-and-restores removing-it looking-into-it a-redis-of-your-own if-something-does-not-work",
     "links": "#how-much-memory #if-something-does-not-work laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#without-redis-again php.md#limits-of-a-site programs.md server.md#updates server.md#what-the-setup-sets ssh.md wordpress.md#a-faster-site-with-redis"
   },

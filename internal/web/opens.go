@@ -158,11 +158,12 @@ func failedNoWider(site store.Site) bool {
 
 // prepareSettings is for a form that sends all settings of a site, and that needs no code for its own sake.
 func (s *server) prepareSettings(_ http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
-	return s.askAboutSettings(r, func(*api.TLSSpec) {})
+	return s.askAboutSettings(r, func(store.Site) texts.Text { return nil })
 }
 
-// askAboutSettings is prepareSettings for a form that changes the certificate as change does. If that ends HSTS, it takes a code.
-func (s *server) askAboutSettings(r *http.Request, change func(*api.TLSSpec)) (description texts.Text, ok bool, err error) {
+// askAboutSettings is prepareSettings for a form about https. weakens says what it takes away from the site, or nil: that takes a
+// code as well.
+func (s *server) askAboutSettings(r *http.Request, weakens func(store.Site) texts.Text) (description texts.Text, ok bool, err error) {
 	site, err := s.siteOf(r)
 	if err != nil {
 		return nil, false, err
@@ -170,13 +171,11 @@ func (s *server) askAboutSettings(r *http.Request, change func(*api.TLSSpec)) (d
 	if versionOf(r) != site.Version() || site.Status() == store.SiteWorking || s.lockReason(r.Context(), site) != nil {
 		return nil, true, nil // the form does nothing then, and says why
 	}
-	after := site.Spec
-	change(&after.TLS)
 	var lines []texts.Text
-	if endsHSTS(site.Spec.TLS, after.TLS) {
-		lines = append(lines, texts.Of("sites_tls.ask_hsts_ends", "site", site.Spec.Name()))
+	if weaker := weakens(site); weaker != nil {
+		lines = append(lines, weaker)
 	}
-	if opens := s.opensOnServer(r.Context(), site, after, nil); len(opens) > 0 {
+	if opens := s.opensOnServer(r.Context(), site, site.Spec, nil); len(opens) > 0 {
 		lines = slices.Concat(lines, []texts.Text{texts.Of("sites_settings.ask_apply", "site", site.Spec.Name())}, opens)
 	}
 	if len(lines) == 0 {

@@ -400,9 +400,10 @@ func TestSessionAttemptsAreLimitedOnTheirOwn(t *testing.T) {
 	if err := p.Reauth(t.Context(), bystander, b.totp.Code(p.time)); err != nil {
 		t.Errorf("another account from the same address: %v", err)
 	}
-	// A login works, and does not give whoever holds a session new attempts.
-	if _, _, err := p.Login(t.Context(), a.login, a.password, code, home, ""); err != nil {
-		t.Errorf("login: %v", err)
+	// Another session of the account has its own, and neither its login nor its success gives this one new attempts.
+	own, _ := p.login(a)
+	if err := p.Reauth(t.Context(), own, a.recovery[1]); err != nil {
+		t.Errorf("reauth in another session: %v", err)
 	}
 	if err := p.Reauth(t.Context(), s, a.recovery[0]); err != ErrTooManyAttempts {
 		t.Errorf("reauth after a login: %v", err)

@@ -114,7 +114,7 @@ func (r rootStatus) report(ctx context.Context, question []string, asJSON bool, 
 	if err != nil {
 		fmt.Fprintf(stderr, "simple-panel status: %v\n", err)
 		if exit, ok := errors.AsType[*sysrun.ExitError](err); ok {
-			fmt.Fprint(stderr, exit.Stderr)
+			fmt.Fprint(stderr, status.Plain(exit.Stderr))
 		}
 		about := status.AboutServer
 		if len(question) > 1 {

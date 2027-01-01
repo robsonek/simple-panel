@@ -1131,8 +1131,8 @@ func (a *Agent) SetUpRemote(ctx context.Context, o RemoteOptions, p rpc.Progress
 	}
 	sites := map[string]StoredSite{}
 	for _, snap := range snaps { // the newest last
-		if snap.Host != panelHost {
-			sites[snap.Host] = StoredSite{snap.Host, snap.Time, snap.deleted()}
+		if domain, err := ident.ParseDomain(snap.Host); err == nil && snap.Host != panelHost { // as in Snapshots: whoever writes there chooses it
+			sites[snap.Host] = StoredSite{domain.String(), snap.Time, snap.deleted()}
 		}
 	}
 	for _, site := range sites {

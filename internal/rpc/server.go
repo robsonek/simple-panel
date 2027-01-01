@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/status"
 )
 
 // Server runs registered operations for one user.
@@ -442,13 +443,19 @@ func recoverTo(err *error) {
 	}
 }
 
-// report logs the outcome of an operation and returns the error for the client, or nil.
+// report logs the outcome of an operation and returns the error for the client, or nil. Its message can quote a site, so nothing
+// in it changes the order of the text or how a terminal shows it. It can have several lines: some errors say below the reason what
+// helps, and some have all that a program has said.
 func (s *Server) report(name string, d time.Duration, err error) *Error {
 	e := s.logged(name, d, err)
-	if _, ok := err.(*inForce); ok { //nolint:errorlint // InForce is the last that is said of an error, and errors.As can panic, see reported
-		return &Error{Code: CodeInForce, Message: e.Message}
+	if e == nil {
+		return nil
 	}
-	return e
+	code := e.Code
+	if _, ok := err.(*inForce); ok { //nolint:errorlint // InForce is the last that is said of an error, and errors.As can panic, see reported
+		code = CodeInForce
+	}
+	return &Error{Code: code, Message: status.Plain(e.Message)}
 }
 
 // logged is report with the code that the error has. It logs no messages except those of failures, because they may repeat
@@ -499,13 +506,16 @@ type answer struct {
 }
 
 // progress may make the operation wait for the client, but for no more than
-// writeTimeout over all messages: the operation may hold the lock.
+// writeTimeout over all messages: the operation may hold the lock. A message is
+// one line, also if it quotes a site, which could pass a line of its own off as
+// one of the panel.
 func (a *answer) progress(msg string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.noProgress {
 		return
 	}
+	msg = status.Line(msg)
 	line := encode(response{Progress: &msg})
 	start := time.Now()
 	a.conn.SetWriteDeadline(start.Add(a.progressTime))
