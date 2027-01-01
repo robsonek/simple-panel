@@ -22,9 +22,10 @@ RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=restart
 
 # In ordinary use it takes up to 250 MB, most of it for passwords. Strangers from many networks at once can have it hold thousands
-# of requests for ten seconds. Then it has to start again, and not the sites, which would go first when all memory is gone. It gets
-# no swap either, or it would fill that before and slow everybody else down.
-MemoryMax=50%
+# of requests for ten seconds. Then it has to start again. That keeps the sites out of it only while the server has clearly more
+# than this left: once all memory is gone, they go first. It gets no swap either, or it would fill that before and slow everybody
+# else down.
+MemoryMax=512M
 MemorySwapMax=0
 
 NoNewPrivileges=yes

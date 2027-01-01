@@ -353,6 +353,11 @@ func TestPackageInstall(t *testing.T) {
 			t.Errorf("%s of the agent = %s, want %s", name, got, want)
 		}
 	}
+	for name, want := range map[string]string{"MemoryMax": strconv.Itoa(512 << 20), "MemorySwapMax": "0", "Restart": "on-failure"} {
+		if got := property(t, serveUnit, name); got != want {
+			t.Errorf("%s of the panel = %s, want %s", name, got, want)
+		}
+	}
 	if got := processStatus(t, property(t, agentUnit, "MainPID"))["NoNewPrivs"]; !slices.Equal(got, []string{"1"}) {
 		t.Errorf("NoNewPrivs of the agent = %v", got)
 	}
