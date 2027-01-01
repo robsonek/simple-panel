@@ -525,7 +525,7 @@ type siteOutcome struct {
 func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome siteOutcome, p rpc.Progress) error {
 	err, excused := outcome.err, false
 	stateErr := a.changePlace(r, func(_ *backupState, place *placeState) error {
-		accts, accountsErr := a.loadAccounts() // not before the lock that this is called with
+		accts, accountsErr := a.loadAccounts() // read under the lock of the state, or it could be that of an earlier site
 		if accountsErr != nil {
 			return accountsErr
 		}

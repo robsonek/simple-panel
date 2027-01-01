@@ -99,6 +99,7 @@
   "accepted_changed": "Het certificaat is geaccepteerd, maar de website is intussen gewijzigd, dus het paneel heeft niet opgeslagen dat de website het moet gebruiken. Hieronder staat wat de server nu gebruikt.",
   "accepted_busy": "Het certificaat is geaccepteerd, maar een andere wijziging van de website is nog niet afgelopen, dus het paneel heeft niet opgeslagen dat de website het moet gebruiken. Die wijziging brengt mogelijk het vorige certificaat terug. Hieronder staat wat de server nu gebruikt.",
   "ask_upload": "Hiermee wordt een certificaat voor {site} geüpload.",
+  "ask_lets_encrypt": "Totdat Let's Encrypt een certificaat voor {site} heeft uitgegeven, waarschuwen browsers voor de website en worden bezoekers die http gebruiken, niet naar https gestuurd.",
   "ask_self_signed": "Browsers waarschuwen dan voor het certificaat van {site}, en bezoekers die http gebruiken, worden niet naar https gestuurd. Een browser die de website alleen via https moet openen, laat niemand langs de waarschuwing tot zijn 30 dagen voorbij zijn.",
   "ask_uploaded": "{site} gebruikt dan het laatst geüploade certificaat, en niemand behalve jij vernieuwt het. Iedereen die de sleutel ervan ook heeft, kan zich tegenover bezoekers voordoen als {site}.",
   "ask_hsts_ends": "Browsers krijgen niet meer te horen dat ze {site} alleen via https moeten openen, en browsers die het al weten, gaan daarmee door tot hun 30 dagen voorbij zijn."

@@ -702,7 +702,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/delete":                 always,
 		"POST /sites/{id}/php":                    sometimes, // the same as apply
 		"POST /sites/{id}/tls/issue":              never,
-		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply, and unless it leads to Let's Encrypt
+		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply, and for any other certificate, but from a self-signed one to Let's Encrypt
 		"POST /sites/{id}/tls/hsts":               sometimes, // the same as apply, and to turn it off
 		"POST /sites/{id}/tls/upload":             always,
 		"POST /sites/{id}/access":                 sometimes, // see accessOpens

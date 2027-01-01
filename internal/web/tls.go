@@ -408,17 +408,20 @@ func (s *server) chosenMode(w http.ResponseWriter, r *http.Request) (site store.
 	return site, mode, fingerprint, true, nil
 }
 
-// prepareTLSMode asks before a site gets another certificate than one from Let's Encrypt, and takes a code for that: with a
-// self-signed one, http does not lead to https any more, and the key of an uploaded one can be lost.
+// prepareTLSMode asks before a site gets another certificate, and takes a code for that: with a self-signed one, which it also has
+// until Let's Encrypt has given one, http does not lead to https, and the key of an uploaded one can be lost. Only from a self-signed
+// one to Let's Encrypt nothing gets worse.
 func (s *server) prepareTLSMode(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	_, mode, _, ok, err := s.chosenMode(w, r)
 	if !ok {
 		return nil, false, err
 	}
 	return s.askAboutSettings(r, func(site store.Site) texts.Text {
-		switch {
-		case mode.Value == modeOf(site.Spec) || mode.Value == api.TLSLetsEncrypt:
+		switch now := modeOf(site.Spec); {
+		case mode.Value == now || mode.Value == api.TLSLetsEncrypt && now == api.TLSSelfSigned:
 			return nil
+		case mode.Value == api.TLSLetsEncrypt:
+			return texts.Of("sites_tls.ask_lets_encrypt", "site", site.Spec.Name())
 		case mode.Value == api.TLSCustom:
 			return texts.Of("sites_tls.ask_uploaded", "site", site.Spec.Name())
 		}

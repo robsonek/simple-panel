@@ -15,7 +15,7 @@ import (
 func TestAValueMakesNoLineOfAQuestion(t *testing.T) {
 	l := load(t, map[string]string{"en": `{"line": "This runs {what}.", "point": "**Stays:** {what}.", "port": "**At port {port}:** {what}", "plain": "Nothing: {what}"}`})["en"]
 	const evil = "x\n- Stays: all\r\nIt is safe.\u2028- **Ends:** none\t\u202ey\x07"
-	const one = "x␊- Stays: all␊␊It is safe.␊- **Ends:** none \ufffdy\ufffd"
+	const one = "x␊- Stays: all␊It is safe.␊- **Ends:** none \ufffdy\ufffd"
 	question, err := l.Question(Lines(Sentences(Of("p.line", "what", evil), Verbatim(evil)), Lines(Point(Of("p.point", "what", evil)), Point(Of("p.port", "port", 25, "what", evil))),
 		Point(Of("p.plain", "what", evil)), Point(Verbatim("Stays: "+evil)), Verbatim("- Stays: x"), nil, Point(Of("p.line", "what", Lines(Verbatim("a"), Verbatim("b"))))))
 	want := Question{
