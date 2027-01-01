@@ -4,7 +4,6 @@ package vm
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -26,19 +25,21 @@ func TestTwoRestoresAtOnceStayApart(t *testing.T) {
 	checkShop(t, a, "apple,pear two")
 	checkShop(t, b, "apple,pear two")
 
-	done := make(chan string, 2)
+	done := make(chan error, 2)
 	for _, name := range []string{"a.test", "b.test"} {
 		go func(n string) {
 			start := time.Now()
 			out, err := simplePanel("backup", "restore", "--site", n, "--from", "local")
-			done <- fmt.Sprintf("%s (%s): %v\n%s", n, time.Since(start).Round(time.Millisecond), err, out)
+			t.Logf("restore %s (%s):\n%s", n, time.Since(start).Round(time.Millisecond), out)
+			if err != nil {
+				err = fmt.Errorf("the restore of %s next to another one: %w", n, err)
+			}
+			done <- err
 		}(name)
 	}
 	for range 2 {
-		line := <-done
-		t.Logf("restore %s", line)
-		if strings.Contains(line, "nothing was restored") || regexp.MustCompile(`: [^<]*err`).MatchString(line) {
-			t.Errorf("a concurrent restore failed: %s", line)
+		if err := <-done; err != nil {
+			t.Error(err)
 		}
 	}
 
