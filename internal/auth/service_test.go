@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/store"
 )
@@ -268,10 +269,12 @@ func TestOverlongCodesAreNeverChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.limiter = newLimiter(20)
-	release := occupyHashSlots(t) // whoever waits for one is never answered
+	release := occupyHashSlots(t) // whoever waits for one is never answered, until the time below is over
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	defer release()
 	for i := range 100 {
-		if _, _, err := p.Login(t.Context(), fmt.Sprint("flood", i), goodPassword, code, addr4(i), ""); err != ErrInvalidCredentials {
+		if _, _, err := p.Login(ctx, fmt.Sprint("flood", i), goodPassword, code, addr4(i), ""); err != ErrInvalidCredentials {
 			t.Fatalf("sign-in %d: %v", i+1, err)
 		}
 	}
@@ -279,20 +282,20 @@ func TestOverlongCodesAreNeverChecked(t *testing.T) {
 		t.Errorf("%d of them count", n)
 	}
 	for range maxFailures + 1 {
-		if err := p.Reauth(t.Context(), s, code); err != ErrInvalidCredentials {
+		if err := p.Reauth(ctx, s, code); err != ErrInvalidCredentials {
 			t.Errorf("reauth: %v", err)
 		}
 	}
-	if _, err := p.ChangePassword(t.Context(), s, a.password, "another horse battery", code); err != ErrInvalidCredentials {
+	if _, err := p.ChangePassword(ctx, s, a.password, "another horse battery", code); err != ErrInvalidCredentials {
 		t.Errorf("a new password: %v", err)
 	}
-	if _, err := p.BeginPasskeyCreation(t.Context(), s, here, "Laptop", a.password, code); err != ErrInvalidCredentials {
+	if _, err := p.BeginPasskeyCreation(ctx, s, here, "Laptop", a.password, code); err != ErrInvalidCredentials {
 		t.Errorf("a new passkey: %v", err)
 	}
-	if _, _, err := p.RedeemSetupToken(t.Context(), token, "admin", goodPassword, pending.TOTP.Code(p.time)+strings.Repeat(" ", maxCode)); err != ErrSetupCode {
+	if _, _, err := p.RedeemSetupToken(ctx, token, "admin", goodPassword, pending.TOTP.Code(p.time)+strings.Repeat(" ", maxCode)); err != ErrSetupCode {
 		t.Errorf("a setup link: %v", err)
 	}
-	if err := p.Reauth(t.Context(), s, " "+a.recovery[0][:4]+" - "+a.recovery[0][5:]+"\n"); err != nil {
+	if err := p.Reauth(ctx, s, " "+a.recovery[0][:4]+" - "+a.recovery[0][5:]+"\n"); err != nil {
 		t.Errorf("a code as people type it: %v", err)
 	}
 }
