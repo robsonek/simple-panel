@@ -33,7 +33,8 @@ type Deps struct {
 	// FailedLogins gets a line in LoginFailedFormat for each login with wrong credentials.
 	FailedLogins io.Writer
 
-	// Version of the program. Nobody sees it before the sign-in.
+	// Version of the program. Only who is signed in is shown it, but it is no secret: the static files are there for everybody, and
+	// what is in them can differ between versions.
 	Version string
 
 	// OwnAddresses is a file for the addresses of this server, or "" to keep them only in memory. It has to be gone after a
