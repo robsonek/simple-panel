@@ -104,5 +104,7 @@
   "accepted_changed": "Le certificat a été accepté, mais le site a été modifié entre-temps, donc le panneau n’a pas enregistré que le site doit l’utiliser. Ci-dessous figure ce que le serveur utilise maintenant.",
   "accepted_busy": "Le certificat a été accepté, mais une autre modification du site n’est pas terminée, donc le panneau n’a pas enregistré que le site doit l’utiliser. Cette modification peut rétablir le certificat précédent. Ci-dessous figure ce que le serveur utilise maintenant.",
   "ask_upload": "Cela importe un certificat pour {site}.",
+  "ask_self_signed": "Les navigateurs afficheront alors un avertissement pour le certificat de {site}, et les visiteurs qui utilisent http ne seront pas dirigés vers https. Un navigateur qui doit ouvrir le site uniquement en https ne permet pas d’ignorer l’avertissement jusqu’à la fin de ses 30 jours.",
+  "ask_uploaded": "{site} utilisera alors le dernier certificat importé, et personne d’autre que vous ne le renouvelle. Toute autre personne qui a sa clé peut se faire passer pour {site} auprès de ses visiteurs.",
   "ask_hsts_ends": "Les navigateurs ne sont plus informés qu’ils doivent ouvrir {site} uniquement en https, et ceux qui le savent déjà continuent jusqu’à la fin de leurs 30 jours."
 }

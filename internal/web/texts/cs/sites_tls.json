@@ -99,5 +99,7 @@
   "accepted_changed": "Certifikát byl přijat, ale web se mezitím změnil, takže panel neuložil, že ho má web používat. Níže je to, co server používá teď.",
   "accepted_busy": "Certifikát byl přijat, ale jiná změna webu ještě neskončila, takže panel neuložil, že ho má web používat. Tato změna může vrátit předchozí certifikát. Níže je to, co server používá teď.",
   "ask_upload": "Tím se nahraje certifikát pro web {site}.",
+  "ask_self_signed": "Prohlížeče pak budou varovat před certifikátem webu {site} a návštěvníci, kteří používají http, nebudou přesměrováni na https. Prohlížeč, který má web otevírat jen přes https, nedovolí varování přeskočit, dokud jeho 30 dní neuplyne.",
+  "ask_uploaded": "Web {site} pak bude používat naposledy nahraný certifikát a nikdo kromě vás ho neobnoví. Kdokoli další, kdo má jeho klíč, se může před návštěvníky vydávat za {site}.",
   "ask_hsts_ends": "Prohlížeče se už nedozvídají, že mají web {site} otevírat jen přes https, a ty, které to už vědí, v tom pokračují, dokud jejich 30 dní neuplyne."
 }

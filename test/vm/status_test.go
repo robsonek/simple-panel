@@ -133,7 +133,8 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	for _, spec := range []api.SiteSpec{shop, blog} {
 		b.jobSucceeds(t, "site", b.post(t, "/sites", url.Values{"domain": {spec.Domain.String()}, "kind": {"php"}, "php": {setupPHP}, "public_dir": {"public"}}))
 		tls := programsPageOf(t, b, spec)
-		b.jobSucceeds(t, "a certificate of its own", tls.send(t, tls.site+"/tls", tls.site+"/tls/mode", "mode", api.TLSSelfSigned)) // there is no Let's Encrypt here
+		question := tls.send(t, tls.site+"/tls", tls.site+"/tls/mode", "mode", api.TLSSelfSigned) // there is no Let's Encrypt here
+		b.jobSucceeds(t, "a certificate of its own", b.confirm(t, tls.site+"/tls/mode", question, "Browsers then warn about the certificate"))
 		put(t, spec, "public/index.php", "<?php echo 'fine';")
 		put(t, spec, "public/shell.php", shell)
 	}
