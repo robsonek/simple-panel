@@ -109,10 +109,10 @@ func TestRedisInThePanel(t *testing.T) {
 	wantPage(t, "after the change", b.get(t, path), "of 64.0 MB (2")
 	wantInRedis(t, "after the change", spec, "second", "1301", "DBSIZE")
 	writes("changed", "second")
-	// That can lose jobs, so the panel asks first. A cache may then remove what does not fit.
+	// That can lose jobs, so it takes a code. A cache may then remove what does not fit.
 	anyway := func(action string, form url.Values) {
 		t.Helper()
-		job(t, b, b.agree(t, action, b.post(t, action, form), "jobs that wait in it and sessions"), "Succeeded")
+		job(t, b, b.confirm(t, action, b.post(t, action, form), "jobs that wait in it and sessions"), "Succeeded")
 	}
 	anyway(path+"/second", settings("", "16", "remove"))
 	b.does(t, "back", path+"/second", settings("", "64", "refuse"))

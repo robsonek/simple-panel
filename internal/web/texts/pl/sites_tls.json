@@ -104,5 +104,8 @@
   "accepted_changed": "Certyfikat został przyjęty, ale witryna została w międzyczasie zmieniona, więc panel nie zapisał, że ma go ona używać. Poniżej widać, czego serwer używa teraz.",
   "accepted_busy": "Certyfikat został przyjęty, ale inna zmiana witryny jeszcze się nie zakończyła, więc panel nie zapisał, że witryna ma go używać. Tamta zmiana może przywrócić poprzedni certyfikat. Poniżej widać, czego serwer używa teraz.",
   "ask_upload": "To wgrywa certyfikat dla witryny {site}.",
+  "ask_lets_encrypt": "Dopóki Let's Encrypt nie wyda certyfikatu dla witryny {site}, przeglądarki ostrzegają przed tą witryną, a odwiedzający, którzy używają http, nie są kierowani na https.",
+  "ask_self_signed": "Przeglądarki będą ostrzegać przed certyfikatem witryny {site}, a odwiedzający, którzy używają http, nie będą kierowani na https. Przeglądarka, która wie, że ma otwierać witrynę tylko przez https, nie pozwoli pominąć ostrzeżenia, dopóki nie minie jej 30 dni.",
+  "ask_uploaded": "Witryna {site} będzie używać ostatnio wgranego certyfikatu i nikt oprócz Ciebie go nie odnowi. Każdy, kto oprócz Ciebie ma jego klucz, może wobec odwiedzających podszyć się pod witrynę {site}.",
   "ask_hsts_ends": "Przeglądarki nie dowiadują się już, że mają otwierać witrynę {site} tylko przez https, a te, które już o tym wiedzą, robią tak dalej do końca swoich 30 dni."
 }

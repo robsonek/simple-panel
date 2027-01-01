@@ -24,7 +24,7 @@ The choice under **When it is full** decides what a Redis is good for:
 
 One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.
 
-You can change the memory and this choice at any time: unfold the settings of the Redis, and choose **Save**. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, because it can have jobs and sessions. With less memory, what does not fit any more goes at once, and the question says so. The tab says how much it has in use.
+You can change the memory and this choice at any time: unfold the settings of the Redis, and choose **Save**. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, and for a code, because jobs and sessions can be lost. With less memory, what does not fit any more goes at once, and the question says so. The tab says how much it has in use.
 
 ## How much memory
 
@@ -87,5 +87,5 @@ The package of Redis comes with a service of its own, `redis-server`, which list
 - **"Connection refused" or "No such file or directory" in the log of the site:** Redis does not run, or the socket in the settings is another one than on the tab. The tab says whether it runs, and names the command that shows why not.
 - **"OOM command not allowed when used memory > 'maxmemory'":** a Redis that refuses new data is full. Give it more memory.
 - **"called without any password configured":** the settings of the site have a password for Redis from before. Take it out: this one has none.
-- **The tab says that the Redis on the server is not as it is listed:** a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. **Apply it again** gives it the settings of the panel, and the question before that says what it changes. Or save others.
+- **The tab says that the Redis on the server is not as it is listed:** a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. **Apply it again** gives it the settings of the panel, and the question before that says what it changes. If jobs and sessions can be lost by it, that takes a code. Or save others.
 - **The tab says that the last copy to the disk has failed:** make room if the disk is full. Otherwise run `sudo simple-panel setup`, which also [sets what Redis needs for that](server.md#what-the-setup-sets).

@@ -337,11 +337,7 @@ echo done
 	}
 	small()
 
-	// Memory: the command ends, the result is recorded, the server goes on. Until then this small VM stands
-	// still for up to a quarter of a minute, so not while cron is to start job 9.
-	if s := time.Now().Second(); s > 30 && !exists("/var/www/a.test/minutes")() {
-		time.Sleep(time.Duration(65-s) * time.Second)
-	}
+	// Memory: the command ends, the result is recorded, the server goes on.
 	out = runNow(t, a, 8)
 	if out.Last.Signal != 0 && out.Last.Signal != 9 || out.Last.Signal == 0 && !strings.Contains(string(out.Output), "Killed") {
 		t.Errorf("job 8: %+v %q", out.Last, out.Output)
@@ -514,6 +510,55 @@ func TestCronReboot(t *testing.T) {
 		t.Errorf("%+v %q", out.Last, out.Output)
 	}
 	checkHealthy(t, spec)
+}
+
+// One site takes the memory of a server without swap bit by bit. What others have just used stays there, so they get their answers
+// until the kernel has ended the job. Otherwise all of them would wait for a quarter of a minute or for many minutes.
+func TestCronJobThatTakesTheMemory(t *testing.T) {
+	webServer(t)
+	needCron(t)
+	if swaps := strings.Count(string(readOptional("/proc/swaps")), "\n"); swaps != 1 {
+		t.Fatal("this VM has swap")
+	}
+	a, b := phpSpec(t, "a.test", "8.4"), phpSpec(t, "b.test", "8.4")
+	mustApply(t, a)
+	mustApply(t, b)
+	put(t, b, "public/index.php", `<?php echo shell_exec("php -r 'echo \"fine\";'");`)
+	// The last of the memory goes slowly: that is when the kernel throws away the programs of others.
+	put(t, a, "taker.py", `import re, time
+free = int(re.search('MemAvailable: +([0-9]+)', open('/proc/meminfo').read())[1]) >> 10
+taken = []
+while True:
+    taken.append(bytearray(b'x' * (1 << 20)))
+    if len(taken) > free - 250: time.sleep(0.05)
+`)
+	applyCron(t, a, cronJobSpec(t, 1, never, "tail /dev/zero"), cronJobSpec(t, 2, never, "python3 taker.py"))
+	// Without this, everybody is stopped in about every second run of what follows, so that alone would not find it each time.
+	if got := string(readOptional("/sys/kernel/mm/lru_gen/min_ttl_ms")); got != "1000\n" {
+		t.Errorf("min_ttl_ms is %q", got)
+	}
+	// The first one empties the memory of what nobody needs any more. It is the second one that has stopped everybody.
+	for _, id := range []int64{1, 2, 1, 2} {
+		since := time.Now()
+		startCron(t, a, id)
+		var slowest time.Duration
+		var out api.CronOutput
+		for deadline := since.Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			asked := time.Now()
+			x, err := request("http://b.test/", nil)
+			if slowest = max(slowest, time.Since(asked)); slowest > 5*time.Second || err != nil || x.body != "fine" {
+				os.WriteFile("/sys/fs/cgroup"+property(t, cronUnit(a, int(id)), "ControlGroup")+"/cgroup.kill", []byte("1"), 0) // or nobody gets any further
+				t.Fatalf("job %d: the other site had to wait for %v: %v %d %q", id, slowest, err, x.status, x.body)
+			}
+			if out = cronOutput(t, a, id); !out.Running && out.Last != nil && out.Last.Start.After(since) && !out.Last.End.IsZero() {
+				break
+			}
+		}
+		t.Logf("job %d: slowest answer after %v", id, slowest)
+		if out.Running || out.Last == nil || out.Last.Signal != 9 && !strings.Contains(string(out.Output), "Killed") {
+			t.Errorf("job %d: %+v %q", id, out.Last, out.Output)
+		}
+	}
 }
 
 func readOptional(path string) []byte {

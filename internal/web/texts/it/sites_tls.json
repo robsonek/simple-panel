@@ -99,5 +99,8 @@
   "accepted_changed": "Il certificato è stato accettato, ma nel frattempo il sito è stato modificato, quindi il pannello non ha salvato che il sito deve usarlo. Qui sotto trovi quello che il server usa adesso.",
   "accepted_busy": "Il certificato è stato accettato, ma un’altra modifica del sito non è ancora terminata, quindi il pannello non ha salvato che il sito deve usarlo. Quella modifica potrebbe riportare il certificato precedente. Qui sotto trovi quello che il server usa adesso.",
   "ask_upload": "Verrà caricato un certificato per il sito {site}.",
+  "ask_lets_encrypt": "Finché Let's Encrypt non ha rilasciato un certificato per {site}, i browser mostrano un avviso per il sito e i visitatori che usano http non vengono portati a https.",
+  "ask_self_signed": "I browser mostreranno quindi un avviso per il certificato di {site}, e i visitatori che usano http non verranno portati a https. Un browser a cui è stato detto di aprire il sito solo tramite https non permette di ignorare l’avviso fino alla fine dei suoi 30 giorni.",
+  "ask_uploaded": "Il sito {site} userà quindi l’ultimo certificato caricato, e nessuno lo rinnova tranne te. Chiunque altro abbia la sua chiave può spacciarsi per il sito {site} con i suoi visitatori.",
   "ask_hsts_ends": "Ai browser non viene più detto di aprire {site} solo tramite https, e quelli che lo sanno già continuano a farlo fino alla fine dei loro 30 giorni."
 }

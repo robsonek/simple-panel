@@ -116,7 +116,7 @@ func (s *Service) Login(ctx context.Context, login, password, code string, addr 
 func (s *Service) logIn(ctx context.Context, u store.User, login, password, code string, addr netip.Addr, mark string) (*http.Cookie, error) {
 	// It would be refused without computing a hash, for any account alike, and
 	// the size of the limiter relies on every counted failure costing one.
-	if len(password) > maxPassword {
+	if TooLong(password, code) {
 		return nil, ErrInvalidCredentials
 	}
 	browser := s.knownBrowser(u, mark)
@@ -159,22 +159,24 @@ func (s *Service) logIn(ctx context.Context, u store.User, login, password, code
 // code up, so the next operation needs another one.
 //
 // Failures of Reauth, ConfirmWithPasskey, ChangePassword and
-// BeginPasskeyCreation count together, per account and
-// whatever the address, and separately from failed logins: neither blocks the
-// other.
+// BeginPasskeyCreation count together, for the session and whatever the address.
+// They block no other session of the account: somebody with a copy of one could
+// otherwise keep its owner from ending it with a new password. He gets no more
+// guesses by that, because a session of his own takes the password and a code.
+// Failed logins count separately, and neither blocks the other.
 func (s *Service) Reauth(ctx context.Context, session *Session, code string) error {
 	live, err := s.liveSession(ctx, session.tokenHash)
 	if err != nil {
 		return err
 	}
-	c, err := s.confirm(ctx, live.User, nil, code)
+	c, err := s.confirm(ctx, live, nil, code)
 	if err != nil {
 		return err
 	}
 	if err := s.store.UseCode(ctx, live.User, c); err != nil {
 		return invalidIfStale(err)
 	}
-	s.confirms.reset(live.User.Login)
+	s.confirms.reset(sessionOwner(live.TokenHash))
 	return nil
 }
 
@@ -186,7 +188,7 @@ func (s *Service) Reauth(ctx context.Context, session *Session, code string) err
 // returns ErrPasswordLength for the new password.
 func (s *Service) ChangePassword(ctx context.Context, session *Session, current, next, code string) (*http.Cookie, error) {
 	return s.changePassword(ctx, session, current, next, func(live store.Session) (store.Code, error) {
-		return s.confirm(ctx, live.User, &current, code)
+		return s.confirm(ctx, live, &current, code)
 	})
 }
 
@@ -226,19 +228,23 @@ func (s *Service) changePassword(ctx context.Context, session *Session, current,
 	if err := s.store.ChangePassword(ctx, live.User, c, hash, session.tokenHash, tokenHash(token)); err != nil {
 		return nil, invalidIfStale(err)
 	}
-	s.confirms.reset(live.User.Login)
+	s.confirms.reset(sessionOwner(live.TokenHash))
 	return sessionCookie(token), nil
 }
 
 // confirm is check for a user who is logged in, with the limit that applies to
 // one. The caller resets the limit once the code is used up.
-func (s *Service) confirm(ctx context.Context, u store.User, password *string, code string) (store.Code, error) {
-	if !s.confirms.take(u.Login, s.now()) {
+func (s *Service) confirm(ctx context.Context, live store.Session, password *string, code string) (store.Code, error) {
+	if TooLong("", code) { // whoever has a password looks at that first
+		return store.Code{}, ErrInvalidCredentials
+	}
+	owner := sessionOwner(live.TokenHash)
+	if !s.confirms.take(owner, s.now()) {
 		return store.Code{}, ErrTooManyAttempts
 	}
-	c, ok, err := s.check(ctx, u, password, code)
+	c, ok, err := s.check(ctx, live.User, password, code)
 	if err != nil {
-		s.confirms.refund(u.Login)
+		s.confirms.refund(owner)
 		return store.Code{}, err
 	}
 	if !ok {

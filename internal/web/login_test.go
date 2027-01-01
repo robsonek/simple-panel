@@ -74,6 +74,13 @@ func TestFailedLogin(t *testing.T) {
 			t.Errorf("%s: logged %q", name, got)
 		}
 	}
+	// What is too long is not checked, so it has no limit for each address, and fail2ban is not told.
+	before := p.failures.String()
+	for _, long := range [][2]string{{strings.Repeat("p", 2000), "000000"}, {secret, strings.Repeat("0", 65)}} {
+		if res := p.post("/login", "login", "admin", "password", long[0], "code", long[1]); res.StatusCode != 422 || p.failures.String() != before {
+			t.Errorf("too long: %d, logged %q", res.StatusCode, strings.TrimPrefix(p.failures.String(), before))
+		}
+	}
 	if all := strings.Join(p.audited(), "\n") + p.log.String() + p.failures.String(); strings.Contains(all, secret) {
 		t.Errorf("the password is in a log: %s", all)
 	}

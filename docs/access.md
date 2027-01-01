@@ -86,6 +86,8 @@ The panel is in English, Brazilian and European Portuguese, Czech, Dutch, French
 
 A new password also ends a copy of the session that you are in. A browser that was closed without signing out counts as another session for up to an hour. If there is one that you cannot explain, somebody may have been signed in as you, who had your password and a code, or one of your passkeys. A new password ends his session but takes no passkey away, so do what [A passkey that you do not know](#a-passkey-that-you-do-not-know) says.
 
+If the panel says that too many attempts have failed while you are signed in, and you have made none, somebody has a copy of the session that you are in. Choose **Sign out**, which ends it for him as well. Then sign in again and change the password.
+
 Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.
 
 ```sh

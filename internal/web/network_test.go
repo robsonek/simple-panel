@@ -81,6 +81,11 @@ func newNetworkPanel(t *testing.T, fields ...string) *networkPanel {
 			answer := p.answer
 			answer.Applied = *p.applied
 			return answer, nil
+		case api.OpTLSStatus:
+			if p.applied == nil {
+				return api.TLSState{}, nil
+			}
+			return api.TLSState{Mode: modeOf(*p.applied)}, nil
 		case api.OpSiteCheckTarget:
 			if p.onTarget != nil {
 				p.onTarget()

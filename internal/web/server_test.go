@@ -220,6 +220,18 @@ func TestLargeAndBrokenForms(t *testing.T) {
 	if res := p.post("/login", "login", strings.Repeat("x", maxBody)); res.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Errorf("large form: %d, want 413", res.StatusCode)
 	}
+	// Without a session, a form is small. The largest one that somebody can need still gets to its page.
+	link, longest := p.setupLink(""), strings.Repeat("%", 1024)
+	for path, fields := range map[string][]string{
+		"/login": {"login", strings.Repeat("a", 64), "password", longest, "code", strings.Repeat("%", 64)}, link: {"login", "second", "password", longest, "password2", longest, "code", "000000"}, "/login/passkey": {passkeyField, strings.Repeat("x", 5<<10)},
+	} {
+		if res := p.post(path, fields...); res.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("the longest form at %s: %d, want 422", path, res.StatusCode)
+		}
+		if res := p.post(path, append(fields, "more", strings.Repeat("x", strangerBody))...); res.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Errorf("more at %s: %d, want 413", path, res.StatusCode)
+		}
+	}
 	r := httptest.NewRequest("POST", "/login", strings.NewReader("login=%zz"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if res := p.send(r); res.StatusCode != http.StatusBadRequest {
@@ -702,7 +714,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/delete":                 always,
 		"POST /sites/{id}/php":                    sometimes, // the same as apply
 		"POST /sites/{id}/tls/issue":              never,
-		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply, and if it ends HSTS
+		"POST /sites/{id}/tls/mode":               sometimes, // the same as apply, and for any other certificate, but from a self-signed one to Let's Encrypt
 		"POST /sites/{id}/tls/hsts":               sometimes, // the same as apply, and to turn it off
 		"POST /sites/{id}/tls/upload":             always,
 		"POST /sites/{id}/access":                 sometimes, // see accessOpens
@@ -717,9 +729,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/databases/direct/password": always,
 		"POST /sites/{id}/databases/direct/off":      never,
 
-		"POST /sites/{id}/redis":                  asked, // if one that is there would lose jobs. A new one is empty, and only the site reaches it
-		"POST /sites/{id}/redis/apply":            asked, // only what somebody has confirmed before
-		"POST /sites/{id}/redis/{name}":           asked, // if jobs can be lost, which the site can do itself
+		"POST /sites/{id}/redis":                  sometimes, // if one that is there can lose jobs by it. A new one is empty, and only the site reaches it
+		"POST /sites/{id}/redis/apply":            sometimes, // the same. The rest is only what somebody has confirmed before
+		"POST /sites/{id}/redis/{name}":           sometimes, // if jobs and sessions can be lost by it, see redisLoses
 		"POST /sites/{id}/redis/{name}/remove":    always,
 		"POST /sites/{id}/cron":                   always,
 		"POST /sites/{id}/cron/apply":             asked, // only what somebody has confirmed before

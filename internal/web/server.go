@@ -33,7 +33,8 @@ type Deps struct {
 	// FailedLogins gets a line in LoginFailedFormat for each login with wrong credentials.
 	FailedLogins io.Writer
 
-	// Version of the program. Nobody sees it before the sign-in.
+	// Version of the program. Only who is signed in is shown it, but it is no secret: the static files are there for everybody, and
+	// what is in them can differ between versions.
 	Version string
 
 	// OwnAddresses is a file for the addresses of this server, or "" to keep them only in memory. It has to be gone after a
@@ -288,8 +289,9 @@ type route struct {
 
 type routeOption func(*route)
 
-// public makes a route available without a session.
-func public(rt *route) { rt.public = true }
+// public makes a route available without a session, and lets its requests have only as much as its form needs: anybody can send
+// many of them at once.
+func public(rt *route) { rt.public, rt.maxBody = true, strangerBody }
 
 // wordless marks a route whose answer is the same in every language. An error of it has one, see server.fail.
 func wordless(rt *route) { rt.wordless = true }

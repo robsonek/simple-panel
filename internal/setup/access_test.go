@@ -447,6 +447,10 @@ func TestAccounts(t *testing.T) {
 	if err := h.DeleteUser(t.Context(), "bob"); err != nil || len(h.accounts) > 0 {
 		t.Errorf("delete: %v", err)
 	}
+	h.accounts = []string{"x\x1b[2J\u202ey"} // of somebody who has taken over the panel
+	if err := h.ListUsers(t.Context()); err != nil || !strings.HasSuffix(h.out.String(), "LOGIN\nx[2Jy\n") {
+		t.Errorf("list: %v\n%q", err, h.out)
+	}
 }
 
 func TestCommandsNeedAFinishedSetup(t *testing.T) {

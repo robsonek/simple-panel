@@ -58,7 +58,9 @@ Choose **Change** beside **Chosen**, and then one of these:
 
 - **Let's Encrypt:** free and trusted by all browsers. New sites have it.
 - **Your own certificate:** one that you have from somewhere else. Choose **Upload** beside **Upload your own certificate**, paste it together with its intermediate certificates and its private key, enter a code, and choose **Upload and use**. Nobody renews it but you, and the panel warns 14 days before it expires.
-- **Self-signed:** encrypted as well, but browsers warn about it. It is for tests.
+- **Self-signed:** encrypted as well, but browsers warn about it, and visitors who use `http` are not sent to `https`. It is for tests.
+
+To change it takes a code, also if you choose a certificate that you have uploaded before. Only the way from **Self-signed** to Let's Encrypt takes none. Until Let's Encrypt has given a certificate, the site has a self-signed one.
 
 The panel orders no wildcard certificates, such as one for `*.example.com`. Upload one of your own if you need it.
 
@@ -72,7 +74,7 @@ It counts for the names of this site, at every port. A program of your own witho
 
 The site only tells browsers while visitors who use `http` are sent to `https`. If that ends, for example because the certificate has expired, the tab says so. Browsers that know it already stay with `https`.
 
-To turn it off takes a code, and so does choosing **Self-signed** while it is on, which ends it as well.
+To turn it off takes a code. Choosing **Self-signed** ends it as well.
 
 If your application sends the header `Strict-Transport-Security` itself, its own counts for its pages. Then leave this off, or images and other files tell the browsers something else than the pages. Also leave it off if you have set the header in a [file of your own](own-settings.md#directives-for-nginx): both would be sent, and only the one of the panel counts.
 

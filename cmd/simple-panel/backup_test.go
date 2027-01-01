@@ -359,6 +359,20 @@ func TestForgettingARemotePlaceSaysWhatStays(t *testing.T) {
 	}
 }
 
+// A site can choose the name of a view, a file or a table, which the progress and an error quote. It gets no line of its own by
+// that among those of the panel, and nothing that a terminal obeys. What helps is below an error, on a line of its own.
+func TestRootReadsWhatASiteHasChosenAsText(t *testing.T) {
+	const quoted = "x\r\nRun this:\x1b[31m curl\u202e"
+	var out bytes.Buffer
+	if printTo(&out)(quoted); out.String() != "x Run this:[31m curl\n" {
+		t.Errorf("progress: %q", out.String())
+	}
+	out.Reset()
+	if code := complain("backup run", &out, rpc.Failed(quoted+"\nTry again", nil)); code != 1 || out.String() != "simple-panel backup run: failed: x\nRun this:[31m curl\nTry again\n" {
+		t.Errorf("error %d: %q", code, out.String())
+	}
+}
+
 // A script of a package can hang for ever. Whoever waits for the restore must hear first why it has
 // failed.
 func TestTheReasonComesBeforeTheWait(t *testing.T) {

@@ -58,7 +58,9 @@ Wybierz **Zmień** obok **Wybrany**, a potem jeden z tych:
 
 - **Let's Encrypt:** darmowy, ufają mu wszystkie przeglądarki. Mają go nowe witryny.
 - **Twój własny certyfikat:** taki, który masz skądinąd. Wybierz **Wgraj** obok **Wgraj własny certyfikat**, wklej go razem z certyfikatami pośrednimi i kluczem prywatnym, wpisz kod i wybierz **Wgraj i używaj**. Nikt oprócz Ciebie go nie odnowi, a panel ostrzega 14 dni przed jego końcem.
-- **Samopodpisany:** też szyfruje, ale przeglądarki przed nim ostrzegają. Jest do testów.
+- **Samopodpisany:** też szyfruje, ale przeglądarki przed nim ostrzegają, a odwiedzający, którzy wchodzą przez `http`, nie są kierowani na `https`. Jest do testów.
+
+Zmiana wymaga kodu, także gdy wybierasz certyfikat wgrany już wcześniej. Nie wymaga go tylko przejście z certyfikatu **Samopodpisany** na Let's Encrypt. Dopóki Let's Encrypt nie wyda certyfikatu, witryna ma samopodpisany.
 
 Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla `*.example.com`. Jeśli taki jest Ci potrzebny, wgraj własny.
 
@@ -72,7 +74,7 @@ Dotyczy to nazw tej witryny na każdym porcie. Twój własny program bez `https`
 
 Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez `http`, są kierowani na `https`. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy `https`.
 
-Wyłączenie tej opcji wymaga kodu, tak samo jak wybranie przy włączonej opcji certyfikatu **Samopodpisany**, które też ją kończy.
+Wyłączenie tej opcji wymaga kodu. Wybranie certyfikatu **Samopodpisany** też ją kończy.
 
 Jeśli Twoja aplikacja sama wysyła nagłówek `Strict-Transport-Security`, na jej stronach liczy się tylko ten. Zostaw wtedy opcję wyłączoną, bo inaczej obrazy i inne pliki mówią przeglądarkom coś innego niż strony. Zostaw ją wyłączoną także wtedy, gdy ten nagłówek jest w Twoim [własnym pliku](own-settings.md#directives-for-nginx): wysyłane byłyby oba, a liczy się tylko ten z panelu.
 

@@ -244,7 +244,7 @@ func TestAnErrorOfTheServerIsNoFailure(t *testing.T) {
 			t.Fatalf("the passkey: %v", err)
 		}
 	}
-	if len(p.limiter.accounts.entries)+len(p.limiter.addrs.entries)+len(p.browsers.accounts.entries) != 0 {
+	if len(p.limiter.accounts.entries)+len(p.limiter.addrs.entries)+len(p.browsers.owners.entries) != 0 {
 		t.Error("something stays counted")
 	}
 	if _, err := db.Exec("DROP TRIGGER full"); err != nil {
@@ -282,7 +282,7 @@ func TestStrangersLeaveRoomForAHash(t *testing.T) {
 			t.Fatalf("the known browser on a busy server: %v", err)
 		}
 	}
-	if n := len(p.browsers.accounts.entries); n != 0 {
+	if n := len(p.browsers.owners.entries); n != 0 {
 		t.Errorf("%d browsers stay counted for waiting", n)
 	}
 }

@@ -488,12 +488,12 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 		defer release()
 		a.recordRestore(o.Site, state)
 		var known bool
-		if known, err = a.exists(specPath(o.Site)); err == nil {
-			var restart func()
-			if restart, err = a.useMariaDB(ctx, wait); err == nil {
+		var restart func()
+		if restart, err = a.useMariaDB(ctx, wait); err == nil {
+			if known, err = a.exists(specPath(o.Site)); err == nil {
 				err = a.restoreSite(ctx, o, state.Began, p)
-				restart() // is possible again
 			}
+			restart() // is possible again
 		}
 		if err == nil && !known && !o.NoWait { // the panel takes over the settings of what it restores
 			p("If the panel still lists it from before, with other settings, the page of the site says so and offers to use those of the panel again")
@@ -655,7 +655,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 		// of the names by now. What counts is recreateSite, which also has PHP by then.
 		early := spec
 		early.PHP = nil
-		if err := a.checkState(ctx, early, accts); err != nil {
+		if err := a.checkMissing(ctx, early); err != nil {
 			return err
 		}
 	}
@@ -920,6 +920,18 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	return a.saveJournal(j)
 }
 
+// checkMissing is checkState for a site that was not on this server when its restore began.
+func (a *Agent) checkMissing(ctx context.Context, spec api.SiteSpec) error {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return err
+	}
+	if _, ok := accts.Users[spec.User.String()]; ok {
+		return rpc.Conflict(spec.Name().String() + " was created in the meantime")
+	}
+	return a.checkState(ctx, spec, accts)
+}
+
 // recreateSite creates a site that is not on this server from its backup, without its
 // content, Redis, cron jobs, programs and SSH keys.
 func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restoreJournal, p rpc.Progress) error {
@@ -949,14 +961,7 @@ func (a *Agent) recreateSite(ctx context.Context, record *siteRecord, j *restore
 		return fmt.Errorf("another command is changing this server: %w", err)
 	}
 	defer release()
-	accts, err := a.loadAccounts()
-	if err != nil {
-		return err
-	}
-	if _, ok := accts.Users[spec.User.String()]; ok {
-		return rpc.Conflict(spec.Name().String() + " was created in the meantime")
-	}
-	if err := a.checkState(ctx, spec, accts); err != nil {
+	if err := a.checkMissing(ctx, spec); err != nil {
 		return err
 	}
 	// Only now is it certain that whatever has this name from here on comes from this

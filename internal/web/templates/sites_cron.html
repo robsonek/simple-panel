@@ -8,7 +8,7 @@
 {{if and $tab.Rests (not .Spec.Enabled)}}{{template "alert" (args "kind" "warning" "text" $tab.Off)}}
 {{- else}}{{with $tab.Off}}{{template "alert" (args "kind" "danger" "text" .)}}{{end}}{{end}}
 {{with $tab.Problem -}}
-<div class="alert alert-danger" role="alert">{{.}}{{if $tab.There}} {{text "sites_cron.about_cron" "server" "/server"}}{{end}}</div>
+<div class="alert alert-danger" role="alert">{{say (english .)}}{{if $tab.There}} {{text "sites_cron.about_cron" "server" "/server"}}{{end}}</div>
 {{- end}}
 {{with $tab.Unknown}}{{template "alert" (args "kind" "warning" "text" .)}}{{end}}
 {{if $tab.Reapply -}}
@@ -20,7 +20,7 @@
     {{- else}}{{if $tab.Lacking}}<p class="mb-0">{{text "sites_cron.lacking"}}</p>{{end}}{{end}}
     {{with $tab.Drift -}}
     <p class="mb-0">{{text "sites_cron.drift"}}</p>
-    <ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>
+    <ul class="drift mt-0">{{range .}}<li>{{say (english .)}}</li>{{end}}</ul>
     {{- end}}
   </div>
   {{if not $tab.Pending -}}
@@ -36,7 +36,7 @@
 {{with $tab.Shared -}}
 <div class="alert alert-warning" role="status">
   <p class="mb-0">{{text "sites_cron.drift_shared"}} {{text "sites_cron.overview_helps" "overview" (printf "/sites/%d" $site.ID)}}</p>
-  <ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>
+  <ul class="drift mt-0">{{range .}}<li>{{say (english .)}}</li>{{end}}</ul>
 </div>
 {{- end}}
 {{with $tab.Pending -}}

@@ -24,7 +24,7 @@ Od wyboru w polu **Gdy się zapełni** zależy, do czego Redis się nadaje:
 
 Jeden Redis nie nadaje się do obu rzeczy. Jeśli witryna ma pamięć podręczną i kolejkę w tym samym, to albo zadania i sesje znikają, gdy zabraknie pamięci, albo duża pamięć podręczna nie wpuszcza nowych zadań. Dlatego witryna, która potrzebuje obu, ma dwa Redisy, o nazwach main i second. WordPress potrzebuje tylko jednego, na pamięć podręczną.
 
-Ilość pamięci i ten wybór możesz zmienić w każdej chwili: rozwiń ustawienia Redisa i wybierz **Zapisz**. Dane zostają. Po zmniejszeniu pamięci Redis do pamięci podręcznej usuwa to, co się już nie mieści. Redis, który odrzuca nowe dane, nie przyjmie limitu mniejszego niż to, co zajmują jego dane, a zanim zacznie dane usuwać, panel pyta, czy na pewno, bo mogą w nim być zadania i sesje. Jeśli zmniejszasz przy tym pamięć, to, co się już nie mieści, znika od razu, i pytanie o tym mówi. Ile jest zajęte, mówi zakładka.
+Ilość pamięci i ten wybór możesz zmienić w każdej chwili: rozwiń ustawienia Redisa i wybierz **Zapisz**. Dane zostają. Po zmniejszeniu pamięci Redis do pamięci podręcznej usuwa to, co się już nie mieści. Redis, który odrzuca nowe dane, nie przyjmie limitu mniejszego niż to, co zajmują jego dane, a zanim zacznie dane usuwać, panel pyta, czy na pewno, i prosi o kod, bo mogą przepaść zadania i sesje. Jeśli zmniejszasz przy tym pamięć, to, co się już nie mieści, znika od razu, i pytanie o tym mówi. Ile jest zajęte, mówi zakładka.
 
 ## Ile pamięci
 
@@ -87,5 +87,5 @@ Pakiet Redisa ma własną usługę, `redis-server`, która nasłuchuje na `127.0
 - **„Connection refused” albo „No such file or directory” w logu witryny:** Redis nie działa albo w ustawieniach jest inne gniazdo niż na zakładce. Zakładka mówi, czy Redis działa, i podaje polecenie, które pokazuje, dlaczego nie.
 - **„OOM command not allowed when used memory > 'maxmemory'”:** Redis, który odrzuca nowe dane, jest pełny. Daj mu więcej pamięci.
 - **„called without any password configured”:** w ustawieniach witryny jest hasło do wcześniejszego Redisa. Usuń je: ten nie ma hasła.
-- **Zakładka mówi, że Redis na serwerze jest inny niż w panelu:** zmiana się nie udała albo ktoś przywrócił na serwerze starszą kopię zapasową. Samo nic się nie zmieni. **Zastosuj ponownie** daje mu ustawienia z panelu, a pytanie przed tym mówi, co się zmieni. Możesz też zapisać inne.
+- **Zakładka mówi, że Redis na serwerze jest inny niż w panelu:** zmiana się nie udała albo ktoś przywrócił na serwerze starszą kopię zapasową. Samo nic się nie zmieni. **Zastosuj ponownie** daje mu ustawienia z panelu, a pytanie przed tym mówi, co się zmieni. Jeśli mogą przy tym przepaść zadania i sesje, wymaga to kodu. Możesz też zapisać inne.
 - **Zakładka mówi, że ostatni zapis kopii danych na dysk się nie udał:** jeśli dysk jest pełny, zwolnij na nim miejsce. W przeciwnym razie wykonaj `sudo simple-panel setup`: to polecenie [ustawia też to, czego Redis do tego potrzebuje](server.md#what-the-setup-sets).

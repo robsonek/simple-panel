@@ -233,7 +233,12 @@ func TestChooseTheMode(t *testing.T) {
 		t.Errorf("unknown mode: %d", res.StatusCode)
 	}
 	form.Set("mode", api.TLSSelfSigned)
-	if res := p.submit(action, form); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSSelfSigned || p.site().Job.Title != "Use a self-signed certificate for a.example" {
+	question := p.submit(action, form)
+	wantText(t, "self-signed", question, "Browsers then warn about the certificate of a.example, and visitors who use http are not sent to https.", "enter a new code")
+	if p.site().Spec.TLS.Mode != api.TLSLetsEncrypt {
+		t.Error("changed without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSSelfSigned || p.site().Job.Title != "Use a self-signed certificate for a.example" {
 		t.Errorf("self-signed: %d %+v", res.StatusCode, p.site().Job)
 	}
 	// While the job runs, and from an old page.
@@ -254,11 +259,28 @@ func TestChooseTheMode(t *testing.T) {
 	if res := p.submit(action, stale); res.StatusCode != 409 || strings.Contains(strings.Join(p.audited(), "\n"), "tls.use") {
 		t.Errorf("nothing was changed: %d, audit log %q", res.StatusCode, p.audited())
 	}
-	if res := p.submit(action, form); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSCustom {
+	question = p.submit(action, form)
+	wantText(t, "custom", question, "a.example then uses the certificate that was uploaded last", "enter a new code")
+	if p.site().Spec.TLS.Mode != api.TLSSelfSigned {
+		t.Error("changed without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSCustom {
 		t.Errorf("custom: %d", res.StatusCode)
 	}
 	if audit := strings.Join(p.audited(), "\n"); !strings.Contains(audit, "SHA-256 AB:CD:EF") {
 		t.Errorf("audit log:\n%s", audit)
+	}
+	p.finish(store.JobSucceeded, "")
+	// The server may have none from Let's Encrypt yet, and never get one.
+	form = p.get(page).form(action)
+	form.Set("mode", api.TLSLetsEncrypt)
+	question = p.submit(action, form)
+	wantText(t, "back to Let's Encrypt", question, "Until Let's Encrypt has given a certificate for a.example, browsers warn about the site", "enter a new code")
+	if p.site().Spec.TLS.Mode != api.TLSCustom {
+		t.Error("changed without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSLetsEncrypt {
+		t.Errorf("back to Let's Encrypt: %d", res.StatusCode)
 	}
 }
 
@@ -306,7 +328,7 @@ func TestOnlyHTTPS(t *testing.T) {
 	}
 }
 
-// Another kind of certificate ends it as well, if it is one that no browser trusts.
+// A certificate that no browser trusts ends it as well. The way back, and the one that the site has already, take no code.
 func TestACertificateThatEndsHSTSNeedsACode(t *testing.T) {
 	const ends = "Browsers are no longer told to open a.example only over https"
 	p := newNetworkPanel(t, "kind", "static")
@@ -323,7 +345,7 @@ func TestACertificateThatEndsHSTSNeedsACode(t *testing.T) {
 	}
 	on()
 	question := change("mode", "mode", api.TLSSelfSigned)
-	wantText(t, "self-signed", question, ends, "enter a new code")
+	wantText(t, "self-signed", question, "A browser that was told to open the site only over https lets nobody past the warning", "enter a new code")
 	if p.site().Spec.TLS.Mode != api.TLSLetsEncrypt {
 		t.Fatal("changed without a code")
 	}
@@ -336,6 +358,20 @@ func TestACertificateThatEndsHSTSNeedsACode(t *testing.T) {
 			t.Errorf("%s: %d %s", mode, res.StatusCode, res.text())
 		}
 		p.done()
+	}
+
+	// The server can have an uploaded one of which the panel has not heard, or not say what it has.
+	for name, has := range map[string]func(){
+		"another one on the server": func() { p.applied.TLS.Mode = api.TLSCustom },
+		"not known":                 func() { p.fails[api.OpTLSStatus] = errors.New("no") },
+	} {
+		p.agentHas(has)
+		for _, mode := range []string{api.TLSSelfSigned, api.TLSLetsEncrypt} {
+			if res := change("mode", "mode", mode); res.StatusCode != 200 || !strings.Contains(res.text(), "enter a new code") {
+				t.Errorf("%s, %s: %d %s", name, mode, res.StatusCode, res.text())
+			}
+		}
+		p.agentHas(func() { p.applied.TLS.Mode = api.TLSLetsEncrypt; delete(p.fails, api.OpTLSStatus) })
 	}
 
 	// What else the form opens stands there as well.
@@ -585,6 +621,7 @@ func TestUploadThatCouldNotBeStored(t *testing.T) {
 		if stored.Get("mode") != api.TLSCustom {
 			t.Fatalf("%s: the offer is %v", name, stored)
 		}
+		// The server has it already, so that takes no second code.
 		if res := p.submit(page+"/mode", stored); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSCustom {
 			t.Errorf("%s: %d %s", name, res.StatusCode, res.text())
 		}

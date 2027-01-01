@@ -89,43 +89,43 @@ func networkOf(addr netip.Addr) netip.Prefix {
 	return network
 }
 
-// sessionLimiter counts failed attempts of somebody who is not just anybody: of an account that is
-// signed in, or of a browser that is known. It is separate from limiter, so that failed logins, which
-// anyone can cause, block neither. It needs no addresses, and only gets entries for accounts that exist
+// sessionLimiter counts failed attempts of somebody who is not just anybody: of a session, or of a
+// browser that is known. It is separate from limiter, so that failed logins, which
+// anyone can cause, block neither. It needs no addresses, and only gets entries for sessions that exist
 // and for marks that the panel has given out.
 type sessionLimiter struct {
-	mu       sync.Mutex
-	accounts counters[string]
+	mu     sync.Mutex
+	owners counters[string]
 }
 
 func newSessionLimiter() *sessionLimiter {
-	return &sessionLimiter{accounts: newCounters[string](maxTracked)}
+	return &sessionLimiter{owners: newCounters[string](maxTracked)}
 }
 
 // take counts an attempt as failed, or returns false if it is not allowed.
-func (l *sessionLimiter) take(account string, now time.Time) bool {
+func (l *sessionLimiter) take(owner string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.accounts.expire(now)
-	if !l.accounts.allow(account) {
+	l.owners.expire(now)
+	if !l.owners.allow(owner) {
 		return false
 	}
-	l.accounts.add(account, now)
+	l.owners.add(owner, now)
 	return true
 }
 
 // refund takes back one attempt that ended before anything was checked.
-func (l *sessionLimiter) refund(account string) {
+func (l *sessionLimiter) refund(owner string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.accounts.sub(account)
+	l.owners.sub(owner)
 }
 
-// reset forgets the failures of an account.
-func (l *sessionLimiter) reset(account string) {
+// reset forgets the failures of a session or a browser.
+func (l *sessionLimiter) reset(owner string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.accounts.remove(account)
+	l.owners.remove(owner)
 }
 
 // counters is a table of failure counts with at most max entries.

@@ -39,7 +39,7 @@
         <details class="fold-row">
           <summary><span class="row-line"><span>{{say .Title}}</span> <span class="fact">{{template "status-label" .Label}} <span class="quiet">{{with .Last}}{{say .}}{{end}}</span></span> <span class="btn btn-sm">{{text "backups.show"}}</span></span></summary>
           <dl class="facts mb-0">
-            <div><dt>{{text "backups.address"}}</dt><dd>{{with .Address}}<code>{{.}}</code>{{else}}{{text "backups.not_known_word"}}{{end}}</dd></div>
+            <div><dt>{{text "backups.address"}}</dt><dd>{{with .Address}}<code>{{say .}}</code>{{else}}{{text "backups.not_known_word"}}{{end}}</dd></div>
             <div><dt>{{text "backups.last_run"}}</dt><dd>{{if .LastRun.IsZero}}{{text "backups.none_yet"}}{{else}}{{template "time" .LastRun}}{{end}}</dd></div>
             <div><dt>{{text "backups.last_check"}}</dt><dd>{{if .CheckError}}{{text "backups.last_check_failed"}}{{else if .Checked.IsZero}}{{text "backups.checked_with_next"}}{{else}}{{template "time" .Checked}}{{end}}</dd></div>
           </dl>

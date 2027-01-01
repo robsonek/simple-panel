@@ -151,7 +151,7 @@ func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, passwor
 		return nil, ErrInvalidLogin
 	}
 	step, ok := TOTP{t.TOTPSecret}.Verify(normalizeCode(code), s.now(), 0)
-	if !ok {
+	if !ok || TooLong("", code) {
 		return nil, ErrSetupCode
 	}
 	hash, err := hashPassword(ctx, s.random, s.params, password)
@@ -176,6 +176,5 @@ func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, passwor
 	}
 	// Whoever locked the account by guessing must not lock out its owner.
 	s.limiter.resetAccount(login)
-	s.confirms.reset(login)
 	return codes, nil
 }

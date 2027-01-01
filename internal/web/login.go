@@ -62,7 +62,7 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) error {
 		// What was not checked says nothing about who sent it.
 		switch result {
 		case resultInvalid:
-			if len(r.PostForm.Get("password")) <= auth.MaxPassword { // a longer one is not checked, so there is no limit for it
+			if !auth.TooLong(r.PostForm.Get("password"), r.PostForm.Get("code")) { // that is not checked, so there is no limit for it
 				s.failedLogins.Printf(LoginFailedFormat, addr)
 			}
 			message = texts.Of("login.refused", "reason", message)

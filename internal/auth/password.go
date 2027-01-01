@@ -13,18 +13,22 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// MinPassword and MaxPassword are the lengths of the shortest and the longest password allowed, in bytes.
-const (
-	MinPassword = 12
-	MaxPassword = maxPassword
-)
+// MinPassword is the length of the shortest password allowed, in bytes.
+const MinPassword = 12
 
 const (
 	maxPassword = 1024
 
+	// maxCode is how much somebody can type as a code, in bytes. The longest one that the panel makes has 19, and people add spaces.
+	maxCode = 64
+
 	saltSize = 16
 	keySize  = 32
 )
+
+// TooLong reports whether nobody can have such a password or such a code. It is refused like a wrong one, but before the request
+// waits for anything, so it is never checked nor counted.
+func TooLong(password, code string) bool { return len(password) > maxPassword || len(code) > maxCode }
 
 // ErrPasswordLength means that a new password is too short or too long.
 var ErrPasswordLength = fmt.Errorf("the password must have %d to %d characters", MinPassword, maxPassword)

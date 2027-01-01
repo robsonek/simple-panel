@@ -26,6 +26,10 @@ const (
 
 	maxBody = 64 << 10 // bytes in a request, unless its route has largeForm
 
+	// strangerBody is the same for a request without a session. The largest form is that of a setup link, with a password of 1024 bytes
+	// twice, each byte written as three. What a passkey has signed takes up to 5 KiB.
+	strangerBody = 8 << 10
+
 	// formTime is how long the browser has to send a form with a session.
 	formTime = time.Minute
 )

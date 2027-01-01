@@ -264,7 +264,7 @@ func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path strin
 		if err != nil {
 			return err
 		}
-		p(fmt.Sprintf("Leaving out the view %s of %s, which uses something that does not exist", tail(string(view)), name))
+		p(fmt.Sprintf("Leaving out the view %q of %s, which uses something that does not exist", view, name))
 		args = append(args, "--ignore-table="+name+"."+string(view))
 	}
 	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -524,38 +524,39 @@ type siteOutcome struct {
 // *unrecorded, and p gets to know it as well.
 func (a *Agent) recordSiteBackup(r *repository, domain ident.Domain, outcome siteOutcome, p rpc.Progress) error {
 	err, excused := outcome.err, false
-	accts, stateErr := a.loadAccounts()
-	if stateErr == nil {
-		stateErr = a.changePlace(r, func(_ *backupState, place *placeState) error {
-			uid := 0
-			if acct := accts.Users[ident.DeriveSiteUser(domain).String()]; acct.Domain == domain {
-				uid = acct.UID
-			}
-			of := place.Sites[domain.String()].of(uid)
-			// Compared by when that one has read the site: it can have ended while this one was waiting for it.
-			if excused = outcome.busy && a.isRecent(cmp.Or(of.Read, of.LastSuccess)); excused {
-				return nil
-			}
-			_, slow := errors.AsType[*slowError](err)
-			saved := a.now()
-			of.Error, of.Slow = "", slow
-			of.UID = cmp.Or(uid, of.UID)
-			_, lacks := errors.AsType[*incompleteError](err)
-			if err != nil {
-				of.Error = plain(err)
-			} else {
-				of.LastSuccess = saved
-			}
-			if err == nil || lacks {
-				of.LastSaved, of.Read = saved, outcome.read
-				if outcome.reason == api.BackupBeforeDeletion {
-					of.LastDeletion = of.LastSaved
-				}
-			}
-			place.Sites[domain.String()] = of
+	stateErr := a.changePlace(r, func(_ *backupState, place *placeState) error {
+		accts, accountsErr := a.loadAccounts() // read under the lock of the state, or it could be that of an earlier site
+		if accountsErr != nil {
+			return accountsErr
+		}
+		uid := 0
+		if acct := accts.Users[ident.DeriveSiteUser(domain).String()]; acct.Domain == domain {
+			uid = acct.UID
+		}
+		of := place.Sites[domain.String()].of(uid)
+		// Compared by when that one has read the site: it can have ended while this one was waiting for it.
+		if excused = outcome.busy && a.isRecent(cmp.Or(of.Read, of.LastSuccess)); excused {
 			return nil
-		})
-	}
+		}
+		_, slow := errors.AsType[*slowError](err)
+		saved := a.now()
+		of.Error, of.Slow = "", slow
+		of.UID = cmp.Or(uid, of.UID)
+		_, lacks := errors.AsType[*incompleteError](err)
+		if err != nil {
+			of.Error = plain(err)
+		} else {
+			of.LastSuccess = saved
+		}
+		if err == nil || lacks {
+			of.LastSaved, of.Read = saved, outcome.read
+			if outcome.reason == api.BackupBeforeDeletion {
+				of.LastDeletion = of.LastSaved
+			}
+		}
+		place.Sites[domain.String()] = of
+		return nil
+	})
 	switch {
 	case excused:
 		return nil
