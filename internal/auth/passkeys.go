@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -56,31 +55,17 @@ const (
 )
 
 // Place is where the browser has the panel open. The zero Place is one where no passkey works.
-type Place struct {
-	domain string
-	origin string // with the port, as the browser signs it
-}
+type Place struct{ domain string }
 
 // PlaceOf returns the Place for the Host of a request, which the reverse proxy has checked. Passkeys
-// belong to a domain, so there is none for an address, and none for "localhost". The rest is always
-// "https", because browsers have passkeys nowhere else.
+// belong to a domain, so there is none for an address, and none for "localhost". A Host with a port is
+// none either: the panel is at port 443 only, and nginx leaves the port out.
 func PlaceOf(host string) Place {
-	name, port, err := net.SplitHostPort(host)
-	if err != nil {
-		name, port = host, ""
-	}
-	if _, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
-		return Place{}
-	}
-	domain, err := ident.ParseDomain(name)
+	domain, err := ident.ParseDomain(host)
 	if err != nil {
 		return Place{}
 	}
-	p := Place{domain: domain.String(), origin: "https://" + domain.String()}
-	if port != "" && port != "443" {
-		p.origin += ":" + port
-	}
-	return p
+	return Place{domain.String()}
 }
 
 // Domain returns the domain, or "" if no passkey works here.
@@ -88,14 +73,15 @@ func (p Place) Domain() string { return p.domain }
 
 // relyingParty is the panel as WebAuthn sees it. A page at a name below the domain, or at another port,
 // can ask the browser for a signature for the same domain. The browser then writes the address of that
-// page into it, so the origin has to be compared as a whole. Where no passkey works there is no origin
-// to compare with, and the error is store.ErrNotFound.
+// page into it, so the origin has to be compared as a whole. It always begins with "https", because
+// browsers have passkeys nowhere else, and has no port, which they leave out if it is 443. Where no
+// passkey works there is no origin to compare with, and the error is store.ErrNotFound.
 func (p Place) relyingParty() (*webauthn.WebAuthn, error) {
-	if p.domain == "" || p.origin == "" {
+	if p.domain == "" {
 		return nil, fmt.Errorf("a place for passkeys: %w", store.ErrNotFound)
 	}
 	return webauthn.New(&webauthn.Config{
-		RPID: p.domain, RPDisplayName: "SimplePanel", RPOrigins: []string{p.origin},
+		RPID: p.domain, RPDisplayName: "SimplePanel", RPOrigins: []string{"https://" + p.domain},
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey: protocol.ResidentKeyRequirementRequired, RequireResidentKey: protocol.ResidentKeyRequired(),

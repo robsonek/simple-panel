@@ -19,9 +19,9 @@ import (
 	"github.com/robsonek/simple-panel/internal/store"
 )
 
-const panelOrigin = "https://panel.example.com:8443"
+const panelOrigin = "https://panel.example.com"
 
-var here = PlaceOf("panel.example.com:8443")
+var here = PlaceOf("panel.example.com")
 
 // creation is BeginPasskeyCreation with the password of the user and a fresh code.
 func (p *panel) creation(s *Session, at Place, name string) ([]byte, error) {
@@ -151,12 +151,11 @@ func TestWrongSignaturesAreRefused(t *testing.T) {
 	for name, spoil := range map[string]func(*passkeytest.Browser){
 		// A site can have a name below the domain of the panel, and a browser lets it ask.
 		"a site below the domain":     func(b *passkeytest.Browser) { b.Origin = "https://shop.panel.example.com" },
-		"the same with the port":      func(b *passkeytest.Browser) { b.Origin = "https://shop.panel.example.com:8443" },
-		"another port of the server":  func(b *passkeytest.Browser) { b.Origin = "https://panel.example.com:9443" },
-		"the default port":            func(b *passkeytest.Browser) { b.Origin = "https://panel.example.com" },
-		"a site above":                func(b *passkeytest.Browser) { b.Origin, b.Careless = "https://example.com:8443", true },
-		"without TLS":                 func(b *passkeytest.Browser) { b.Origin, b.Careless = "http://panel.example.com:8443", true },
-		"another site":                func(b *passkeytest.Browser) { b.Origin, b.Careless = "https://evil.example:8443", true },
+		"the same with a port":        func(b *passkeytest.Browser) { b.Origin = "https://shop.panel.example.com:8443" },
+		"another port of the server":  func(b *passkeytest.Browser) { b.Origin = "https://panel.example.com:8443" },
+		"a site above":                func(b *passkeytest.Browser) { b.Origin, b.Careless = "https://example.com", true },
+		"without TLS":                 func(b *passkeytest.Browser) { b.Origin, b.Careless = "http://panel.example.com", true },
+		"another site":                func(b *passkeytest.Browser) { b.Origin, b.Careless = "https://evil.example", true },
 		"in a frame of another site":  func(b *passkeytest.Browser) { b.CrossOrigin = true },
 		"in a frame, with its name":   func(b *passkeytest.Browser) { b.ClientData = func(d map[string]any) { d["topOrigin"] = panelOrigin } },
 		"nobody has touched it":       func(b *passkeytest.Browser) { b.Absent = true },
@@ -435,11 +434,11 @@ func TestACopyOfAPasskeyThatCountsIsNoticed(t *testing.T) {
 func TestPasskeysAreForOneDomain(t *testing.T) {
 	b := &passkeytest.Browser{}
 	p, _, s := withPasskey(t, b)
-	moved := PlaceOf("cp.example.org:8443")
+	moved := PlaceOf("cp.example.org")
 	for _, at := range []struct {
 		place           Place
 		here, elsewhere bool
-	}{{here, true, false}, {moved, false, true}, {PlaceOf("192.0.2.1:8443"), false, true}} {
+	}{{here, true, false}, {moved, false, true}, {PlaceOf("192.0.2.1"), false, true}} {
 		h, e, err := p.PasskeysWork(t.Context(), at.place)
 		if err != nil || h != at.here || e != at.elsewhere {
 			t.Errorf("PasskeysWork at %q: %v, %v, %v", at.place.Domain(), h, e, err)
@@ -457,7 +456,7 @@ func TestPasskeysAreForOneDomain(t *testing.T) {
 	if _, _, _, err := p.PasskeyLogin(t.Context(), moved, passkeytest.Must(t, answer, err), home); err != ErrInvalidCredentials {
 		t.Errorf("PasskeyLogin at another domain: %v", err)
 	}
-	for _, at := range []Place{{}, PlaceOf("192.0.2.1:8443")} {
+	for _, at := range []Place{{}, PlaceOf("192.0.2.1")} {
 		if _, err := p.BeginPasskeyLogin(at); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("BeginPasskeyLogin at an address: %v", err)
 		}
@@ -476,7 +475,7 @@ func TestNothingIsFinishedAtAnAddress(t *testing.T) {
 	p, _, s := withPasskey(t, b)
 	nowhere := func(d map[string]any) { d["origin"] = "" }
 	b.ClientData = nowhere
-	for name, at := range map[string]Place{"an address": PlaceOf("192.0.2.1:8443"), "nowhere": {}, "no origin": {domain: "panel.example.com"}} {
+	for name, at := range map[string]Place{"an address": PlaceOf("192.0.2.1"), "nowhere": {}} {
 		asked, err := p.creation(s, here, "Phone")
 		if err != nil {
 			t.Fatal(err)
@@ -526,16 +525,13 @@ func TestThePanelComparesWhatItHasStored(t *testing.T) {
 }
 
 func TestPlaceOf(t *testing.T) {
+	panel := Place{"panel.example.com"}
 	for host, want := range map[string]Place{
-		"panel.example.com:8443": {"panel.example.com", "https://panel.example.com:8443"},
-		"Panel.Example.com:8443": {"panel.example.com", "https://panel.example.com:8443"},
-		"panel.example.com:443":  {"panel.example.com", "https://panel.example.com"},
-		"panel.example.com":      {"panel.example.com", "https://panel.example.com"},
-		"192.0.2.1:8443":         {}, "192.0.2.1": {}, "[2001:db8::1]:8443": {}, "2001:db8::1": {}, "[2001:db8::1]": {},
-		"localhost:18080": {}, "": {}, ":8443": {}, "panel": {}, "a b.example.com:1": {}, "panel.example.com/x": {},
-		"PANEL.example.com.:8443": {"panel.example.com", "https://panel.example.com:8443"},
-		"127.1:8443":              {}, "0x7f.1": {}, "2130706433:8443": {}, "1.2.3.4.5": {}, ".": {}, "panel..example.com": {}, "user@panel.example.com": {},
-		"[fe80::1%25eth0]:8443": {}, "[::ffff:192.0.2.1]:8443": {}, "panel.example.com:8443:1": {}, "https://panel.example.com": {},
+		"panel.example.com": panel, "Panel.Example.com": panel, "PANEL.example.com.": panel,
+		"panel.example.com:443": {}, "panel.example.com:8443": {}, "panel.example.com:8443:1": {}, "panel.example.com:": {}, ":8443": {}, // nginx leaves it out
+		"192.0.2.1": {}, "192.0.2.1:8443": {}, "2001:db8::1": {}, "[2001:db8::1]": {}, "[2001:db8::1]:8443": {}, "[fe80::1%25eth0]": {}, "::ffff:192.0.2.1": {},
+		"127.1": {}, "0x7f.1": {}, "2130706433": {}, "1.2.3.4.5": {},
+		"localhost": {}, "localhost:18080": {}, "": {}, "panel": {}, "a b.example.com": {}, "panel.example.com/x": {}, ".": {}, "panel..example.com": {}, "user@panel.example.com": {}, "https://panel.example.com": {},
 	} {
 		if got := PlaceOf(host); got != want {
 			t.Errorf("PlaceOf(%q) = %+v, want %+v", host, got, want)
@@ -549,8 +545,8 @@ func TestCreatingAPasskeyIsRefused(t *testing.T) {
 		want    error
 		reason  string // in the log; empty if the library has to find it out
 	}{
-		"a site below the domain":         {passkeytest.Browser{Origin: "https://shop.panel.example.com:8443"}, ErrPasskeyFormat, ""},
-		"another port":                    {passkeytest.Browser{Origin: "https://panel.example.com"}, ErrPasskeyFormat, ""},
+		"a site below the domain":         {passkeytest.Browser{Origin: "https://shop.panel.example.com"}, ErrPasskeyFormat, ""},
+		"another port":                    {passkeytest.Browser{Origin: panelOrigin + ":8443"}, ErrPasskeyFormat, ""},
 		"in a frame of another site":      {passkeytest.Browser{Origin: panelOrigin, CrossOrigin: true}, ErrPasskeyFormat, ""},
 		"nobody has touched it":           {passkeytest.Browser{Origin: panelOrigin, Absent: true}, ErrPasskeyFormat, ""},
 		"nobody was checked":              {passkeytest.Browser{Origin: panelOrigin, Unverified: true}, ErrPasskeyFormat, ""},
