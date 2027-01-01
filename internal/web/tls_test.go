@@ -270,6 +270,18 @@ func TestChooseTheMode(t *testing.T) {
 	if audit := strings.Join(p.audited(), "\n"); !strings.Contains(audit, "SHA-256 AB:CD:EF") {
 		t.Errorf("audit log:\n%s", audit)
 	}
+	p.finish(store.JobSucceeded, "")
+	// The server may have none from Let's Encrypt yet, and never get one.
+	form = p.get(page).form(action)
+	form.Set("mode", api.TLSLetsEncrypt)
+	question = p.submit(action, form)
+	wantText(t, "back to Let's Encrypt", question, "Until Let's Encrypt has given a certificate for a.example, browsers warn about the site", "enter a new code")
+	if p.site().Spec.TLS.Mode != api.TLSCustom {
+		t.Error("changed without a code")
+	}
+	if res := p.confirm(question); res.StatusCode != 303 || p.site().Spec.TLS.Mode != api.TLSLetsEncrypt {
+		t.Errorf("back to Let's Encrypt: %d", res.StatusCode)
+	}
 }
 
 func TestOnlyHTTPS(t *testing.T) {

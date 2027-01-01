@@ -104,6 +104,7 @@
   "accepted_changed": "The certificate was accepted, but the site was changed meanwhile, so the panel has not stored that the site is to use it. Below is what the server uses now.",
   "accepted_busy": "The certificate was accepted, but another change of the site has not ended, so the panel has not stored that the site is to use it. That change may bring the previous certificate back. Below is what the server uses now.",
   "ask_upload": "This uploads a certificate for {site}.",
+  "ask_lets_encrypt": "Until Let's Encrypt has given a certificate for {site}, browsers warn about the site, and visitors who use http are not sent to https.",
   "ask_self_signed": "Browsers then warn about the certificate of {site}, and visitors who use http are not sent to https. A browser that was told to open the site only over https lets nobody past the warning until its 30 days are over.",
   "ask_uploaded": "{site} then uses the certificate that was uploaded last, and nobody renews it but you. Whoever else has its key can pose as {site} towards its visitors.",
   "ask_hsts_ends": "Browsers are no longer told to open {site} only over https, and those that know it already go on until their 30 days are over."

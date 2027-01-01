@@ -104,6 +104,7 @@
   "accepted_changed": "O certificado foi aceite, mas o site foi entretanto alterado, por isso o painel não guardou que o site o deve usar. Abaixo está o que o servidor usa agora.",
   "accepted_busy": "O certificado foi aceite, mas outra alteração do site ainda não terminou, por isso o painel não guardou que o site o deve usar. Essa alteração pode trazer de volta o certificado anterior. Abaixo está o que o servidor usa agora.",
   "ask_upload": "Isto carrega um certificado para o site {site}.",
+  "ask_lets_encrypt": "Até que o Let's Encrypt emita um certificado para {site}, os navegadores mostram um aviso sobre o site, e os visitantes que usam http não são levados para https.",
   "ask_self_signed": "Os navegadores passam então a mostrar um aviso sobre o certificado de {site}, e os visitantes que usam http não são levados para https. Um navegador que deve abrir o site apenas por https não deixa ninguém ignorar o aviso até ao fim dos seus 30 dias.",
   "ask_uploaded": "{site} passa então a usar o último certificado carregado, e ninguém além de si o renova. Qualquer outra pessoa que tenha a chave dele pode fazer-se passar por {site} perante os visitantes.",
   "ask_hsts_ends": "Os navegadores deixam de ser informados de que devem abrir {site} apenas por https, e os que já o sabem continuam assim até ao fim dos seus 30 dias."

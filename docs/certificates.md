@@ -60,7 +60,7 @@ Choose **Change** beside **Chosen**, and then one of these:
 - **Your own certificate:** one that you have from somewhere else. Choose **Upload** beside **Upload your own certificate**, paste it together with its intermediate certificates and its private key, enter a code, and choose **Upload and use**. Nobody renews it but you, and the panel warns 14 days before it expires.
 - **Self-signed:** encrypted as well, but browsers warn about it, and visitors who use `http` are not sent to `https`. It is for tests.
 
-The last two take a code, also if you choose a certificate that you have uploaded before. The way back to Let's Encrypt takes none.
+To change it takes a code, also if you choose a certificate that you have uploaded before. Only the way from **Self-signed** to Let's Encrypt takes none. Until Let's Encrypt has given a certificate, the site has a self-signed one.
 
 The panel orders no wildcard certificates, such as one for `*.example.com`. Upload one of your own if you need it.
 

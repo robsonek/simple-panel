@@ -60,7 +60,7 @@ Wybierz **Zmień** obok **Wybrany**, a potem jeden z tych:
 - **Twój własny certyfikat:** taki, który masz skądinąd. Wybierz **Wgraj** obok **Wgraj własny certyfikat**, wklej go razem z certyfikatami pośrednimi i kluczem prywatnym, wpisz kod i wybierz **Wgraj i używaj**. Nikt oprócz Ciebie go nie odnowi, a panel ostrzega 14 dni przed jego końcem.
 - **Samopodpisany:** też szyfruje, ale przeglądarki przed nim ostrzegają, a odwiedzający, którzy wchodzą przez `http`, nie są kierowani na `https`. Jest do testów.
 
-Dwa ostatnie wymagają kodu, także gdy wybierasz certyfikat wgrany już wcześniej. Powrót do Let's Encrypt go nie wymaga.
+Zmiana wymaga kodu, także gdy wybierasz certyfikat wgrany już wcześniej. Nie wymaga go tylko przejście z certyfikatu **Samopodpisany** na Let's Encrypt. Dopóki Let's Encrypt nie wyda certyfikatu, witryna ma samopodpisany.
 
 Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla `*.example.com`. Jeśli taki jest Ci potrzebny, wgraj własny.
 
