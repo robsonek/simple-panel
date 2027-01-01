@@ -847,8 +847,8 @@ func redisNameOf(text string) (ident.RedisName, error) {
 // takeOverField is in the form for an instance that only the server has.
 const takeOverField = "take_over"
 
-// addRedis needs no code: what it makes is empty, and nobody but the site reaches it. It also takes over
-// one that only the server has, with its data, if the page has shown that.
+// addRedis needs no code for a new one: that is empty, and nobody but the site reaches it. It also takes over
+// one that only the server has, with its data, if the page has shown that, and takes a code if that can lose some, see redisLoses.
 func (s *server) addRedis(w http.ResponseWriter, r *http.Request) error {
 	takeOver := r.PostForm.Has(takeOverField)
 	return s.setRedis(w, r, redisSetting{title: func(site ident.Domain) texts.Text { return texts.Of("titles.redis_add", "site", site) }, did: " added: ",
