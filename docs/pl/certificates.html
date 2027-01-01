@@ -84,15 +84,16 @@
 <ul>
 <li><strong>Let's Encrypt:</strong> darmowy, ufają mu wszystkie przeglądarki. Mają go nowe witryny.</li>
 <li><strong>Twój własny certyfikat:</strong> taki, który masz skądinąd. Wybierz <strong>Wgraj</strong> obok <strong>Wgraj własny certyfikat</strong>, wklej go razem z certyfikatami pośrednimi i kluczem prywatnym, wpisz kod i wybierz <strong>Wgraj i używaj</strong>. Nikt oprócz Ciebie go nie odnowi, a panel ostrzega 14 dni przed jego końcem.</li>
-<li><strong>Samopodpisany:</strong> też szyfruje, ale przeglądarki przed nim ostrzegają. Jest do testów.</li>
+<li><strong>Samopodpisany:</strong> też szyfruje, ale przeglądarki przed nim ostrzegają, a odwiedzający, którzy wchodzą przez <code>http</code>, nie są kierowani na <code>https</code>. Jest do testów.</li>
 </ul>
+<p>Zmiana wymaga kodu, także gdy wybierasz certyfikat wgrany już wcześniej. Nie wymaga go tylko przejście z certyfikatu <strong>Samopodpisany</strong> na Let's Encrypt. Dopóki Let's Encrypt nie wyda certyfikatu, witryna ma samopodpisany.</p>
 <p>Panel nie zamawia certyfikatów wieloznacznych (wildcard), na przykład dla <code>*.example.com</code>. Jeśli taki jest Ci potrzebny, wgraj własny.</p>
 <h2 id="only-https">Tylko https <a class="anchor" href="#only-https" aria-label="Link do: Tylko https">#</a></h2>
 <p>Z opcją <strong>Przeglądarki otwierają witrynę tylko przez https (HSTS)</strong> na zakładce <strong>Certyfikat</strong> przeglądarka, która była już w witrynie, przez następne 30 dni wchodzi od razu przez <code>https</code>, nawet jeśli ktoś wpisze albo podlinkuje <code>http</code>. Nikt po drodze, na przykład w sieci publicznej, nie skieruje jej więc gdzie indziej. Opcja jest wyłączona, dopóki jej nie włączysz.</p>
 <p>Nikt nie może cofnąć tego przeglądarkom, nawet wyłączając opcję. Bez ważnego certyfikatu nie otworzą wtedy witryny ani przez <code>https</code>, ani przez <code>http</code>, i nie pozwolą pominąć ostrzeżenia. Nie włączaj jej więc, jeśli witryna ma się przenieść na serwer bez <code>https</code>, a własny certyfikat odnawiaj na czas.</p>
 <p>Dotyczy to nazw tej witryny na każdym porcie. Twój własny program bez <code>https</code> pod jedną z tych nazw, na przykład <code>http://example.com:8080</code>, potrzebuje innej nazwy albo otwieraj go pod adresem serwera.</p>
 <p>Witryna mówi o tym przeglądarkom tylko wtedy, gdy odwiedzający, którzy wchodzą przez <code>http</code>, są kierowani na <code>https</code>. Jeśli to się skończy, na przykład dlatego, że certyfikat wygasł, zakładka o tym mówi. Przeglądarki, które już o tym wiedzą, pozostają przy <code>https</code>.</p>
-<p>Wyłączenie tej opcji wymaga kodu, tak samo jak wybranie przy włączonej opcji certyfikatu <strong>Samopodpisany</strong>, które też ją kończy.</p>
+<p>Wyłączenie tej opcji wymaga kodu. Wybranie certyfikatu <strong>Samopodpisany</strong> też ją kończy.</p>
 <p>Jeśli Twoja aplikacja sama wysyła nagłówek <code>Strict-Transport-Security</code>, na jej stronach liczy się tylko ten. Zostaw wtedy opcję wyłączoną, bo inaczej obrazy i inne pliki mówią przeglądarkom coś innego niż strony. Zostaw ją wyłączoną także wtedy, gdy ten nagłówek jest w Twoim <a href="own-settings.html#directives-for-nginx">własnym pliku</a>: wysyłane byłyby oba, a liczy się tylko ten z panelu.</p>
 <h2 id="the-kind-of-key">Rodzaj klucza <a class="anchor" href="#the-kind-of-key" aria-label="Link do: Rodzaj klucza">#</a></h2>
 <p>Certyfikaty, które panel zamawia albo wystawia, mają klucz na krzywej eliptycznej P-384, zalecanej przez Let's Encrypt. Krzywa wybrana dla certyfikatu ręcznie w certbocie zostaje bez zmian.</p>
@@ -152,7 +153,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.3. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

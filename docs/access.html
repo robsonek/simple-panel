@@ -105,6 +105,7 @@
 <p>To change the password, choose <strong>Change</strong> beside it. Your other sessions are signed out then, and your passkeys stay.</p>
 <p>The panel is in English, Brazilian and European Portuguese, Czech, Dutch, French, German, Italian, Polish, Spanish, Turkish and Ukrainian: in the one that your browser asks for, and in English if it asks for none of them. Its documentation is in English and Polish, and in the other languages you get the English pages. To always have the same one with your account, choose <strong>Change</strong> beside <strong>Language</strong>. The page for the sign-in goes by the browser in any case, and messages of the server, logs of jobs and mails are always in English.</p>
 <p>A new password also ends a copy of the session that you are in. A browser that was closed without signing out counts as another session for up to an hour. If there is one that you cannot explain, somebody may have been signed in as you, who had your password and a code, or one of your passkeys. A new password ends his session but takes no passkey away, so do what <a href="access.html#a-passkey-that-you-do-not-know">A passkey that you do not know</a> says.</p>
+<p>If the panel says that too many attempts have failed while you are signed in, and you have made none, somebody has a copy of the session that you are in. Choose <strong>Sign out</strong>, which ends it for him as well. Then sign in again and change the password.</p>
 <p>Only root can add, reset or delete an account, on the server. Otherwise somebody who has taken over a session could give himself an account that stays.</p>
 <pre><code class="language-sh">sudo simple-panel user list
 sudo simple-panel user add LOGIN
@@ -375,7 +376,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

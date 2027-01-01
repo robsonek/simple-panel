@@ -83,15 +83,16 @@
 <ul>
 <li><strong>Let's Encrypt:</strong> free and trusted by all browsers. New sites have it.</li>
 <li><strong>Your own certificate:</strong> one that you have from somewhere else. Choose <strong>Upload</strong> beside <strong>Upload your own certificate</strong>, paste it together with its intermediate certificates and its private key, enter a code, and choose <strong>Upload and use</strong>. Nobody renews it but you, and the panel warns 14 days before it expires.</li>
-<li><strong>Self-signed:</strong> encrypted as well, but browsers warn about it. It is for tests.</li>
+<li><strong>Self-signed:</strong> encrypted as well, but browsers warn about it, and visitors who use <code>http</code> are not sent to <code>https</code>. It is for tests.</li>
 </ul>
+<p>To change it takes a code, also if you choose a certificate that you have uploaded before. Only the way from <strong>Self-signed</strong> to Let's Encrypt takes none. Until Let's Encrypt has given a certificate, the site has a self-signed one.</p>
 <p>The panel orders no wildcard certificates, such as one for <code>*.example.com</code>. Upload one of your own if you need it.</p>
 <h2 id="only-https">Only https <a class="anchor" href="#only-https" aria-label="Link to: Only https">#</a></h2>
 <p>With <strong>Browsers open the site only over https (HSTS)</strong> on the tab <strong>Certificate</strong>, a browser that has been to the site goes straight to <code>https</code> for the next 30 days, even if somebody types or links <code>http</code>. So nobody on the way, such as in a public network, can lead it elsewhere. It is off until you turn it on.</p>
 <p>Nobody can take that back for the browsers, not even by turning it off. Without a valid certificate, they then open the site neither over <code>https</code> nor over <code>http</code>, and let nobody past the warning. So leave it off if the site is to move to a server without <code>https</code>, and renew a certificate of your own in time.</p>
 <p>It counts for the names of this site, at every port. A program of your own without <code>https</code> at one of these names, such as <code>http://example.com:8080</code>, needs another name, or you open it at the address of the server.</p>
 <p>The site only tells browsers while visitors who use <code>http</code> are sent to <code>https</code>. If that ends, for example because the certificate has expired, the tab says so. Browsers that know it already stay with <code>https</code>.</p>
-<p>To turn it off takes a code, and so does choosing <strong>Self-signed</strong> while it is on, which ends it as well.</p>
+<p>To turn it off takes a code. Choosing <strong>Self-signed</strong> ends it as well.</p>
 <p>If your application sends the header <code>Strict-Transport-Security</code> itself, its own counts for its pages. Then leave this off, or images and other files tell the browsers something else than the pages. Also leave it off if you have set the header in a <a href="own-settings.html#directives-for-nginx">file of your own</a>: both would be sent, and only the one of the panel counts.</p>
 <h2 id="the-kind-of-key">The kind of key <a class="anchor" href="#the-kind-of-key" aria-label="Link to: The kind of key">#</a></h2>
 <p>The certificates that the panel orders or makes have a key on the elliptic curve P-384, which Let's Encrypt recommends. If you have chosen a curve for a certificate with certbot yourself, it stays.</p>
@@ -151,7 +152,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

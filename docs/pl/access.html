@@ -106,6 +106,7 @@
 <p>Aby zmienić hasło, wybierz obok niego <strong>Zmień</strong>. Twoje inne sesje się wtedy kończą, a klucze dostępu zostają.</p>
 <p>Panel jest po angielsku, czesku, francusku, hiszpańsku, niderlandzku, niemiecku, polsku, turecku, ukraińsku, włosku i portugalsku (w odmianie brazylijskiej i europejskiej): w tym języku, o który prosi Twoja przeglądarka, a jeśli nie prosi o żaden z nich, po angielsku. Jego dokumentacja jest po angielsku i po polsku, a w pozostałych językach dostajesz angielskie strony. Aby na swoim koncie mieć zawsze ten sam, wybierz <strong>Zmień</strong> obok pozycji <strong>Język</strong>. O języku strony logowania zawsze decyduje przeglądarka, a komunikaty serwera, logi operacji i maile są zawsze po angielsku.</p>
 <p>Nowe hasło kończy też kopię sesji, w której jesteś. Przeglądarka zamknięta bez wylogowania liczy się jako inna sesja jeszcze najwyżej przez godzinę. Jeśli nie wiesz, skąd wzięła się któraś sesja, być może ktoś zalogował się jako Ty: miał wtedy Twoje hasło i kod albo jeden z Twoich kluczy dostępu. Nowe hasło kończy jego sesję, ale nie usuwa żadnego klucza dostępu, więc zrób to, co opisuje <a href="access.html#a-passkey-that-you-do-not-know">Klucz dostępu, którego nie znasz</a>.</p>
+<p>Jeśli panel pokazuje Ci po zalogowaniu „Za dużo nieudanych prób”, a żadna nie była Twoja, ktoś ma kopię Twojej sesji. Wybierz <strong>Wyloguj się</strong>, co kończy ją także dla niego. Potem zaloguj się ponownie i zmień hasło.</p>
 <p>Konto może dodać, zresetować albo usunąć tylko root, na serwerze. Inaczej ktoś, kto przejął sesję, mógłby utworzyć sobie konto, które zostanie.</p>
 <pre><code class="language-sh">sudo simple-panel user list
 sudo simple-panel user add LOGIN
@@ -153,7 +154,7 @@ sudo fail2ban-client unban ADDRESS
 <p><strong>SSH nie odpowiada z nowego adresu.</strong> Być może mogą się z nim łączyć tylko niektóre adresy. Panel nadal działa: zmień tam, <a href="firewall.html#who-reaches-ssh">kto łączy się przez SSH</a>.</p>
 </li>
 <li>
-<p><strong>Panel mówi, że nie udało się zbyt wiele prób, choć żadnej nie było z Twojej strony.</strong> Ktoś inny zgaduje hasła do Twojego loginu, więc przez 15 minut nikt nie może zalogować się na niego hasłem, a on może to powtarzać. Nie dotyczy to przeglądarki, z której logowano się w ciągu ostatnich 90 dni i po ostatniej zmianie hasła, ani <a href="access.html#passkeys">klucza dostępu</a>. Jeśli nie masz ani jednego, ani drugiego, na przykład na nowym urządzeniu, wykonaj na serwerze <code>sudo simple-panel user reset LOGIN</code>: przeglądarka, w której otworzysz ten link, jest od razu znana. Na dobre kończy to <a href="access.html#a-password-in-front-of-the-panel">hasło przed panelem</a>, nowe, jeśli zna on obecne, albo <a href="access.html#letting-only-some-addresses-in">wpuszczanie tylko niektórych adresów</a>.</p>
+<p><strong>Panel mówi przy logowaniu, że było za dużo nieudanych prób, a żadna nie była Twoja.</strong> Ktoś inny zgaduje hasła do Twojego loginu, więc przez 15 minut nikt nie może zalogować się na niego hasłem, a on może to powtarzać. Nie dotyczy to przeglądarki, z której logowano się w ciągu ostatnich 90 dni i po ostatniej zmianie hasła, ani <a href="access.html#passkeys">klucza dostępu</a>. Jeśli nie masz ani jednego, ani drugiego, na przykład na nowym urządzeniu, wykonaj na serwerze <code>sudo simple-panel user reset LOGIN</code>: przeglądarka, w której otworzysz ten link, jest od razu znana. Na dobre kończy to <a href="access.html#a-password-in-front-of-the-panel">hasło przed panelem</a>, nowe, jeśli zna on obecne, albo <a href="access.html#letting-only-some-addresses-in">wpuszczanie tylko niektórych adresów</a>.</p>
 </li>
 <li>
 <p><strong>SSH Cię nie wpuszcza, bo nie masz już klucza.</strong> Zobacz <a href="access.html#a-lost-key">Utracony klucz</a>.</p>
@@ -376,7 +377,7 @@ sudo simple-panel telemetry block
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.3. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

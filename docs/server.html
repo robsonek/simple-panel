@@ -120,6 +120,7 @@
 <ul>
 <li><strong>The clock:</strong> a program sets it by the time of the internet, because nobody can sign in once it is too far off. If the dashboard says that the clock is not synchronized, run <code>sudo simple-panel setup</code>, which turns that program on again. If it still says so after ten minutes, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.</li>
 <li><strong>Swap:</strong> the file <code>/swapfile</code> with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then <a href="backups.html#the-disk-is-full">make room</a> and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.</li>
+<li><strong>A site that wants too much memory:</strong> the system ends its program rather than let all others wait. Without swap this happens earlier. It can then hit one that only needs much for a moment, such as a script that reads a large file as a whole: if nothing else runs on a server with 2 GB, there is room for about 600 MB, and for more than 1 GB with the swap above. It can also hit one that has had much memory for long, such as a large Redis, for example every night while the backup runs. Redis and programs start again by themselves. Then make room and run the setup again for the swap, or give the server more memory.</li>
 <li><strong>The memory of MariaDB:</strong> a quarter of the memory of the server is for its data. If the server gets more memory, restart MariaDB on the page <strong>Server</strong> afterwards.</li>
 <li><strong>Memory for Redis:</strong> when <a href="redis.html">Redis</a> writes its data to the disk, a second process does that, which shares the memory of the first one. With <code>vm.overcommit_memory = 1</code>, Linux never refuses to start it.</li>
 </ul>
@@ -296,7 +297,7 @@ sudo systemctl start simple-panel.socket simple-panel.service
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

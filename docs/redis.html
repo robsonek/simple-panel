@@ -79,7 +79,7 @@
 </table>
 </div>
 <p>One Redis cannot do both. If a site has its cache and its queue in the same one, either jobs and sessions disappear when the memory is full, or a large cache keeps new jobs out. So a site that wants both has two, which are called main and second. WordPress needs only one, for its cache.</p>
-<p>You can change the memory and this choice at any time: unfold the settings of the Redis, and choose <strong>Save</strong>. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, because it can have jobs and sessions. With less memory, what does not fit any more goes at once, and the question says so. The tab says how much it has in use.</p>
+<p>You can change the memory and this choice at any time: unfold the settings of the Redis, and choose <strong>Save</strong>. The data stays. With less memory, one for a cache removes what does not fit any more. One that refuses new data does not take less than it has in use, and before it becomes one that removes data, the panel asks whether you mean it, and for a code, because jobs and sessions can be lost. With less memory, what does not fit any more goes at once, and the question says so. The tab says how much it has in use.</p>
 <h2 id="how-much-memory">How much memory <a class="anchor" href="#how-much-memory" aria-label="Link to: How much memory">#</a></h2>
 <p>The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP, the cron jobs and the programs of a site together can have 75 % of it, see <a href="php.html#limits-of-a-site">Limits of a site</a>.</p>
 <p>A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab with the words &quot;Almost full&quot;, on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.</p>
@@ -124,7 +124,7 @@ redis-cli -s SOCKET FLUSHALL
 <li><strong>&quot;Connection refused&quot; or &quot;No such file or directory&quot; in the log of the site:</strong> Redis does not run, or the socket in the settings is another one than on the tab. The tab says whether it runs, and names the command that shows why not.</li>
 <li><strong>&quot;OOM command not allowed when used memory &gt; 'maxmemory'&quot;:</strong> a Redis that refuses new data is full. Give it more memory.</li>
 <li><strong>&quot;called without any password configured&quot;:</strong> the settings of the site have a password for Redis from before. Take it out: this one has none.</li>
-<li><strong>The tab says that the Redis on the server is not as it is listed:</strong> a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. <strong>Apply it again</strong> gives it the settings of the panel, and the question before that says what it changes. Or save others.</li>
+<li><strong>The tab says that the Redis on the server is not as it is listed:</strong> a change has failed, or somebody has restored an older backup on the server. Nothing changes by itself. <strong>Apply it again</strong> gives it the settings of the panel, and the question before that says what it changes. If jobs and sessions can be lost by it, that takes a code. Or save others.</li>
 <li><strong>The tab says that the last copy to the disk has failed:</strong> make room if the disk is full. Otherwise run <code>sudo simple-panel setup</code>, which also <a href="server.html#what-the-setup-sets">sets what Redis needs for that</a>.</li>
 </ul>
 </main>
@@ -183,7 +183,7 @@ redis-cli -s SOCKET FLUSHALL
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

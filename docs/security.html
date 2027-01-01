@@ -62,7 +62,7 @@
 <li><strong>Packages that you can check:</strong> those of the panel are signed with a key that is not at GitHub, and <a href="installation.html#where-a-package-comes-from">everybody can check</a> that they were built from the public code.</li>
 <li><strong>No reports without your consent:</strong> PHP would report its version to the author of its packages at every start, and the panel keeps that on the server until you allow it, see <a href="access.html#what-php-reports">What PHP reports</a>.</li>
 <li><strong>Blocked addresses:</strong> whoever enters five wrong passwords for SSH within ten minutes is kept out of it for an hour. At the panel, he waits 15 minutes, and everybody else behind his address keeps the websites.</li>
-<li><strong>A sign-in that anybody may see:</strong> without an account, somebody can only ask for the sign-in, a link for a new account, which nobody can guess, and the files of these pages. All of that has limits for each address, and what is sent there is small and ends after ten seconds. Whoever is signed in goes on while others guess.</li>
+<li><strong>A sign-in that anybody may see:</strong> without an account, somebody can only ask for the sign-in, a link for a new account, which nobody can guess, and the files of these pages. All of that has limits for each address, and what is sent there is small and ends after ten seconds. Whoever is signed in goes on while others guess. If very many networks attack at once, the panel takes at most 512 MB of memory, and starts again by itself if that is not enough. On a server that has not clearly more than that left, the system can still end programs of websites.</li>
 <li><strong>Guesses of others do not count for a browser that you have used:</strong> one with which you have signed in is known for 90 days, until your next new password, and has five attempts of its own every 15 minutes. It proves that with a cookie that opens nothing: whoever steals it can try as many passwords, and still needs yours and a code. A passkey has no such limit, because nobody can guess one. Strangers who guess can keep a new device waiting, and <a href="access.html#lost-access">this helps against it</a>.</li>
 </ul>
 <h2 id="what-a-site-cannot-do">What a site cannot do <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link to: What a site cannot do">#</a></h2>
@@ -155,7 +155,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

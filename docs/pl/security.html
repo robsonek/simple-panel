@@ -63,7 +63,7 @@
 <li><strong>Pakiety, które możesz sprawdzić:</strong> pakiety panelu są podpisane kluczem, którego nie ma na GitHubie, a <a href="installation.html#where-a-package-comes-from">każdy może sprawdzić</a>, że zbudowano je z publicznego kodu.</li>
 <li><strong>Żadnych zgłoszeń bez Twojej zgody:</strong> PHP przy każdym uruchomieniu zgłaszałoby swoją wersję autorowi swoich pakietów, a panel zatrzymuje to na serwerze, dopóki na to nie zezwolisz, zobacz <a href="access.html#what-php-reports">Co zgłasza PHP</a>.</li>
 <li><strong>Zablokowane adresy:</strong> kto w ciągu dziesięciu minut poda pięć błędnych haseł do SSH, przez godzinę się z nim nie połączy. W panelu czeka 15 minut, a wszyscy inni spod jego adresu zachowują witryny.</li>
-<li><strong>Logowanie, które może widzieć każdy:</strong> bez konta można otworzyć tylko logowanie, link do nowego konta, którego nikt nie zgadnie, i pliki tych stron. Wszystko to ma ograniczenia dla każdego adresu, a to, co ktoś tam wysyła, jest małe i kończy się po dziesięciu sekundach. Kto jest zalogowany, pracuje dalej, gdy inni zgadują.</li>
+<li><strong>Logowanie, które może widzieć każdy:</strong> bez konta można otworzyć tylko logowanie, link do nowego konta, którego nikt nie zgadnie, i pliki tych stron. Wszystko to ma ograniczenia dla każdego adresu, a to, co ktoś tam wysyła, jest małe i kończy się po dziesięciu sekundach. Kto jest zalogowany, pracuje dalej, gdy inni zgadują. Jeśli atakuje naraz bardzo wiele sieci, panel zajmuje najwyżej 512 MB pamięci, a gdy to nie wystarczy, sam uruchamia się ponownie. Jeśli na serwerze nie ma wyraźnie więcej wolnej pamięci, system może mimo to zakończyć także programy witryn.</li>
 <li><strong>Zgadywanie przez innych nie liczy się dla przeglądarki, której używasz:</strong> ta, z której udało się zalogować, jest znana przez 90 dni, do następnej zmiany hasła, i ma własne pięć prób co 15 minut. Dowodzi tego plikiem cookie, który niczego nie otwiera: kto go ukradnie, może sprawdzić tyle samo haseł i dalej potrzebuje Twojego hasła i kodu. Klucz dostępu nie ma takiego ograniczenia, bo nikt go nie zgadnie. Obcy, którzy zgadują, mogą kazać czekać nowemu urządzeniu, i <a href="access.html#lost-access">na to jest sposób</a>.</li>
 </ul>
 <h2 id="what-a-site-cannot-do">Czego witryna nie może <a class="anchor" href="#what-a-site-cannot-do" aria-label="Link do: Czego witryna nie może">#</a></h2>
@@ -156,7 +156,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.3. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>
