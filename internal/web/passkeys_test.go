@@ -636,6 +636,26 @@ func TestAConfirmationWorksOnce(t *testing.T) {
 	}
 }
 
+// Wrong codes of another session of the account, which can be a copied one, keep nobody from confirming with a passkey.
+func TestWrongCodesOfAnotherSessionDoNotBlockAPasskey(t *testing.T) {
+	const remove = "/account/passkeys/1/remove"
+	p, browser := withPasskey(t)
+	copied := p.cookie
+	p.signIn()
+	own := p.cookie
+	p.cookie = copied
+	for range 5 {
+		if res := p.post(remove, codeField, "000000"); res.StatusCode != http.StatusUnprocessableEntity {
+			t.Fatalf("a wrong code: %d %s", res.StatusCode, res.text())
+		}
+	}
+	p.cookie = own
+	action, form := p.signQuestion(browser, p.post(remove))
+	if res := p.submit(action, form); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("a right signature: %d %s", res.StatusCode, res.text())
+	}
+}
+
 // Whoever has only the session gets no further than without passkeys: he can ask, and nobody signs it.
 func TestAskingForAConfirmationDoesNothing(t *testing.T) {
 	p, _ := withPasskey(t)

@@ -86,6 +86,8 @@ Panel jest po angielsku, czesku, francusku, hiszpańsku, niderlandzku, niemiecku
 
 Nowe hasło kończy też kopię sesji, w której jesteś. Przeglądarka zamknięta bez wylogowania liczy się jako inna sesja jeszcze najwyżej przez godzinę. Jeśli nie wiesz, skąd wzięła się któraś sesja, być może ktoś zalogował się jako Ty: miał wtedy Twoje hasło i kod albo jeden z Twoich kluczy dostępu. Nowe hasło kończy jego sesję, ale nie usuwa żadnego klucza dostępu, więc zrób to, co opisuje [Klucz dostępu, którego nie znasz](#a-passkey-that-you-do-not-know).
 
+Jeśli jesteś w panelu, a on mówi, że nie udało się zbyt wiele prób, choć żadnej nie było z Twojej strony, ktoś ma kopię Twojej sesji. Wybierz **Wyloguj się**, co kończy ją także dla niego. Potem zaloguj się ponownie i zmień hasło.
+
 Konto może dodać, zresetować albo usunąć tylko root, na serwerze. Inaczej ktoś, kto przejął sesję, mógłby utworzyć sobie konto, które zostanie.
 
 ```sh

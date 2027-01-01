@@ -176,6 +176,5 @@ func (s *Service) redeem(ctx context.Context, t store.SetupToken, login, passwor
 	}
 	// Whoever locked the account by guessing must not lock out its owner.
 	s.limiter.resetAccount(login)
-	s.confirms.reset(login)
 	return codes, nil
 }

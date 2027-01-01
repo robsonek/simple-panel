@@ -314,7 +314,7 @@ func (s *Service) verify(ctx context.Context, rp *webauthn.WebAuthn, u passkeyUs
 // refused says in the log why, which nobody else can find out. The answers of the panel do not say it.
 func refused(why string) { slog.Info("a passkey was refused", "reason", why) }
 
-// sessionOwner is the owner of the challenges of a session.
+// sessionOwner is the owner of the challenges of a session, and of its failures in confirms.
 func sessionOwner(hash []byte) string { return "session " + hex.EncodeToString(hash) }
 
 // PasskeyLabel returns the name for a passkey as it is stored, or ErrPasskeyLabel.
@@ -377,14 +377,14 @@ func (s *Service) BeginPasskeyCreation(ctx context.Context, session *Session, at
 	if len(password) > maxPassword {
 		return nil, ErrInvalidCredentials
 	}
-	c, err := s.confirm(ctx, live.User, &password, code)
+	c, err := s.confirm(ctx, live, &password, code)
 	if err != nil {
 		return nil, err
 	}
 	if err := s.store.UseCode(ctx, live.User, c); err != nil {
 		return nil, invalidIfStale(err)
 	}
-	s.confirms.reset(live.User.Login)
+	s.confirms.reset(owner)
 	u, err := s.passkeysAt(ctx, live.User, at)
 	if err != nil {
 		return nil, err
@@ -556,7 +556,7 @@ func (s *Service) ConfirmWithPasskey(ctx context.Context, session *Session, a Pa
 	if err := s.store.UseCode(ctx, live.User, c); err != nil {
 		return "", invalidIfStale(err)
 	}
-	s.confirms.reset(live.User.Login)
+	s.confirms.reset(sessionOwner(live.TokenHash))
 	return name, nil
 }
 
@@ -566,11 +566,12 @@ func (s *Service) confirmPasskey(ctx context.Context, live store.Session, passwo
 	if err != nil {
 		return store.Code{}, "", err
 	}
-	signed, c, err := s.answered(a.Answer, forConfirmation, sessionOwner(live.TokenHash))
+	owner := sessionOwner(live.TokenHash)
+	signed, c, err := s.answered(a.Answer, forConfirmation, owner)
 	if err != nil {
 		return store.Code{}, "", err
 	}
-	if !s.confirms.take(live.User.Login, s.now()) {
+	if !s.confirms.take(owner, s.now()) {
 		return store.Code{}, "", ErrTooManyAttempts
 	}
 	if requestHash(c.ceremony.Challenge, a.Request) != c.about {
@@ -579,7 +580,7 @@ func (s *Service) confirmPasskey(ctx context.Context, live store.Session, passwo
 	}
 	u, err := s.passkeysAt(ctx, live.User, a.At)
 	if err != nil {
-		s.confirms.refund(live.User.Login)
+		s.confirms.refund(owner)
 		return store.Code{}, "", err
 	}
 	use, err := s.verify(ctx, rp, u, c, signed)
@@ -588,7 +589,7 @@ func (s *Service) confirmPasskey(ctx context.Context, live store.Session, passwo
 	}
 	if password != nil {
 		if ok, err := verifyPassword(ctx, live.User.PasswordHash, *password); err != nil {
-			s.confirms.refund(live.User.Login)
+			s.confirms.refund(owner)
 			return store.Code{}, "", err
 		} else if !ok {
 			return store.Code{}, "", ErrInvalidCredentials
