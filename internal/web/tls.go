@@ -410,14 +410,19 @@ func (s *server) chosenMode(w http.ResponseWriter, r *http.Request) (site store.
 
 // prepareTLSMode asks before a site gets another certificate, and takes a code for that: with a self-signed one, which it also has
 // until Let's Encrypt has given one, http does not lead to https, and the key of an uploaded one can be lost. Only from a self-signed
-// one to Let's Encrypt nothing gets worse.
+// one to Let's Encrypt nothing gets worse. What the server has counts and not the panel, which does not hear of an upload whose answer
+// was lost. If the agent does not say it, it takes a code as well.
 func (s *server) prepareTLSMode(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	_, mode, _, ok, err := s.chosenMode(w, r)
 	if !ok {
 		return nil, false, err
 	}
 	return s.askAboutSettings(r, func(site store.Site) texts.Text {
-		switch now := modeOf(site.Spec); {
+		var now string
+		if state, err := callAgent[api.TLSState](r.Context(), s, api.OpTLSStatus, api.SiteRef{Domain: site.Spec.Domain}); err == nil {
+			now = state.Mode
+		}
+		switch {
 		case mode.Value == now || mode.Value == api.TLSLetsEncrypt && now == api.TLSSelfSigned:
 			return nil
 		case mode.Value == api.TLSLetsEncrypt:

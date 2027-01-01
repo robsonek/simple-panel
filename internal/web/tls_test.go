@@ -360,6 +360,20 @@ func TestACertificateThatEndsHSTSNeedsACode(t *testing.T) {
 		p.done()
 	}
 
+	// The server can have an uploaded one of which the panel has not heard, or not say what it has.
+	for name, has := range map[string]func(){
+		"another one on the server": func() { p.applied.TLS.Mode = api.TLSCustom },
+		"not known":                 func() { p.fails[api.OpTLSStatus] = errors.New("no") },
+	} {
+		p.agentHas(has)
+		for _, mode := range []string{api.TLSSelfSigned, api.TLSLetsEncrypt} {
+			if res := change("mode", "mode", mode); res.StatusCode != 200 || !strings.Contains(res.text(), "enter a new code") {
+				t.Errorf("%s, %s: %d %s", name, mode, res.StatusCode, res.text())
+			}
+		}
+		p.agentHas(func() { p.applied.TLS.Mode = api.TLSLetsEncrypt; delete(p.fails, api.OpTLSStatus) })
+	}
+
 	// What else the form opens stands there as well.
 	p.agentHas(func() { p.applied.Access = withPassword("eve") })
 	wantText(t, "a password on the server", change("hsts"), ends, "This brings the server to all settings of a.example", "with the user name eve")
