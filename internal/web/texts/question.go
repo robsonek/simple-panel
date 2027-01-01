@@ -163,7 +163,7 @@ func (w *writer) titleAmong(all []Text, words string) (string, error) {
 // inOneLine shows in a question where a value has begun another line.
 var inOneLine = strings.NewReplacer("\n", "␊", "\t", " ")
 
-// asText makes each sign that begins another line an ordinary line end, and takes out the other control signs and those that turn
+// asText makes whatever begins another line one ordinary line end, and takes out the other control signs and those that turn
 // the direction: a site or somebody else can have chosen the words.
 func asText(words string) string {
 	return strings.Map(func(r rune) rune {
@@ -176,5 +176,5 @@ func asText(words string) string {
 			return unicode.ReplacementChar
 		}
 		return r
-	}, words)
+	}, strings.ReplaceAll(words, "\r\n", "\n"))
 }
