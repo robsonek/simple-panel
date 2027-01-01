@@ -15,6 +15,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/setup"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -236,10 +237,15 @@ func asRoot(ctx context.Context, name string, stderr io.Writer, command func(con
 		if errors.Is(err, context.Canceled) {
 			err = errors.New(interruption(err))
 		}
-		fmt.Fprintf(stderr, "simple-panel %s: %v\n", name, err)
-		return 1
+		return complain(name, stderr, err)
 	}
 	return 0
+}
+
+// complain prints why a command of root has failed, and returns its exit code. A site can have chosen a part of that.
+func complain(name string, stderr io.Writer, err error) int {
+	fmt.Fprintf(stderr, "simple-panel %s: %s\n", name, status.Plain(err.Error()))
+	return 1
 }
 
 // asRootQuietly is asRoot for what changes nothing that a signal could leave half done.
@@ -249,8 +255,7 @@ func asRootQuietly(name string, stderr io.Writer, command func() error) int {
 		err = command()
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "simple-panel %s: %v\n", name, err)
-		return 1
+		return complain(name, stderr, err)
 	}
 	return 0
 }

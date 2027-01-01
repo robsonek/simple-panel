@@ -20,6 +20,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/setup"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -125,8 +126,10 @@ func reason(err error) error {
 	return err
 }
 
-// printTo shows progress on the terminal.
-func printTo(w io.Writer) rpc.Progress { return func(line string) { fmt.Fprintln(w, line) } }
+// printTo shows progress on the terminal, each message as one line: a site can have chosen a part of it.
+func printTo(w io.Writer) rpc.Progress {
+	return func(message string) { fmt.Fprintln(w, status.Line(message)) }
+}
 
 // placeFlag is a place for backups, or "" for any.
 func placeFlag(flags *flag.FlagSet) *string {
@@ -515,13 +518,13 @@ func backupNetwork(args []string, stdout io.Writer, flags *flag.FlagSet) (func(c
 // endRestore returns err once no package is worked on any more: a restore can install PHP, and give up
 // before that has ended. A script can hang for ever, so the reason of a failure comes first.
 func endRestore(stdout io.Writer, err error, wait func(rpc.Progress)) error {
-	said := err == nil
+	said, p := err == nil, printTo(stdout)
 	wait(func(line string) {
 		if !said {
 			said = true
-			fmt.Fprintln(stdout, "The restore has failed:", reason(err))
+			fmt.Fprintln(stdout, "The restore has failed:", status.Plain(reason(err).Error()))
 		}
-		fmt.Fprintln(stdout, line)
+		p(line)
 	})
 	return err
 }

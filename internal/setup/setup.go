@@ -28,6 +28,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"github.com/robsonek/simple-panel/internal/status"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
@@ -187,7 +188,7 @@ func (s *Setup) begin(title string) {
 func (s *Setup) note(message string) {
 	// One line per package is enough.
 	if !strings.HasPrefix(message, "Unpacking ") {
-		fmt.Fprintf(s.out, "        %s\n", message)
+		fmt.Fprintf(s.out, "        %s\n", status.Line(message))
 	}
 }
 
