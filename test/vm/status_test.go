@@ -603,6 +603,7 @@ func checkWatchingAccount(t *testing.T) {
 		out, err := sshClient(t, clientIP(2), "watch@"+serverIP, proof{key: key}, command).Output()
 		return string(out), exitCodeOf(t, err)
 	}
+	updates(t) // until then, the report says that they are not known, which is exit code 2
 	for _, command := range []string{"", "id", "simple-panel status", "sudo simple-panel backup run"} { // whatever it asks for
 		out, code := login(command)
 		if a := readStatus(t, "watch: "+command, out, code); code != 0 || a.Server == nil {
