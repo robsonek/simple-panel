@@ -21,8 +21,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
-// Before the sign-in nobody may learn which version this is, and so for which holes to look. See
-// TestMarkup, which looks at every page.
+// Before the sign-in no page names the version. That does not hide it, see Deps.Version. See TestMarkup, which looks at
+// every page.
 func checkDocumentation(t *testing.T, name string, res response) {
 	t.Helper()
 	const link = `<a href="/docs"`

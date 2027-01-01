@@ -18,7 +18,7 @@ import (
 const passkeyField = "passkey"
 
 // placeOf returns where the browser has the panel open. The reverse proxy only lets the domain of the
-// panel and addresses through, and passes the port on.
+// panel and addresses through, and passes no port on.
 func placeOf(r *http.Request) auth.Place { return auth.PlaceOf(r.Host) }
 
 // askBrowser sends what a script gives to the browser to ask for a passkey.

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -354,6 +356,48 @@ func TestForgettingABrokenRemotePlace(t *testing.T) {
 	if list := s.backups(t, ""); len(list.Places) != 1 {
 		t.Errorf("%+v", list.Places)
 	}
+}
+
+// While a backup waits to note how it went, its site is deleted and another one gets the name. That one has a number of its own.
+func TestTheStateOfABackupIsAboutTheSiteThatIsThereThen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		repos, err := s.repositories()
+		if err != nil {
+			t.Fatal(err)
+		}
+		site := domain(t, "a.test")
+		release, err := s.acquire(t.Context(), backupStateLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- s.recordSiteBackup(repos[0], site, siteOutcome{err: errors.New("no"), busy: true}, quiet)
+		}()
+		synctest.Wait()
+		accts, err := s.loadAccounts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := accts.NextUID
+		accts.Users[ident.DeriveSiteUser(site).String()] = account{site, next}
+		accts.NextUID++
+		if err := s.saveAccounts(accts); err != nil {
+			t.Fatal(err)
+		}
+		release()
+		if err := <-done; err == nil {
+			t.Error("no error")
+		}
+		state, err := s.loadBackupState()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if of := state.Places[api.BackupLocal].Sites["a.test"]; of.UID != next || of.Error != "no" {
+			t.Errorf("noted for %d: %+v", next, of)
+		}
+	})
 }
 
 // Whatever comes late says nothing about the repository that is there now.
