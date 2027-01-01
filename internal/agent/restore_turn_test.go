@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/rpc"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // These tests are about who may do something to a site while it is restored, and about
@@ -750,6 +752,8 @@ func TestARestoreThatWaitsForMariaDBFindsANewSite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var created atomic.Bool // the race detector does not know that the restore goes on only after that: the lock is a file
+		s.context = func(context.Context, sysrun.Cmd) { created.Load() }
 		var said []string
 		done := make(chan error, 1)
 		go func() {
@@ -757,6 +761,7 @@ func TestARestoreThatWaitsForMariaDBFindsANewSite(t *testing.T) {
 		}()
 		synctest.Wait()
 		s.apply(spec)
+		created.Store(true)
 		release()
 		if err := <-done; err != nil {
 			t.Fatal(err)
