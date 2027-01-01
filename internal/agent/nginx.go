@@ -871,8 +871,8 @@ func (a *Agent) ensureNginxBase(ctx context.Context, p rpc.Progress) error {
 		return err
 	}
 	if err := a.hardenKernel(); err != nil {
-		slog.Error("settings of the kernel that keep sites apart are not in place", "error", err)
-		p("Warning: could not change settings of the kernel that keep sites apart: " + err.Error())
+		slog.Error("settings of the kernel are not in place", "error", err)
+		p("Warning: could not change settings of the kernel: " + err.Error())
 	}
 	a.GuardSites()
 	for _, problem := range a.guardProblems() {
