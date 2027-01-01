@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/api"
 )
 
@@ -63,11 +64,8 @@ func TestUploadedCertificateKeyStaysRootOnly(t *testing.T) {
 	}
 
 	// The site serves the uploaded certificate.
-	fp := res.Certificate.Fingerprint
-	served, _ := exec.Command("/bin/bash", "-c",
-		`echo | openssl s_client -connect 127.0.0.1:443 -servername cert.test 2>/dev/null | openssl x509 -noout -fingerprint -sha256`).CombinedOutput()
-	if !strings.Contains(strings.ReplaceAll(strings.ToUpper(string(served)), "SHA256 FINGERPRINT=", ""), fp) {
-		t.Errorf("nginx does not serve the uploaded certificate: served %q, want %s", strings.TrimSpace(string(served)), fp)
+	if got := agent.Fingerprint(served(t, "cert.test", "443")); got != res.Certificate.Fingerprint {
+		t.Errorf("nginx serves %s, not the uploaded certificate %s", got, res.Certificate.Fingerprint)
 	}
 
 	// Hostile or wrong uploads are refused with a reason, never a crash, and change nothing.
