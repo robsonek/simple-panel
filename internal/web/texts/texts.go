@@ -404,9 +404,10 @@ func (w *writer) tag(tag string) {
 	}
 }
 
+// words writes what is no tag, whoever it is from: all of it is text. In a question it is one line.
 func (w *writer) words(words string) {
-	if w.question {
-		words = inOneLine(words)
+	if words = asText(words); w.question {
+		words = inOneLine.Replace(words)
 	}
 	if w.html {
 		words = template.HTMLEscapeString(words)

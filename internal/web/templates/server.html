@@ -69,7 +69,7 @@
       <div><dt>{{text "server.load"}}</dt><dd>{{if lt (index .Load 0) 0.0}}{{text "server.not_known"}}{{else}}{{text "server.load_on" "load" (hundredths (index .Load 0)) "n" .CPUs}}{{end}}</dd></div>
       <div><dt>{{text "server.running_for"}}</dt><dd>{{with $view.Up}}{{say .}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
       <div><dt>{{text "server.memory"}}</dt><dd>{{if .MemoryMB}}{{say (memoryOf (minus .MemoryMB .FreeMB) .MemoryMB)}}{{else}}{{text "server.not_known"}}{{end}}</dd></div>
-      <div><dt>{{text "server.time_zone"}}</dt><dd>{{with $view.Settings}}{{or .Zone (text "server.not_known")}}{{else}}{{text "server.not_known"}}{{end}} (<a href="{{docs "server.md#the-time-zone"}}" target="_blank" rel="noopener">{{text "server.change_zone"}}<span class="visually-hidden">, {{text "server.zone_help"}}</span></a>)</dd></div>
+      <div><dt>{{text "server.time_zone"}}</dt><dd>{{with $view.Settings}}{{if .Zone}}{{say .Zone}}{{else}}{{text "server.not_known"}}{{end}}{{else}}{{text "server.not_known"}}{{end}} (<a href="{{docs "server.md#the-time-zone"}}" target="_blank" rel="noopener">{{text "server.change_zone"}}<span class="visually-hidden">, {{text "server.zone_help"}}</span></a>)</dd></div>
       {{range .Disks}}<div><dt>{{text "server.disk" "path" .Path}}</dt><dd>{{say (usedOf .Used .Total)}} (<a href="/server/disk">{{text "server.what_is_on_it"}}<span class="visually-hidden">, {{text "server.disk" "path" .Path}}</span></a>)</dd></div>
       {{end}}
       {{- range .UnknownDisks}}<div><dt>{{text "server.disk_with" "path" .}}</dt><dd>{{text "server.not_known"}}</dd></div>
@@ -150,13 +150,13 @@
       <li id="notify-title">
         {{with index $view.About "notify-title"}}<ul class="rows mb-2">{{template "folded-warnings" .}}</ul>{{end}}
         <details class="fold-row">
-          <summary><span class="row-line"><span>{{text "server.notifications"}}</span> <span class="fact">{{if .Broken}}{{text "server.not_known"}}{{else}}{{.To}}{{if and .Failing (not .Long)}} <span class="quiet">{{text "server.mail_failed"}}</span>{{end}}{{end}}</span> <span class="btn btn-sm">{{text "server.show"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "server.notifications"}}</span> <span class="fact">{{if .Broken}}{{text "server.not_known"}}{{else}}{{say .To}}{{if and .Failing (not .Long)}} <span class="quiet">{{text "server.mail_failed"}}</span>{{end}}{{end}}</span> <span class="btn btn-sm">{{text "server.show"}}</span></span></summary>
           {{if not .Broken -}}
           <dl class="facts mb-3">
-            <div><dt>{{text "server.mail_from"}}</dt><dd>{{.From}}</dd></div>
-            <div><dt>{{text "server.mail_server"}}</dt><dd>{{.Server}}</dd></div>
+            <div><dt>{{text "server.mail_from"}}</dt><dd>{{say .From}}</dd></div>
+            <div><dt>{{text "server.mail_server"}}</dt><dd>{{say .Server}}</dd></div>
             <div><dt>{{text "server.last_mail"}}</dt><dd>{{if .LastMail.IsZero}}{{text "server.none_yet"}}{{else}}{{template "time" .LastMail}}{{end}}</dd></div>
-            {{if and .Failing (not .Long)}}<div><dt>{{text "server.last_attempt"}}</dt><dd>{{.Failing}}</dd></div>{{end}}
+            {{if and .Failing (not .Long)}}<div><dt>{{text "server.last_attempt"}}</dt><dd>{{say (english .Failing)}}</dd></div>{{end}}
           </dl>
           {{- end}}
           <p class="mb-0">{{text "server.only_root"}}</p>
@@ -271,7 +271,7 @@
             <span>{{say (sourceTitle .Name)}}</span>
             <span class="fact">
               {{if not .Host}}{{template "status-label" (args "Label" (text "server.not_known") "Class" "status-orange")}}{{else if and .Really $updates.Unmet (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.waits_for_installation") "Class" "status-orange")}}{{else if and .Really (not $updates.Off)}}{{template "status-label" (args "Label" (text "server.automatic") "Class" "status-green")}}{{else if .Auto}}{{if $updates.Off}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-red")}}{{else}}{{template "status-label" (args "Label" (text "server.blocked") "Class" "status-orange")}}{{end}}{{else}}{{template "status-label" (args "Label" (text "server.source_off") "Class" "status-orange")}}{{end}}
-              <span class="quiet">{{.Host}}</span>
+              <span class="quiet">{{say .Host}}</span>
             </span>
             {{if .Host -}}
             <form method="post" action="/server/updates/mode">

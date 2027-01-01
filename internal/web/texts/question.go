@@ -68,7 +68,7 @@ func (l *Language) Note(t Text) (string, error) {
 // Nobody sees these signs. They are in the words of a question where the page has a tag: valueBegins for the <bdi> around a value in
 // a language that is written from right to left, englishBegins for the mark of what is English on a page of another language, and
 // apartEnds at the end of both. So it is signed as well what belongs to a value, and in which direction one reads. No value has one
-// of them, see inOneLine.
+// of them, see asText.
 const (
 	valueBegins   = "\u2068"
 	englishBegins = "\u2066"
@@ -160,17 +160,18 @@ func (w *writer) titleAmong(all []Text, words string) (string, error) {
 	return "", nil
 }
 
-// lineBreak stands in a question for each that a value has.
-const lineBreak = '␊'
+// inOneLine shows in a question where a value has begun another line.
+var inOneLine = strings.NewReplacer("\n", "␊", "\t", " ")
 
-// inOneLine takes out of the words of a question what would begin another line, or turn the direction of what follows.
-func inOneLine(words string) string {
+// asText makes each sign that begins another line an ordinary line end, and takes out the other control signs and those that turn
+// the direction: a site or somebody else can have chosen the words.
+func asText(words string) string {
 	return strings.Map(func(r rune) rune {
 		switch {
-		case r == '\n' || r == '\r' || r == '\v' || r == '\f' || r == 0x85 || r == 0x2028 || r == 0x2029:
-			return lineBreak
-		case r == '\t':
-			return ' '
+		case r == '\n' || r == '\t':
+			return r
+		case r == '\r' || r == '\v' || r == '\f' || r == 0x85 || r == 0x2028 || r == 0x2029:
+			return '\n'
 		case unicode.IsControl(r), unicode.Is(unicode.Bidi_Control, r):
 			return unicode.ReplacementChar
 		}

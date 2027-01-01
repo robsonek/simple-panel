@@ -61,10 +61,10 @@
 {{/* How the site is on the server, and its tabs. Argument: a siteOverview. */}}
 {{define "server-state" -}}
 <div>{{template "status-label" .}} {{range .Text}}<span>{{say .}}</span> {{end}}</div>
-{{with .Drift}}<ul class="drift mb-2">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{with .Drift}}<ul class="drift mb-2">{{range .}}<li>{{say (english .)}}</li>{{end}}</ul>{{end}}
 {{range .Beside}}<p class="mb-0">{{say .}}</p>
 {{end -}}
-{{range .Warnings}}<div class="alert alert-warning message" role="status">{{.}}</div>
+{{range .Warnings}}<div class="alert alert-warning message" role="status">{{say (english .)}}</div>
 {{end -}}
 {{with .Next -}}
 <p class="message">{{text "sites_show.next"}}</p>
@@ -106,7 +106,7 @@
 <div{{with .Again}} hx-get="{{.}}" hx-trigger="every 2s" hx-swap="outerHTML" data-watch{{end}}>{{if .Label}}{{template "status-label" .}} {{else if .Broken}}{{template "danger-dot"}} {{else if .Warns}}{{template "warning-dot"}} {{end -}}
   {{range $i, $one := .Of}}{{if $i}}{{comma}}{{else if $.Label}}<span class="visually-hidden">: </span>{{end}}{{if $.Commands}}<code>{{say $one}}</code>{{else}}<span>{{say $one}}</span>{{end}}{{end}}{{if and .Of .Says}}{{text "common.label" "what" ""}} {{end -}}
   {{range .Says}}<span>{{say .}}</span> {{end}}
-  {{- with .List}}<ul class="drift mt-0">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
+  {{- with .List}}<ul class="drift mt-0">{{range .}}<li>{{say (english .)}}</li>{{end}}</ul>{{end}}</div>
 {{- end}}
 
 {{/* Only the address with https: once a trusted certificate covers the name, the other one leads there, and until then the row
