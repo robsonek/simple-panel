@@ -244,6 +244,7 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd --f
 <pre><code class="language-sh">sudo simple-panel backup restore --site shop.example.com
 </code></pre>
 <p>Jeśli są starsze kopie, polecenie podaje ostatnią sprzed usunięcia. <code>sudo simple-panel backup list --site shop.example.com</code> pokazuje wszystkie, a <code>--snapshot</code> z ID przywraca inną. Witryna pojawia się w panelu sama, gdy otworzysz <strong>Pulpit</strong> albo <strong>Witryny</strong>. Jeśli panel ma ją jeszcze na liście z innymi ustawieniami, strona witryny o tym informuje i proponuje ich zastosowanie.</p>
+<p><code>--site</code> to obecna nazwa witryny. Jeśli nazwę usuniętej witryny ma już inna, <code>--site</code> oznacza tę inną. Użyj wtedy zamiast niej <code>--first-name shop.example.com</code> z nazwą, pod którą usunięta witryna została utworzona: jej kopie zostają pod tą nazwą, a pokazuje ją <code>sudo simple-panel backup list</code>.</p>
 <p>Aby usunąć witrynę bez ostatniej kopii, wykonaj <code>sudo simple-panel site delete shop.example.com --without-backup</code>. Polecenie pyta o nazwę witryny; skrypt musi podać <code>--yes</code>. Witryna usunięta tym poleceniem zostaje w panelu na liście ze stanem „Nie ma na serwerze”. Jej strona prowadzi do przywracania, jeśli jest jakaś kopia, pozwala usunąć ją także z panelu albo tworzy ją od nowa, pustą, gdy potwierdzisz to kodem.</p>
 <h2 id="removing-backups-by-hand">Ręczne usuwanie kopii <a class="anchor" href="#removing-backups-by-hand" aria-label="Link do: Ręczne usuwanie kopii">#</a></h2>
 <p>Panel nie ma do tego polecenia. Aby usunąć wszystkie kopie witryny, której nie ma już na serwerze, na przykład z magazynu na serwerze:</p>
@@ -432,7 +433,7 @@ sudo simple-panel site delete old.example.com --without-backup
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.3. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

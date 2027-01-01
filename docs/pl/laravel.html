@@ -220,6 +220,11 @@ simple-panel site reload
 <p>Jeśli nie uda się któryś z wierszy po <code>php artisan down</code>, na przykład migracja, odwiedzający dalej widzą tę stronę, bo projekt może wtedy nie pasować do swojej bazy danych. Ostatni komunikat mówi dlaczego. Napraw to i wykonaj wszystko jeszcze raz albo <a href="backups.html#restoring-a-site">przywróć pliki i bazy danych</a> z kopii zapasowej. Jeśli nic się jeszcze nie zmieniło, <code>php current/artisan up</code> znowu wpuszcza odwiedzających.</p>
 <p><code>simple-panel site reload</code> uruchamia ponownie workera kolejki albo Horizon, gdy dokończy on bieżące zadanie, bo ma jeszcze stary kod. Jak aktualizować bez przerwy dla odwiedzających, mówi strona <a href="deployment.html#if-the-site-is-in-use-already">Wdrożenia</a>.</p>
 <p>Jeśli migracje zmieniają coś, czego potrzebuje jeszcze trwające zadanie, zatrzymaj wcześniej kolejkę: potrzebne wiersze, z Deployerem i bez niego, są w części <a href="deployment.html#a-deployment-that-has-to-stop-the-queue">Wdrożenie, które musi zatrzymać kolejkę</a>.</p>
+<h2 id="another-name-for-the-site">Inna nazwa witryny <a class="anchor" href="#another-name-for-the-site" aria-label="Link do: Inna nazwa witryny">#</a></h2>
+<p>Gdy <a href="sites.html#another-name-for-a-site">zmienisz nazwę witryny</a>, zmień adres w wierszu <code>APP_URL</code> w pliku <code>.env</code> projektu. Z niego biorą się linki w mailach i te, które tworzą zadania. Potem zaloguj się przez SSH i wpisz:</p>
+<pre><code class="language-sh">php current/artisan config:clear
+simple-panel site reload
+</code></pre>
 <h2 id="if-something-does-not-work">Gdy coś nie działa <a class="anchor" href="#if-something-does-not-work" aria-label="Link do: Gdy coś nie działa">#</a></h2>
 <ul>
 <li><strong>500 albo pusta strona.</strong> Zajrzyj do <code>storage/logs/laravel.log</code> w projekcie i na zakładkę <strong>Logi</strong>.</li>
@@ -266,6 +271,7 @@ simple-panel site reload
         <li><a href="#pdf-files-with-a-browser">Pliki PDF z przeglądarki</a></li>
         <li><a href="#jobs-that-take-long">Zadania, które trwają długo</a></li>
         <li><a href="#a-new-version-of-the-project">Nowa wersja projektu</a></li>
+        <li><a href="#another-name-for-the-site">Inna nazwa witryny</a></li>
         <li><a href="#if-something-does-not-work">Gdy coś nie działa</a></li>
         </ul></li>
     <li><a href="deployment.html">Wdrożenia</a></li>
@@ -288,7 +294,7 @@ simple-panel site reload
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.3. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

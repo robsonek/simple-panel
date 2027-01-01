@@ -96,6 +96,17 @@
 </li>
 </ol>
 <p>To look at the site before you change the DNS, add its name to the <code>hosts</code> file of your computer, with the address of the new server.</p>
+<h2 id="another-name-for-the-site">Another name for the site <a class="anchor" href="#another-name-for-the-site" aria-label="Link to: Another name for the site">#</a></h2>
+<p>WordPress keeps its address in the database. After you have <a href="sites.html#another-name-for-a-site">given the site another name</a>, its links still lead to the old one. The page of the job shows the commands with your names in them. Log in over SSH and enter them. Here, <code>OLD</code> and <code>NEW</code> stand for the names, and <code>OLD</code> has a <code>\</code> before each dot:</p>
+<pre><code class="language-sh">curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+php wp-cli.phar --path=public search-replace '//OLD(?![\w-]|\.\w)' '//NEW' --regex --all-tables-with-prefix --skip-columns=guid
+php wp-cli.phar --path=public cache flush
+</code></pre>
+<p>The first one fetches WP-CLI, the program of WordPress for the command line. The second one changes the address in all tables of this site, and says in how many places. With a large database that can take some minutes. The page has one such line for each name that WordPress can still know, such as the old one with <code>www.</code>. The last one empties the cache of WordPress, which keeps the address as well if you use <a href="wordpress.html#a-faster-site-with-redis">Redis</a>. Some page builders write addresses in another way and have a tool of their own for this.</p>
+<p><strong>Do it at once if only <code>www.</code> comes or goes</strong>, for example from <code>example.com</code> to <code>www.example.com</code>. WordPress then sends everybody back to the name that it knows, and the server to the new one, so nobody gets in until you have run the commands. A browser that was there meanwhile can remember this until its cache is emptied.</p>
+<p><strong>If <code>WP_HOME</code> or <code>WP_SITEURL</code> stands in <code>wp-config.php</code>,</strong> change the address there as well: it counts more than the one in the database.</p>
+<p><strong>The commands are not enough for a network of sites (multisite).</strong> That also has its domain without <code>//</code> in the tables <code>wp_blogs</code> and <code>wp_site</code>, and in <code>wp-config.php</code> as <code>DOMAIN_CURRENT_SITE</code>, and does not open until all of them have the new one.</p>
+<p>If you restore the databases from a backup that is older than the new name, the old address is back. Then the same commands help again, except for the first one.</p>
 <h2 id="mails">Mails <a class="anchor" href="#mails" aria-label="Link to: Mails">#</a></h2>
 <p><strong>WordPress needs a plugin to send mails here.</strong> By itself it hands them to a program of the server, <code>sendmail</code>, which does not work in a site, whatever the site reaches in the network. Mostly somebody who has lost his password notices it first: &quot;The email could not be sent. Your site may not be correctly configured to send emails.&quot; The <a href="logs.html">log of PHP</a> then has &quot;mail() has sent nothing&quot;, also if you have installed a mail server such as Postfix, see <a href="php.html#mails">Mails</a>.</p>
 <p>Install a plugin that sends mails over SMTP, and have it send a test mail:</p>
@@ -153,6 +164,7 @@
       <ul>
         <li><a href="#from-an-empty-site-to-wordpress">From an empty site to WordPress</a></li>
         <li><a href="#moving-a-site-that-exists">Moving a site that exists</a></li>
+        <li><a href="#another-name-for-the-site">Another name for the site</a></li>
         <li><a href="#mails">Mails</a></li>
         <li><a href="#a-faster-site-with-redis">A faster site with Redis</a></li>
         <li><a href="#images-and-pdf-files">Images and PDF files</a></li>
@@ -179,7 +191,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.2. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

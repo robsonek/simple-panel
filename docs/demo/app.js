@@ -148,11 +148,15 @@
 	// in which their schedules are: it is within data-times="server".
 	const english = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 	const months = words.months.split(" ");
-	const format = new Intl.DateTimeFormat("en-GB", {
-		year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
-		hourCycle: "h23", timeZoneName: "short",
-	});
-	const local = (at) => Object.fromEntries(format.formatToParts(at).map((part) => [part.type, part.value]));
+	const partsIn = (timeZone) => {
+		const format = new Intl.DateTimeFormat("en-GB", {
+			year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+			hourCycle: "h23", timeZoneName: "short", timeZone,
+		});
+		return (at) => Object.fromEntries(format.formatToParts(at).map((part) => [part.type, part.value]));
+	};
+	const local = partsIn(undefined);
+	const universal = partsIn("UTC");
 	// words.time is a time as the language of the page writes it, with signs for its parts.
 	const timeOf = (p, clock) => words.time.replace(/%[dmyc]|UTC/g, (sign) => (
 		{ "%d": Number(p.day), "%m": months[p.month - 1], "%y": p.year, "%c": clock, UTC: p.timeZoneName })[sign]);
@@ -170,8 +174,7 @@
 		m = /^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+) UTC$/.exec(text);
 		return new Date(Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]));
 	};
-	// The seconds of a backup tell it from another one of the same minute.
-	const localOf = (text) => (/^\d+ .*:\d\d:\d\d UTC$/.test(text) ? secondOf : minuteOf)(local(readTime(text)));
+	const localOf = (text) => minuteOf(local(readTime(text)));
 
 	const localTimes = () => {
 		const zone = local(new Date()).timeZoneName;
@@ -192,29 +195,29 @@
 			}
 			const parts = local(at);
 			if ("clock" in time.dataset) { // the page names the zone once
-				time.title = timeOf({ day: at.getUTCDate(), month: at.getUTCMonth() + 1, year: at.getUTCFullYear(), timeZoneName: "UTC" }, time.textContent);
+				time.title = secondOf(universal(at));
 				time.textContent = `${parts.hour}:${parts.minute}:${parts.second}`;
 			} else {
 				time.title = time.textContent;
-				time.textContent = minuteOf(parts);
+				time.textContent = ("seconds" in time.dataset ? secondOf : minuteOf)(parts);
 			}
+		}
+		// No tag can be in there. The seconds of a backup tell it from another one of the same minute.
+		for (const option of main.querySelectorAll("option[data-time]:not([title])")) {
+			const at = new Date(option.dataset.time);
+			option.title = option.textContent;
+			option.textContent = option.title.replace(secondOf(universal(at)), () => secondOf(local(at)));
 		}
 		const texts = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
 		const found = [];
 		while (texts.nextNode()) {
 			const node = texts.currentNode;
-			if (written.test(node.data) && !node.parentElement.closest("[data-times=server], time, pre, code, textarea, script")) {
+			if (written.test(node.data) && !node.parentElement.closest("[data-times=server], time, pre, code, textarea, script, option")) {
 				found.push(node);
 			}
 		}
 		for (const node of found) {
 			const parts = node.data.split(written);
-			const option = node.parentElement.closest("option"); // has only text
-			if (option) {
-				option.title = node.data.trim();
-				node.data = parts.map((part, i) => (i % 2 ? localOf(part) : part)).join("");
-				continue;
-			}
 			node.replaceWith(...parts.map((part, i) => {
 				if (i % 2 === 0) {
 					return part;

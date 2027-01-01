@@ -243,6 +243,7 @@ sudo simple-panel backup restore --site shop.example.com --snapshot 0123abcd --f
 <pre><code class="language-sh">sudo simple-panel backup restore --site shop.example.com
 </code></pre>
 <p>If there are older backups, the command names the last one before the deletion. <code>sudo simple-panel backup list --site shop.example.com</code> shows all, and <code>--snapshot</code> with its ID restores another one. The site shows up in the panel by itself when you open the <strong>Dashboard</strong> or <strong>Sites</strong>. If the panel still lists it with other settings, the page of the site says so and offers to apply those.</p>
+<p><code>--site</code> is what a site is called now. If another site has got the name of the deleted one meanwhile, <code>--site</code> means that other site. Then use <code>--first-name shop.example.com</code> in its place, with the name under which the deleted site was created: its backups stay under that name, and <code>sudo simple-panel backup list</code> shows it.</p>
 <p>To delete a site without a last backup, run <code>sudo simple-panel site delete shop.example.com --without-backup</code>. It asks for the name of the site; a script has to give <code>--yes</code>. The panel goes on listing a site that was deleted with this command, as &quot;Not on the server&quot;. Its page leads to the restore if there is a backup, deletes the site there as well, or creates it anew and empty once you confirm that with a code.</p>
 <h2 id="removing-backups-by-hand">Removing backups by hand <a class="anchor" href="#removing-backups-by-hand" aria-label="Link to: Removing backups by hand">#</a></h2>
 <p>The panel has no command for this. To remove all backups of a site that is not on the server any more, for example from the storage on the server:</p>
@@ -430,7 +431,7 @@ sudo simple-panel site delete old.example.com --without-backup
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.2. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

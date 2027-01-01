@@ -66,11 +66,45 @@
 
 
 
+<section class="card form-card mb-3" aria-labelledby="name-title">
+  <div class="card-body">
+    <h2 id="name-title">Name of the site</h2>
+    <ul class="rows">
+      <li>
+        <details class="fold-row" id="name">
+          <summary><span class="row-line"><span>Name</span> <span class="fact">shop.example.com</span> <span class="btn btn-sm">Change<span class="visually-hidden">: Name of the site</span></span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <div class="mb-3">
+  <label class="form-label" for="new-name">New name</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="new-name" autocomplete="off" required="" aria-describedby="new-name-hint"/>
+  
+  <p class="form-hint" id="new-name-hint">First have it lead to this server in the DNS. Without http://.</p>
+</div>
+            
+            
+            <div class="mb-3">
+  <label class="form-check" for="redirect">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="redirect" aria-describedby="redirect-hint"/>
+    <span class="form-check-label">Send visitors of the old name to the new one</span>
+  </label>
+  
+  <p class="form-hint" id="redirect-hint">As long as shop.example.com leads to this server.</p>
+</div>
+            <button class="btn btn-primary">Continue</button>
+          </fieldset>
+          </form>
+        </details>
+      </li>
+      </ul>
+  </div>
+</section>
 <form class="card form-card mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
-    <h2>Names</h2>
+    <h2>Other names</h2>
     <div class="mb-3">
   <label class="form-label" for="aliases">Other names (optional)</label>
   <textarea class="form-control" rows="2" autocapitalize="none" autocorrect="off" spellcheck="false" id="aliases" aria-describedby="aliases-hint"></textarea>

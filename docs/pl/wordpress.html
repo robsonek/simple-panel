@@ -97,6 +97,17 @@
 </li>
 </ol>
 <p>Aby obejrzeć witrynę przed zmianą DNS, dodaj jej nazwę do pliku <code>hosts</code> na swoim komputerze, z adresem nowego serwera.</p>
+<h2 id="another-name-for-the-site">Inna nazwa witryny <a class="anchor" href="#another-name-for-the-site" aria-label="Link do: Inna nazwa witryny">#</a></h2>
+<p>WordPress ma swój adres w bazie danych. Gdy <a href="sites.html#another-name-for-a-site">zmienisz nazwę witryny</a>, jego linki nadal prowadzą do starej. Strona operacji pokazuje polecenia z Twoimi nazwami. Zaloguj się przez SSH i wpisz je. Tutaj <code>OLD</code> i <code>NEW</code> oznaczają nazwy, a w <code>OLD</code> przed każdą kropką jest <code>\</code>:</p>
+<pre><code class="language-sh">curl -sSfLO https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+php wp-cli.phar --path=public search-replace '//OLD(?![\w-]|\.\w)' '//NEW' --regex --all-tables-with-prefix --skip-columns=guid
+php wp-cli.phar --path=public cache flush
+</code></pre>
+<p>Pierwsze pobiera WP-CLI, program WordPressa do wiersza poleceń. Drugie zmienia adres we wszystkich tabelach tej witryny i mówi, w ilu miejscach. Przy dużej bazie danych może to potrwać kilka minut. Na stronie jest osobny taki wiersz dla każdej nazwy, którą WordPress może jeszcze znać, na przykład starej z <code>www.</code>. Ostatnie opróżnia pamięć podręczną WordPressa, w której też jest adres, jeśli używasz <a href="wordpress.html#a-faster-site-with-redis">Redisa</a>. Niektóre kreatory stron zapisują adresy inaczej i mają do tego własne narzędzie.</p>
+<p><strong>Zrób to od razu, jeśli tylko dochodzi albo znika <code>www.</code></strong>, na przykład przy zmianie z <code>example.com</code> na <code>www.example.com</code>. WordPress odsyła wtedy wszystkich na nazwę, którą zna, a serwer na nową, więc nikt nie wejdzie, dopóki nie wykonasz poleceń. Przeglądarka, która była tam w tym czasie, może to pamiętać aż do wyczyszczenia jej pamięci podręcznej.</p>
+<p><strong>Jeśli w <code>wp-config.php</code> jest <code>WP_HOME</code> albo <code>WP_SITEURL</code>,</strong> zmień adres także tam: liczy się bardziej niż ten w bazie danych.</p>
+<p><strong>Dla sieci witryn (multisite) te polecenia nie wystarczą.</strong> Ma ona swoją domenę także bez <code>//</code> w tabelach <code>wp_blogs</code> i <code>wp_site</code> oraz w <code>wp-config.php</code> jako <code>DOMAIN_CURRENT_SITE</code>, i nie otworzy się, dopóki wszędzie nie będzie nowej.</p>
+<p>Jeśli przywrócisz bazy danych z kopii zapasowej starszej niż nowa nazwa, wróci stary adres. Wtedy pomogą te same polecenia oprócz pierwszego.</p>
 <h2 id="mails">Maile <a class="anchor" href="#mails" aria-label="Link do: Maile">#</a></h2>
 <p><strong>WordPress potrzebuje tutaj wtyczki do wysyłania maili.</strong> Sam przekazuje je programowi serwera, <code>sendmail</code>, który w witrynie nie działa, niezależnie od tego, z czym witryna może łączyć się w sieci. Zwykle zauważa to najpierw ktoś, kto zapomniał hasła. WordPress mówi wtedy, że maila nie udało się wysłać: „The email could not be sent. Your site may not be correctly configured to send emails.” W <a href="logs.html">logu PHP</a> jest wtedy „mail() has sent nothing”, także jeśli na serwerze jest zainstalowany serwer poczty taki jak Postfix, zobacz <a href="php.html#mails">Maile</a>.</p>
 <p>Zainstaluj wtyczkę, która wysyła maile przez SMTP, i wyślij z niej testowego maila:</p>
@@ -154,6 +165,7 @@
       <ul>
         <li><a href="#from-an-empty-site-to-wordpress">Od pustej witryny do WordPressa</a></li>
         <li><a href="#moving-a-site-that-exists">Przenoszenie istniejącej witryny</a></li>
+        <li><a href="#another-name-for-the-site">Inna nazwa witryny</a></li>
         <li><a href="#mails">Maile</a></li>
         <li><a href="#a-faster-site-with-redis">Szybsza witryna dzięki Redisowi</a></li>
         <li><a href="#images-and-pdf-files">Obrazy i pliki PDF</a></li>
@@ -180,7 +192,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.3. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

@@ -92,7 +92,17 @@
 <p>W sesji SSH witryny polecenie <code>simple-panel status</code> pokazuje jej stan bez panelu, zobacz <a href="status.html#your-own-site">Twoja własna witryna</a>.</p>
 <p>Jeśli ktoś ręcznie zmieni pliki konfiguracji witryny, panel zapisuje je od nowa w ciągu sześciu godzin. Zmiany, które mają zostać, wpisz do <a href="own-settings.html">własnych plików</a>.</p>
 <h2 id="changing-a-site">Zmienianie witryny <a class="anchor" href="#changing-a-site" aria-label="Link do: Zmienianie witryny">#</a></h2>
-<p>Na zakładce <strong>Ustawienia</strong> zmienisz inne nazwy, to, czym jest witryna, jej wersję PHP i katalog publiczny. Żadne pliki nie są przy tym przenoszone ani usuwane. <strong>Zmień</strong> obok rodzaju pokazuje inne rodzaje. Gdy wybierzesz <strong>Zapisz i zastosuj</strong>, następna strona mówi, co zmiana przerywa i co otwiera, a jeśli coś otwiera, prosi o kod. Inna wersja PHP uruchamia też ponownie <a href="programs.html">programy</a> witryny, oprócz tych, które nie mają nic wspólnego z jej kodem. Nowa konfiguracja jest najpierw testowana, a jeśli serwer ją odrzuci, witryna działa dalej tak jak przedtem.</p>
+<p>Na zakładce <strong>Ustawienia</strong> zmienisz nazwę witryny, jej inne nazwy, to, czym jest witryna, jej wersję PHP i katalog publiczny. Żadne pliki nie są przy tym przenoszone ani usuwane. <strong>Zmień</strong> obok rodzaju pokazuje inne rodzaje. Gdy wybierzesz <strong>Zapisz i zastosuj</strong>, następna strona mówi, co zmiana przerywa i co otwiera, a jeśli coś otwiera, prosi o kod. Inna wersja PHP uruchamia też ponownie <a href="programs.html">programy</a> witryny, oprócz tych, które nie mają nic wspólnego z jej kodem. Nowa konfiguracja jest najpierw testowana, a jeśli serwer ją odrzuci, witryna działa dalej tak jak przedtem.</p>
+<h3 id="another-name-for-a-site">Inna nazwa witryny <a class="anchor" href="#another-name-for-a-site" aria-label="Link do: Inna nazwa witryny">#</a></h3>
+<ol>
+<li>Ustaw w DNS, żeby nowa nazwa prowadziła do tego serwera, tak jak przy nowej witrynie. Stara może nadal tu prowadzić.</li>
+<li>Na zakładce <strong>Ustawienia</strong> wybierz <strong>Zmień</strong> obok <strong>Nazwa</strong>, wpisz nową nazwę i wybierz <strong>Dalej</strong>. Jeśli nazwa jeszcze tu nie prowadzi, nic się nie zmienia, a strona pokazuje brakujący rekord DNS.</li>
+<li>Następna strona mówi, co zostaje, a co się zmienia. Jeśli nazwa jest dla witryny nowa, prosi o kod. Gdy to potwierdzisz, witryna najpierw dostaje certyfikat, a dopiero potem nazwę, bez przerwy w działaniu. Jeśli nie ma certyfikatu, wszystko zostaje tak, jak było, a operacja mówi dlaczego.</li>
+</ol>
+<p>Gdy pole <strong>Kieruj odwiedzających starą nazwę na nową</strong> jest zaznaczone, każdy, kto wejdzie na starą nazwę, trafi na tę samą stronę pod nową, dopóki stara nazwa prowadzi do tego serwera. Wcześniejsze nazwy są pod obecną, a <strong>Usuń</strong> kończy to dla jednej z nich. Jeśli <code>www.</code> starej nazwy też było nazwą witryny, dzieje się z nim to samo, a na jego miejsce wchodzi <code>www.</code> nowej nazwy, o ile tu prowadzi.</p>
+<p><strong>Na serwerze witryna zachowuje nazwę, pod którą ją utworzono.</strong> Jej katalog w <code>/var/www</code>, użytkownik, bazy danych, zadania crona, programy, Redis i kopie zapasowe zostają bez zmian, więc nic w niej nie przestaje działać. Polecenia przyjmują obecną nazwę, na przykład <code>sudo simple-panel backup run --site NEW</code>.</p>
+<p><strong>Swój adres może znać także aplikacja.</strong> Dla <a href="wordpress.html#another-name-for-the-site">WordPressa</a> strona operacji pokazuje polecenia, które go zmieniają. W <a href="laravel.html#another-name-for-the-site">Laravel</a> jest to jeden wiersz w <code>.env</code>. Do tego czasu linki na jej stronach mogą prowadzić do starej nazwy.</p>
+<p>Jeśli któreś z Twoich <a href="sites.html#redirects">własnych przekierowań</a> prowadzi do starej nazwy, zmień je, gdy ta nazwa znika. Jeśli masz wgrany własny certyfikat, najpierw wgraj taki, który obejmuje też nową nazwę. Inna witryna może dostać starą nazwę, gdy ją tutaj usuniesz.</p>
 <h3 id="turning-a-site-off">Wyłączanie witryny <a class="anchor" href="#turning-a-site-off" aria-label="Link do: Wyłączanie witryny">#</a></h3>
 <p>Usuń zaznaczenie pola <strong>Witryna jest włączona</strong> i wybierz <strong>Zapisz i zastosuj</strong>. Jeśli nic więcej nie zmieniasz, dzieje się to od razu, bez pytania i bez kodu, także gdy agent serwera akurat nie odpowiada: wtedy stanie się to, gdy tylko znów odpowie. Jeśli zmieniasz też coś innego, następna strona pyta o wszystko razem. Witryna zachowuje pliki, ale każdy odwiedzający dostaje błąd (status 503), a jej PHP i zadania crona się zatrzymują. Jej <a href="programs.html">programy</a> mają 30 sekund na dokończenie tego, co robią, a potem są przerywane. Jej Redis, jeśli go ma, działa dalej i zachowuje dane.</p>
 <p>Klucze SSH witryny nadal pozwalają się zalogować. Jeśli ktoś się do niej włamał, usuń także klucze na zakładce <strong>SSH</strong>.</p>
@@ -316,7 +326,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.2. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.8.3. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

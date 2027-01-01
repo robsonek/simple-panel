@@ -91,7 +91,17 @@
 <p>In an SSH session of the site, <code>simple-panel status</code> shows how it is without the panel, see <a href="status.html#your-own-site">Your own site</a>.</p>
 <p>If somebody changes files of the site's configuration by hand, the panel writes them again within six hours. Changes that are to stay belong into <a href="own-settings.html">files of your own</a>.</p>
 <h2 id="changing-a-site">Changing a site <a class="anchor" href="#changing-a-site" aria-label="Link to: Changing a site">#</a></h2>
-<p>The tab <strong>Settings</strong> changes the other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. <strong>Change</strong> beside the kind has the other kinds. After <strong>Save and apply</strong>, a page says what the change interrupts and what it opens, and asks for a code if it opens something. Another PHP version also restarts the <a href="programs.html">programs</a> of the site, except those that have nothing to do with its code. The new configuration is tested first, and if the server refuses it, the site goes on as before.</p>
+<p>The tab <strong>Settings</strong> changes the name of the site, its other names, what the site is, its PHP version and its public directory. That neither moves nor deletes files. <strong>Change</strong> beside the kind has the other kinds. After <strong>Save and apply</strong>, a page says what the change interrupts and what it opens, and asks for a code if it opens something. Another PHP version also restarts the <a href="programs.html">programs</a> of the site, except those that have nothing to do with its code. The new configuration is tested first, and if the server refuses it, the site goes on as before.</p>
+<h3 id="another-name-for-a-site">Another name for a site <a class="anchor" href="#another-name-for-a-site" aria-label="Link to: Another name for a site">#</a></h3>
+<ol>
+<li>Have the new name lead to this server in the DNS, as for a new site. The old one can go on doing that.</li>
+<li>On the tab <strong>Settings</strong>, choose <strong>Change</strong> beside <strong>Name</strong>, enter the new name and choose <strong>Continue</strong>. If it does not lead here yet, nothing is changed, and the page shows the DNS record that is missing.</li>
+<li>The next page says what stays and what changes. It asks for a code if the name is new to the site. After you have confirmed it, the site gets its certificate first and the name afterwards, without a break. If there is no certificate, everything stays as it was, and the job says why.</li>
+</ol>
+<p>While <strong>Send visitors of the old name to the new one</strong> is ticked, whoever opens the old name gets to the same page under the new one, for as long as the old name leads to this server. The earlier names stand below the present one, and <strong>Remove</strong> ends that for one of them. If <code>www.</code> of the old name was a name of the site too, it goes the same way, and <code>www.</code> of the new name comes in its place if it leads here.</p>
+<p><strong>On the server, the site keeps the name with which you have created it.</strong> Its directory in <code>/var/www</code>, its user, databases, cron jobs, programs, Redis and backups stay as they are, so nothing in it stops working. Commands take the present name, for example <code>sudo simple-panel backup run --site NEW</code>.</p>
+<p><strong>The application can know its address as well.</strong> For <a href="wordpress.html#another-name-for-the-site">WordPress</a>, the page of the job shows the commands that change it. For <a href="laravel.html#another-name-for-the-site">Laravel</a>, it is a line in <code>.env</code>. Until then, links in its pages can lead to the old name.</p>
+<p>If one of your <a href="sites.html#redirects">own redirects</a> leads to the old name, change it when that name goes. If you have uploaded your own certificate, upload one first that is for the new name as well. Another site can have the old name once you have removed it here.</p>
 <h3 id="turning-a-site-off">Turning a site off <a class="anchor" href="#turning-a-site-off" aria-label="Link to: Turning a site off">#</a></h3>
 <p>Take away the tick at <strong>The site is enabled</strong> and choose <strong>Save and apply</strong>. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its <a href="programs.html">programs</a> have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.</p>
 <p>Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab <strong>SSH</strong> as well.</p>
@@ -315,7 +325,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.2. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.8.3. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

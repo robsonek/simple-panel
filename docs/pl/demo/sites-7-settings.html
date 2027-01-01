@@ -66,11 +66,45 @@
 
 
 
+<section class="card form-card mb-3" aria-labelledby="name-title">
+  <div class="card-body">
+    <h2 id="name-title">Nazwa witryny</h2>
+    <ul class="rows">
+      <li>
+        <details class="fold-row" id="name">
+          <summary><span class="row-line"><span>Nazwa</span> <span class="fact">app.example.com</span> <span class="btn btn-sm">Zmień<span class="visually-hidden">: Nazwa witryny</span></span></span></summary>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+          <fieldset>
+            
+            <div class="mb-3">
+  <label class="form-label" for="new-name">Nowa nazwa</label>
+  <input class="form-control" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" value="" id="new-name" autocomplete="off" required="" aria-describedby="new-name-hint"/>
+  
+  <p class="form-hint" id="new-name-hint">Najpierw ustaw w DNS, żeby prowadziła do tego serwera. Bez http://.</p>
+</div>
+            
+            
+            <div class="mb-3">
+  <label class="form-check" for="redirect">
+    <input class="form-check-input" type="checkbox" value="on" checked="" id="redirect" aria-describedby="redirect-hint"/>
+    <span class="form-check-label">Kieruj odwiedzających starą nazwę na nową</span>
+  </label>
+  
+  <p class="form-hint" id="redirect-hint">Dopóki app.example.com prowadzi do tego serwera.</p>
+</div>
+            <button class="btn btn-primary">Dalej</button>
+          </fieldset>
+          </form>
+        </details>
+      </li>
+      </ul>
+  </div>
+</section>
 <form class="card form-card mb-3" method="get" action="nothing.html" data-demo="" novalidate="">
 <fieldset>
   
   <section class="card-body">
-    <h2>Nazwy</h2>
+    <h2>Inne nazwy</h2>
     <div class="mb-3">
   <label class="form-label" for="aliases">Inne nazwy (opcjonalnie)</label>
   <textarea class="form-control" rows="2" autocapitalize="none" autocorrect="off" spellcheck="false" id="aliases" aria-describedby="aliases-hint"></textarea>
