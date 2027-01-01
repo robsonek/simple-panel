@@ -45,6 +45,13 @@ var kernelSettings = []kernelSetting{
 // and 2 never. It has nothing to do with keeping sites apart, so it is no weakness if somebody has chosen another value.
 var overcommit = kernelSetting{name: "vm.overcommit_memory", path: "/proc/sys/vm/overcommit_memory"}
 
+// workingSet is for how many milliseconds the kernel keeps what somebody has used. Rather than take that away, it ends a
+// program, and those of sites come first. Otherwise a site that wants too much memory, on a server without swap or with
+// little, has the kernel throw away the programs of all others and read them again all the time, and nobody gets an answer
+// for minutes: MemoryMax of a site can be more than is left. sysctl does not know this one, so it counts from the start of
+// the agent on.
+var workingSet = kernelSetting{name: "lru_gen/min_ttl_ms", path: "/sys/kernel/mm/lru_gen/min_ttl_ms"}
+
 func kernelFile() file {
 	return file{path: kernelConf, mode: 0o644, data: []byte("# Managed by simple-panel; changes are overwritten.\n" +
 		"# To set a higher value, use a file whose name comes later.\n" +
@@ -111,10 +118,14 @@ func (a *Agent) hardenKernel() error {
 		}
 	}
 	var errs []error
-	for _, s := range append(slices.Clone(kernelSettings), overcommit) {
+	for _, s := range append(slices.Clone(kernelSettings), overcommit, workingSet) {
 		value, ok, err := a.kernelValue(s)
 		if err == nil && ok && value <= 0 {
-			err = os.WriteFile(a.at(s.path), []byte("1\n"), 0o644)
+			on := "1\n"
+			if s == workingSet {
+				on = "1000\n"
+			}
+			err = os.WriteFile(a.at(s.path), []byte(on), 0o644)
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", s.name, err))

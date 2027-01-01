@@ -139,6 +139,22 @@ func TestTheKernelLetsRedisWriteItsData(t *testing.T) {
 	}
 }
 
+// A site that wants too much memory does not keep everybody waiting. Another value of somebody stays.
+func TestTheKernelKeepsWhatWasJustUsed(t *testing.T) {
+	for before, want := range map[string]string{"0\n": "1000\n", "1000\n": "1000\n", "300\n": "300\n"} {
+		s := newServer(t)
+		s.write(workingSet.path, before)
+		s.write(SetupPath, `{"Finished": true}`)
+		if s.RenewFiles(t.Context()); s.read(workingSet.path) != want {
+			t.Errorf("%q became %q", before, s.read(workingSet.path))
+		}
+	}
+	s := newServer(t) // a kernel without it
+	if err := s.hardenKernel(); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestMariaDBGetsAQuarterOfTheMemory(t *testing.T) {
 	s := newServer(t)
 	for kB, want := range map[string]string{"400000": "128M", "2024380": "384M", "4028416": "896M", "65600000": "16000M"} {
