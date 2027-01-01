@@ -289,8 +289,9 @@ type route struct {
 
 type routeOption func(*route)
 
-// public makes a route available without a session.
-func public(rt *route) { rt.public = true }
+// public makes a route available without a session, and lets its requests have only as much as its form needs: anybody can send
+// many of them at once.
+func public(rt *route) { rt.public, rt.maxBody = true, strangerBody }
 
 // wordless marks a route whose answer is the same in every language. An error of it has one, see server.fail.
 func wordless(rt *route) { rt.wordless = true }
