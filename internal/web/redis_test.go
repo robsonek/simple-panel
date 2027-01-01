@@ -1328,7 +1328,11 @@ func TestOtherSettingsOnTheServer(t *testing.T) {
 		}
 
 		// While a job of it is going on, that is only a matter of time.
-		if res := p.agree(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
+		question = p.send(page, path+"/apply")
+		if code := strings.Contains(question.body, `name="`+codeField+`"`); code != (tt.jobs && !tt.panel.Refuse) {
+			t.Errorf("%s: a code is needed: %t", name, code)
+		}
+		if res := p.confirm(question); res.StatusCode != 303 {
 			t.Fatal(res.StatusCode)
 		}
 		for _, page := range []response{p.get(path), p.get(sitePath(site) + "/server"), p.get("/")} {
@@ -1446,7 +1450,7 @@ func TestAddingTakesOverNothingThatThePageHasNotShown(t *testing.T) {
 	p.answers(true)
 	page = p.get(path)
 	wantText(t, "after that has failed", page, "On the server it has 512 MB and refuses new data when it is full.")
-	if res := p.agree(p.send(page, path+"/apply"), path+"/apply"); res.StatusCode != 303 {
+	if res := p.confirm(p.send(page, path+"/apply")); res.StatusCode != 303 {
 		t.Fatalf("apply: %d %s", res.StatusCode, res.text())
 	}
 	if _, req := p.lastRequest(); req.New != nil {
@@ -1757,7 +1761,7 @@ func TestApplyingAgainSaysWhatItChanges(t *testing.T) {
 
 // An instance that refuses new data can have jobs and sessions. Whatever makes it one that removes data asks
 // first, whether somebody has chosen that or only applies all again.
-func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
+func TestMakingACacheOfAQueueTakesACode(t *testing.T) {
 	const unknown = "The server does not say right now what Redis main of a.example has. What does not fit into 256 MB goes at once. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
 	const loses = "Redis main of a.example keeps all that it has now. From then on, it removes what was used least recently once it is full: jobs that wait in it and sessions can be lost."
 	for name, silent := range map[string]bool{"save": false, "save, without an answer": true, "apply": false, "take over": false, "take over, without an answer": true} {
@@ -1783,8 +1787,11 @@ func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
 			t.Fatalf("%s: %d, not asked: %s", name, question.StatusCode, question.text())
 		}
 		wantText(t, name, question, map[bool]string{false: loses, true: unknown}[silent])
-		if res := p.agree(question, action); res.StatusCode != 303 || p.jobs() != jobs+1 {
-			t.Errorf("%s: with the answer: %d %s", name, res.StatusCode, res.text())
+		if res := p.submit(action, question.form(action)); !res.isQuestion() || !strings.Contains(res.body, `name="`+codeField+`"`) || p.jobs() != jobs {
+			t.Errorf("%s: without a code: %d %s", name, res.StatusCode, res.text())
+		}
+		if res := p.confirm(question); res.StatusCode != 303 || p.jobs() != jobs+1 {
+			t.Errorf("%s: with a code: %d %s", name, res.StatusCode, res.text())
 		}
 		if _, req := p.lastRequest(); name != "apply" && (len(req.Instances) != 1 || req.Instances[0] != (api.RedisInstance{Name: mainRedis, MemoryMB: 256})) {
 			t.Errorf("%s: %+v", name, req)
@@ -1821,7 +1828,7 @@ func TestMakingACacheOfAQueueIsAsked(t *testing.T) {
 				one.Evicted++
 				p.onServer(one)
 			}
-			if res := p.agree(question, path+action); res.StatusCode != 303 {
+			if res := p.confirm(question); res.StatusCode != 303 {
 				t.Errorf("%s%s: it goes on working, and the answer is %d %s", name, action, res.StatusCode, res.text())
 			}
 		}

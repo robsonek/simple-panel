@@ -717,9 +717,9 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/databases/direct/password": always,
 		"POST /sites/{id}/databases/direct/off":      never,
 
-		"POST /sites/{id}/redis":                  asked, // if one that is there would lose jobs. A new one is empty, and only the site reaches it
-		"POST /sites/{id}/redis/apply":            asked, // only what somebody has confirmed before
-		"POST /sites/{id}/redis/{name}":           asked, // if jobs can be lost, which the site can do itself
+		"POST /sites/{id}/redis":                  sometimes, // if one that is there can lose jobs by it. A new one is empty, and only the site reaches it
+		"POST /sites/{id}/redis/apply":            sometimes, // the same. The rest is only what somebody has confirmed before
+		"POST /sites/{id}/redis/{name}":           sometimes, // if jobs and sessions can be lost by it, see redisLoses
 		"POST /sites/{id}/redis/{name}/remove":    always,
 		"POST /sites/{id}/cron":                   always,
 		"POST /sites/{id}/cron/apply":             asked, // only what somebody has confirmed before

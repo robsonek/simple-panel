@@ -268,8 +268,9 @@ func (r *redisRow) bar(found api.RedisInstanceStatus) *bar {
 	return one
 }
 
-// redisChanges says what it does to apply the whole list, a line for each instance, and nothing if the server has all.
-func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) (changes []texts.Text) {
+// redisChanges says what it does to apply the whole list, a line for each instance, and nothing if the server has all. loses
+// reports whether redisLoses has something to say about one of them.
+func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) (changes []texts.Text, loses bool) {
 	for _, wanted := range list.Instances {
 		switch found := findRedis(state.Instances, wanted.Name); {
 		case found == nil:
@@ -277,7 +278,7 @@ func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) 
 		case found.RedisInstance != wanted:
 			change := []texts.Text{redisGets(wanted), redisHad(found.RedisInstance)}
 			if lost := redisLoses(site, wanted, found, false); lost != nil {
-				change = append(change, lost)
+				change, loses = append(change, lost), true
 			}
 			changes = append(changes, texts.Sentences(change...))
 		}
@@ -287,7 +288,7 @@ func redisChanges(site store.Site, list store.RedisList, state api.RedisStatus) 
 			changes = append(changes, texts.Of("sites_redis.asks_gone", "name", name))
 		}
 	}
-	return changes
+	return changes, loses
 }
 
 // redisGets says what an instance gets, and redisHad what it has until then.
@@ -690,7 +691,8 @@ func (t *redisTab) learn(site store.Site, list store.RedisList, state api.RedisS
 		row.Socket = api.RedisSocket(site.Spec.User, one.Name)
 		t.Unlisted = append(t.Unlisted, row)
 	}
-	t.HasAll = !view.silent && len(redisChanges(site, list, state)) == 0
+	changes, _ := redisChanges(site, list, state)
+	t.HasAll = !view.silent && len(changes) == 0
 	return leaving, there, taken
 }
 
@@ -855,7 +857,7 @@ func (s *server) addRedis(w http.ResponseWriter, r *http.Request) error {
 		}})
 }
 
-// changeRedis needs no code: nothing that must stay is lost without a question, and the site can do the same by itself.
+// changeRedis takes a code if jobs and sessions can be lost by it, see redisLoses, and otherwise it asks nothing.
 func (s *server) changeRedis(w http.ResponseWriter, r *http.Request) error {
 	return s.setRedis(w, r, redisSetting{title: func(site ident.Domain) texts.Text { return texts.Of("titles.redis_change", "site", site) }, did: " changed: ", store: s.Store.ChangeRedis})
 }
@@ -913,9 +915,10 @@ func (s *server) wantedRedis(w http.ResponseWriter, r *http.Request) (change red
 	return change, true, nil
 }
 
-// prepareRedisChange asks before a queue becomes a cache, and otherwise nothing.
+// prepareRedisChange asks before a queue becomes a cache, which takes a code like a removal, and otherwise nothing.
 func (s *server) prepareRedisChange(w http.ResponseWriter, r *http.Request) (description texts.Text, ok bool, err error) {
 	change, ok, err := s.wantedRedis(w, r)
+	visitOf(r).needsCode = change.asks != nil
 	return change.asks, ok, err
 }
 
@@ -938,7 +941,7 @@ func (s *server) setRedis(w http.ResponseWriter, r *http.Request, what redisSett
 
 // redisToApply reads what is to be applied again, and the question about what that changes, or nil if the server has all and only
 // what was cut off has to be finished. ok is false if it has answered. It is about all instances, so nobody has chosen what
-// becomes of each of them.
+// becomes of each of them. If jobs and sessions can be lost by it, it takes a code.
 func (s *server) redisToApply(w http.ResponseWriter, r *http.Request) (site store.Site, list store.RedisList, asks texts.Text, ok bool, err error) {
 	if site, list, err = s.redisSiteOf(r); err != nil {
 		return
@@ -950,7 +953,8 @@ func (s *server) redisToApply(w http.ResponseWriter, r *http.Request) (site stor
 	if silent != nil {
 		return site, list, nil, false, s.renderRedis(w, r, http.StatusConflict, site, list, texts.Of("sites_redis.no_answer"), nil)
 	}
-	if changes := redisChanges(site, list, state); len(changes) > 0 {
+	changes, loses := redisChanges(site, list, state)
+	if visitOf(r).needsCode = loses; len(changes) > 0 {
 		asks = texts.Lines(append([]texts.Text{texts.Of("sites_redis.asks_apply", "site", site.Spec.Name())}, changes...)...)
 	}
 	return site, list, asks, true, nil
