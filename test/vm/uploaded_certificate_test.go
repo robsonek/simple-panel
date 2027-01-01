@@ -3,6 +3,7 @@
 package vm
 
 import (
+	"crypto/tls"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -64,7 +65,13 @@ func TestUploadedCertificateKeyStaysRootOnly(t *testing.T) {
 	}
 
 	// The site serves the uploaded certificate.
-	if got := agent.Fingerprint(served(t, "cert.test", "443")); got != res.Certificate.Fingerprint {
+	conn, err := tls.Dial("tcp", "127.0.0.1:443", &tls.Config{ServerName: "cert.test", InsecureSkipVerify: true})
+	if err != nil {
+		t.Fatalf("https://cert.test: %v", err)
+	}
+	got := agent.Fingerprint(conn.ConnectionState().PeerCertificates[0])
+	conn.Close()
+	if got != res.Certificate.Fingerprint {
 		t.Errorf("nginx serves %s, not the uploaded certificate %s", got, res.Certificate.Fingerprint)
 	}
 
