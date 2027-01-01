@@ -714,6 +714,59 @@ func TestRestoreOnlyIfMissing(t *testing.T) {
 	}
 }
 
+// Somebody creates a site while its backup is looked for, which can take long. Nothing is wrong with accounts.json then.
+func TestARestoreMeetsANewSiteOfTheSameName(t *testing.T) {
+	s, _, _ := backupServer(t)
+	s.backUp(t)
+	spec := staticSite(t, "a.test")
+	if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+		t.Fatal(err)
+	}
+	var before map[string]string
+	err := s.Restore(t.Context(), RestoreOptions{Site: spec.Domain}, func(line string) {
+		if strings.HasPrefix(line, "Using the backup") {
+			s.apply(spec)
+			s.write("/var/www/a.test/public/index.html", "new")
+			before = s.snapshot()
+		}
+	})
+	wantError(t, err, rpc.CodeConflict, "a.test was created in the meantime")
+	if before == nil || !maps.Equal(before, s.snapshot()) || s.read("/var/www/a.test/public/index.html") != "new" {
+		t.Error("the new site was changed")
+	}
+}
+
+// Somebody creates a site while MariaDB is restarted, for which a restore waits. The settings of that site are not those
+// of the backup.
+func TestARestoreThatWaitsForMariaDBFindsANewSite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _, _ := backupServer(t)
+		s.backUp(t)
+		spec := staticSite(t, "a.test")
+		if err := s.DeleteSite(t.Context(), spec.Domain, DeleteOptions{WithoutBackup: true}, quiet); err != nil {
+			t.Fatal(err)
+		}
+		release, err := s.acquire(t.Context(), databaseLock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var said []string
+		done := make(chan error, 1)
+		go func() {
+			done <- s.Restore(t.Context(), RestoreOptions{Site: spec.Domain, Files: true}, func(line string) { said = append(said, line) })
+		}()
+		synctest.Wait()
+		s.apply(spec)
+		release()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.Join(said, "\n"), "offers to use those of the panel") {
+			t.Errorf("the panel takes settings over that are its own: %q", said)
+		}
+	})
+}
+
 // The panel offers the backup that the command would take.
 func TestTheNewestBackupIsSuggested(t *testing.T) {
 	s, r, _ := backupServer(t)
