@@ -80,13 +80,14 @@ func (n *netKernel) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error
 		}
 	case n.silent != "" && strings.Contains(args, "list "):
 		return fail(n.silent)
-	case strings.HasPrefix(args, "list set inet "):
-		set := strings.TrimPrefix(args, "list set inet "+networkTable+" ")
-		if strings.Contains(args, ";") || !strings.Contains(n.table, "\tset "+set+" {") {
+	case strings.HasPrefix(args, "list set inet "), strings.HasPrefix(args, "list map inet "):
+		kind := c.Args[1]
+		set := strings.TrimPrefix(args, "list "+kind+" inet "+networkTable+" ")
+		if strings.Contains(args, ";") || !strings.Contains(n.table, "\t"+kind+" "+set+" {") {
 			return fail("Error: No such file or directory; did you mean") // also for several sets that are all there
 		}
 		var said strings.Builder
-		fmt.Fprintf(&said, "table inet simple_panel {\n\tset %s {\n\t\ttype uid # count 7\n", set)
+		fmt.Fprintf(&said, "table inet simple_panel {\n\t%s %s {\n\t\ttype uid # count 7\n", kind, set)
 		if set == "started" {
 			said.WriteString("\t\telements = { 1 expires 3649d23h }\n")
 		} else if noted := n.noted[set]; len(noted) > 0 {
