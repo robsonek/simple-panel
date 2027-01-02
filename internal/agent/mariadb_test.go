@@ -373,7 +373,7 @@ func TestAServerWithoutMariaDB(t *testing.T) {
 	if s.remoteLooks.isUnknown || len(s.remoteLooks.lasting) > 0 {
 		t.Errorf("the access from other addresses: %+v", s.remoteLooks)
 	}
-	if list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, quiet); err != nil || list.Silent || !slices.Equal(list.NotInstalled, []api.DatabaseKind{api.MariaDB}) {
+	if list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, quiet); err != nil || list.Silent || !slices.Equal(list.NotInstalled, []api.DatabaseKind{api.MariaDB, api.PostgreSQL}) {
 		t.Errorf("the list: %+v, %v", list, err)
 	}
 	_, err := s.createDatabase(t.Context(), api.DBCreate{Site: domain(t, "a.test"), Name: dbName(t, "shop"), User: dbName(t, "shop")}, quiet)

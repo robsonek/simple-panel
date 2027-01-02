@@ -181,6 +181,8 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 		return rpc.Conflict(fmt.Sprintf("the database %s was not completely created, give it a new password first", name))
 	case ok && present.Kind != db.Kind:
 		return rpc.Conflict(fmt.Sprintf("the database %s is one of %s now and was one of %s in the backup; delete it first if it can go", name, present.Kind, db.Kind))
+	case db.Kind == api.PostgreSQL: // as long as the panel creates none
+		return rpc.Conflict(fmt.Sprintf("the database %s is one of PostgreSQL, which the panel cannot restore yet", name))
 	case ok && present.User != db.User:
 		return rpc.Conflict(fmt.Sprintf("the database %s has the user %s now and had %s in the backup; delete it first if it can go", name, present.User, db.User))
 	case ok && present.ID != db.ID:

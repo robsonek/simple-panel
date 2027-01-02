@@ -177,8 +177,8 @@ func (a *Agent) serverVersions(ctx context.Context, _ struct{}, _ rpc.Progress) 
 		}
 		versions[name] = strings.TrimSpace(string(data))
 	}
-	names := map[string]string{"nginx": "nginx", "mariadb-server": "mariadb", apt.RedisPackages()[0]: "redis"}
-	installed, err := apt.UpstreamVersions(ctx, a.run, "nginx", "mariadb-server", apt.RedisPackages()[0], "php[0-9].[0-9]-fpm")
+	names := map[string]string{"nginx": "nginx", "mariadb-server": "mariadb", apt.PostgreSQLPackages()[0]: "postgresql", apt.RedisPackages()[0]: "redis"}
+	installed, err := apt.UpstreamVersions(ctx, a.run, "nginx", "mariadb-server", apt.PostgreSQLPackages()[0], apt.RedisPackages()[0], "php[0-9].[0-9]-fpm")
 	if err != nil {
 		return api.ServerVersions{}, rpc.Failed("dpkg does not tell which versions are installed", err)
 	}

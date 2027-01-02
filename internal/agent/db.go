@@ -507,6 +507,8 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	}
 	db, ok := dbs.Databases[name]
 	switch {
+	case req.Kind == api.PostgreSQL:
+		return none, rpc.Conflict("the panel can install PostgreSQL, but not create a database there yet")
 	case !ok:
 		if n := len(dbs.of(req.Site)); n >= api.MaxSiteDatabases {
 			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections that the site can have. Delete one that nobody needs", a.called(req.Site), n, api.MaxSiteDatabases))

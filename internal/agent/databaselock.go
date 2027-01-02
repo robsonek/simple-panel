@@ -17,7 +17,7 @@ import (
 // databaseLock is held, shared, by everything that a restart of a database server would spoil: the dumps
 // of a backup, and a restore or its undoing from the first table to the last. Whoever restarts
 // MariaDB, or has its packages do that, holds it exclusively meanwhile. So neither can begin
-// while the other one is at work, whichever process that is.
+// while the other one is at work, whichever process that is. It is not about PostgreSQL, whose packages restart nothing.
 //
 // It comes after siteLock and before changeLock. Whoever takes it exclusively does not wait for
 // it, so he may have changeLock, and never waits for a siteLock or changeLock afterwards.

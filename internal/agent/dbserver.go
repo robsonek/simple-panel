@@ -24,6 +24,9 @@ import (
 // and then stays, as with a version of PHP. So each place that says something about servers asks for installedServers:
 // that one is missing is as usual as that it is there. What differs between them is in their descriptions, and
 // everything here is the same for all.
+//
+// All sites share one MariaDB. Of PostgreSQL, only the programs are for all, and each site gets a service of its own. So that
+// has no unit, and nothing of what is about one.
 
 // databaseServer describes a server.
 type databaseServer struct {
@@ -68,7 +71,7 @@ func (s databaseServer) name() string { return s.kind.String() }
 
 // databaseServers has the descriptions of all, in the order of the pages.
 func (a *Agent) databaseServers() []databaseServer {
-	return []databaseServer{a.mariadbServer()}
+	return []databaseServer{a.mariadbServer(), a.postgresServer()}
 }
 
 func (a *Agent) serverOf(kind api.DatabaseKind) databaseServer {
@@ -158,7 +161,7 @@ func (a *Agent) installServer(ctx context.Context, s databaseServer, p rpc.Progr
 		// Without these files, the attempt did not get as far as the packages, so what is there is not from it.
 		begun := marker != "" && a.wroteFirst(s)
 		first := !there && !begun
-		if !first && (there || states[s.packages[0]] == "installed") {
+		if s.lost != nil && !first && (there || states[s.packages[0]] == "installed") {
 			if err := s.lost(); err != nil {
 				return err
 			}
@@ -179,11 +182,22 @@ func (a *Agent) installServer(ctx context.Context, s databaseServer, p rpc.Progr
 				return err
 			}
 		}
-		if err := s.bring(ctx, !there, p); err != nil {
-			if isReported(err) {
+		if s.bring != nil {
+			if err := s.bring(ctx, !there, p); err != nil {
+				if isReported(err) {
+					return err
+				}
+				return rpc.Failed(s.name()+" is installed, but not ready. Try again. What was in the way: "+strings.TrimSuffix(why(err), "."), err)
+			}
+		} else if err := s.renew(ctx); err != nil {
+			return err
+		}
+		if ok, err := a.exists(s.installed); err != nil {
+			return err
+		} else if !ok { // that of MariaDB is among its files
+			if err := a.writeFile(file{path: s.installed, mode: 0o600}); err != nil {
 				return err
 			}
-			return rpc.Failed(s.name()+" is installed, but not ready. Try again. What was in the way: "+strings.TrimSuffix(why(err), "."), err)
 		}
 		if err := a.remove(markerPath(begunServer(s))); err != nil {
 			return err
@@ -539,7 +553,7 @@ func (a *Agent) restartChanged(ctx context.Context, s databaseServer, p rpc.Prog
 // DatabaseServer is a server for the setup.
 type DatabaseServer struct {
 	Kind     api.DatabaseKind
-	Unit     string
+	Unit     string // "" if it runs for each site by itself
 	Packages []string
 }
 
@@ -586,6 +600,9 @@ func (a *Agent) keepServers(ctx context.Context, p rpc.Progress) (err error) {
 func AskDatabaseServer(ctx context.Context, r sysrun.Runner, of DatabaseServer) error {
 	a := New(r)
 	s := a.serverOf(of.Kind)
+	if s.unit == "" {
+		return nil
+	}
 	if err := s.ask(ctx); err != nil {
 		return fmt.Errorf("%s does not answer: %w", s.name(), err)
 	}

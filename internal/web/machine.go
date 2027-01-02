@@ -415,7 +415,7 @@ func chosenMode(r *http.Request) (api.UpdatesMode, error) {
 }
 
 // manualHosts are where the updates come from whose installation the owner can choose, but for those of the panel.
-var manualHosts = map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourceRedis: "packages.redis.io"}
+var manualHosts = map[string]string{api.SourceSury: "packages.sury.org", api.SourceNginx: "nginx.org", api.SourceMariaDB: "dlm.mariadb.com", api.SourcePostgreSQL: "apt.postgresql.org", api.SourceRedis: "packages.redis.io"}
 
 // prepareMode checks everything except the code. That is needed to turn automatic updates off: from
 // then on, known holes stay open until somebody comes.

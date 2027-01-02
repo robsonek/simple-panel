@@ -141,6 +141,8 @@ type server struct {
 	loaded map[string]string
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
+	// byPattern has it go by the patterns that it is asked for, and not print everything.
+	byPattern bool
 	// modules are the extensions that PHP says it has loaded.
 	modules string
 	// plugins is what MariaDB says about its plugins.
@@ -432,7 +434,20 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{}, s.installs(name)
 		}
 	case "/usr/bin/dpkg-query":
-		return sysrun.Result{Stdout: s.dpkg}, nil
+		if !s.byPattern {
+			return sysrun.Result{Stdout: s.dpkg}, nil
+		}
+		var out strings.Builder
+		patterns := c.Args[slices.Index(c.Args, "--")+1:]
+		for line := range strings.Lines(s.dpkg) {
+			if len(patterns) == 0 || slices.ContainsFunc(patterns, func(pattern string) bool {
+				ok, _ := filepath.Match(pattern, strings.Fields(line)[1])
+				return ok
+			}) {
+				out.WriteString(line)
+			}
+		}
+		return sysrun.Result{Stdout: out.String()}, nil
 	case fail2banClient:
 		if name == "status" {
 			jails := "sshd"

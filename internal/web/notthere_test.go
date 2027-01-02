@@ -75,7 +75,8 @@ func TestWhereUpdatesComeFrom(t *testing.T) {
 	p := newServerPanel(t)
 	asked := map[string]string{
 		api.SourceSury: "PHP, which come from packages.sury.org.", api.SourceNginx: "nginx, which come from nginx.org.", api.SourceMariaDB: "MariaDB, which come from dlm.mariadb.com.",
-		api.SourceRedis: "Redis, which come from packages.redis.io.", api.SourcePanel: "this panel, which come from the repository of the panel.",
+		api.SourcePostgreSQL: "PostgreSQL, which come from apt.postgresql.org.",
+		api.SourceRedis:      "Redis, which come from packages.redis.io.", api.SourcePanel: "this panel, which come from the repository of the panel.",
 	}
 	for _, source := range api.ManualSources {
 		question := p.post("/server/updates/mode", "source", source, "mode", "manual")

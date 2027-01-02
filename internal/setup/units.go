@@ -97,10 +97,13 @@ func (s *Setup) kept(ctx context.Context) ([]service, error) {
 	return slices.Concat([]service{sshUnit, ufwUnit, fail2banUnit, nginxUnit, networkUnit}, s.serverUnits(), toolUnits, updateTimers, panelUnits, mails), nil
 }
 
-// serverUnits are those of the database servers that the agent has installed.
+// serverUnits are those of the database servers that the agent has installed and that run for all sites.
 func (s *Setup) serverUnits() (units []service) {
 	servers, _ := s.servers(s.run) // what is not known, databases and resultServers say
 	for _, server := range servers {
+		if server.Unit == "" {
+			continue
+		}
 		units = append(units, service{unit: server.Unit, without: "no site reaches its databases in " + server.Kind.String()})
 	}
 	return units

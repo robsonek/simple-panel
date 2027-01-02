@@ -42,7 +42,7 @@ var ofASite = []string{
 func TestEveryUnitIsKept(t *testing.T) {
 	h := newHost(t)
 	h.write(notify.SettingsPath, "{}")
-	h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
+	h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}, {Kind: api.PostgreSQL}}
 	kept, err := h.kept(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestEveryUnitIsKept(t *testing.T) {
 func TestLaterSetupTurnsEveryUnitOnAgain(t *testing.T) {
 	h := newHost(t)
 	h.write(notify.SettingsPath, "{}")
-	h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
+	h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}, {Kind: api.PostgreSQL}}
 	h.mustSetup(answers())
 	for _, unit := range must(h.kept(t.Context())) {
 		if unit == backupTimer { // it stays off, see TestOnlyBackupsStayOff
