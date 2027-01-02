@@ -60,6 +60,12 @@ func TestSilentDatabasesHaveAButton(t *testing.T) {
 	p = newServerPanel(t)
 	p.silentPostgres("gone.example")
 	wantText(t, "not listed", p.get("/"), "PostgreSQL of gone.example runs, but does not answer. As long as that is so, the site cannot reach its databases there. This site is not in the list of the panel.")
+	// The report and the mails know of no button either.
+	for _, problem := range p.serverReport().Problems {
+		if problem.Key == databaseSilent && (strings.Contains(problem.Text, "Restart") || !strings.Contains(problem.Text, "not in the list")) {
+			t.Errorf("the report: %+v", problem)
+		}
+	}
 }
 
 // The service has its own warning if it does not run, and nothing is taken for solved then.

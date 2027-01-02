@@ -156,8 +156,8 @@ func (a *Agent) isMariaDBSilent(ctx context.Context) bool {
 
 // endSilent is for a restart of MariaDB that is about to begin. If it does not answer now and has not ended after silentEnds, it is killed:
 // its packagers have systemd wait for ever for that, and the job of the restart then goes on by itself. One that answers is never killed,
-// because a slow end is a good one, and neither does anything else here kill one, such as an update. stop ends the watch, once the restart
-// has come to its end.
+// because a slow end is a good one, and neither does anything else here kill one, such as an update. One without room for a connection is
+// silent as well, and is killed if it then takes longer. stop ends the watch, once the restart has come to its end.
 func (a *Agent) endSilent(ctx context.Context, s databaseServer, p rpc.Progress) (stop func()) {
 	if s.kind != api.MariaDB || !a.isMariaDBSilent(ctx) {
 		return func() {}

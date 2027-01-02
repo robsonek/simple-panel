@@ -79,6 +79,8 @@ func (h *health) aboutSilence(only *store.Site) {
 			continue
 		case silent == nil:
 			continue
+		case service.Site != nil && h.site(*service.Site) == nil: // only the server has this site, so no page has a button
+			w.Text = texts.Sentences(without, texts.Of("server.not_listed"))
 		case service.Site != nil:
 			w.Text = texts.Sentences(without, texts.Of("warnings.silent_postgresql"))
 		default:
