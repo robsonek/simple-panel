@@ -331,6 +331,12 @@ func (u *Ufw) Write(t *testing.T, root string) {
 	}
 }
 
+// NoChain is what iptables complains of, with the exit code 1, if the kernel does not have a chain. It has none of ufw while that is off.
+const NoChain = "iptables: No chain/target/match by that name.\n"
+
+// HasChain reports whether the kernel has a chain.
+func (u *Ufw) HasChain(name string) bool { return u.On || name == "INPUT" }
+
 // Iptables is what "iptables -S CHAIN" prints, or ip6tables.
 func (u *Ufw) Iptables(ipv6 bool, of string) string {
 	if of == "INPUT" {

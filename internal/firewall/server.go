@@ -575,8 +575,19 @@ func compare(files, kernel []line) (lost, left []line) {
 	return lost, left
 }
 
-// kernel returns the rules of the kernel, and whether it refuses whatever none of them is about.
+// kernel returns the rules of the kernel, and whether it refuses whatever none of them is about. While ufw loads its rules, chains are missing or
+// everybody is let in for a moment. So an answer like that only counts once ufw has answered as well, which waits for the other one.
 func (s Server) kernel(ctx context.Context, ipv6 bool) (lines []line, refuses bool, err error) {
+	if lines, refuses, err = s.askKernel(ctx, ipv6); err == nil && refuses {
+		return lines, refuses, nil
+	}
+	if _, unknown := s.ufw(ctx, "status"); unknown != nil {
+		return lines, refuses, errors.Join(err, unknown)
+	}
+	return s.askKernel(ctx, ipv6)
+}
+
+func (s Server) askKernel(ctx context.Context, ipv6 bool) (lines []line, refuses bool, err error) {
 	refuses = true
 	for program, chain := range map[string]string{"/usr/sbin/iptables": "ufw-user-input", "/usr/sbin/ip6tables": "ufw6-user-input"} {
 		if program == "/usr/sbin/ip6tables" && !ipv6 {
@@ -622,8 +633,18 @@ func (s Server) Enable(ctx context.Context, want Wanted, ssh []int) error {
 	return s.Clean(ctx, want, ssh)
 }
 
-// On reports whether the firewall is on. An answer that says neither is an error, and not a firewall that is off.
+// On reports whether the firewall is on. If the kernel has the chains of ufw, it is: "ufw status" goes by them as well. But that waits as long as
+// another ufw is at work, also one that asks somebody a question, and has taken half a minute on a server with far too much to do. So it is only
+// asked if a chain is missing, as while ufw loads its rules: then it has ended. An answer that says neither is an error, and not a firewall that
+// is off.
 func (s Server) On(ctx context.Context) (bool, error) {
+	has := func(program, chain string) bool {
+		_, err := s.Run.Run(ctx, sysrun.Cmd{Path: program, Args: []string{"-S", chain}})
+		return err == nil
+	}
+	if f, err := readFiles(s.Root); err == nil && has("/usr/sbin/iptables", "ufw-user-input") && (!f.ipv6 || has("/usr/sbin/ip6tables", "ufw6-user-input")) {
+		return true, nil
+	}
 	state, err := s.ufw(ctx, "status")
 	if err != nil {
 		return false, err

@@ -98,6 +98,13 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 		}
 		return ufw(args)
 	}
+	iptables := s.iptables
+	s.iptables = func(ipv6 bool, chain string) string {
+		if m.firewall == "" {
+			return "iptables: no answer"
+		}
+		return iptables(ipv6, chain)
+	}
 	s.write(mariadbProgram, "")
 	s.write("/etc/group", s.read("/etc/group")+"mysql:x:104:\n")
 	s.livesAt("198.51.100.7")
@@ -1780,4 +1787,26 @@ func TestRandomRemoteAccess(t *testing.T) {
 		}
 	})
 	t.Logf("%v", done)
+}
+
+// If nobody waits for the answer on a server with too much to do, everybody is thrown out for a minute. And ufw itself is only for changes: it can
+// take half a minute there.
+func TestTheFirewallHasTimeToAnswer(t *testing.T) {
+	s, _ := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	asked := 0
+	s.context = func(ctx context.Context, c sysrun.Cmd) {
+		if c.Path != firewall.Program && !strings.Contains(c.Path, "tables") {
+			return
+		}
+		if asked++; c.Path == firewall.Program {
+			t.Errorf("the look runs ufw %q", c.Args)
+		}
+		if until, limited := ctx.Deadline(); limited && time.Until(until) < 25*time.Second {
+			t.Errorf("%s %q has %v", c.Path, c.Args, time.Until(until))
+		}
+	}
+	if err := s.look(); err != nil || asked == 0 {
+		t.Errorf("%v, asked %d times", err, asked)
+	}
 }

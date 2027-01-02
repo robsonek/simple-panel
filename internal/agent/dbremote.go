@@ -260,9 +260,13 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 	return api.DBSecret{Password: password}, nil
 }
 
+// firewallLimit is how long the kernel may take to say what the firewall has, before direct access ends for everybody until the next look. It
+// takes some milliseconds, and has taken five seconds on a server with far too much to do.
+const firewallLimit = 30 * time.Second
+
 // firewallOn reports whether the firewall keeps out whom no rule lets in. With an error it is not known, which counts as no.
 func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // its callers have changeLock
+	ctx, cancel := context.WithTimeout(ctx, firewallLimit) // its callers have changeLock
 	defer cancel()
 	if ok, err := a.exists(firewall.Program); err != nil || !ok {
 		return false, err

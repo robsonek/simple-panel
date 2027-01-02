@@ -415,7 +415,11 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	case firewall.Program:
 		return s.ufw(c.Args)
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
-		return sysrun.Result{Stdout: s.iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1])}, nil
+		out := s.iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1])
+		if strings.HasPrefix(out, "iptables: ") { // what it complains of
+			return sysrun.Result{Stderr: out}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: out}
+		}
+		return sysrun.Result{Stdout: out}, nil
 	case "/usr/bin/openssl":
 		return sysrun.Result{Stdout: someHash + "\n"}, nil
 	case "/usr/bin/apt-config":

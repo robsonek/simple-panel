@@ -47,7 +47,12 @@ func withFirewall(t *testing.T, on *server) *firewallServer {
 		}
 		return sysrun.Result{Stdout: out}, nil
 	}
-	s.iptables = func(ipv6 bool, chain string) string { return s.fw.Iptables(ipv6, chain) }
+	s.iptables = func(ipv6 bool, chain string) string {
+		if !s.fw.HasChain(chain) {
+			return firewalltest.NoChain
+		}
+		return s.fw.Iptables(ipv6, chain)
+	}
 	s.ssh = func(c sysruntest.Call) (sysrun.Result, error) {
 		if c.Path == systemctl {
 			return sysrun.Result{Stdout: s.socket}, nil
@@ -288,6 +293,7 @@ func TestWhatIsNotKnownAboutTheFirewallIsAnError(t *testing.T) {
 			}
 		},
 		"whether it is on": func(s *firewallServer) {
+			s.fail["iptables -S ufw-user-input"] = "iptables: Resource temporarily unavailable."
 			ufw := s.ufw
 			s.ufw = func(args []string) (sysrun.Result, error) {
 				if args[0] == "status" {
