@@ -96,6 +96,11 @@ func (s size) write(w *writer) error {
 	if s.bare {
 		return number.write(w)
 	}
+	return w.size(number, unit)
+}
+
+// size writes a number of one of the units.
+func (w *writer) size(number Text, unit int) error {
 	units, err := w.language.Plain(Of("language.size_units"))
 	if err != nil {
 		return err
