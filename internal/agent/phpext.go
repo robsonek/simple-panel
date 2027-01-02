@@ -278,7 +278,7 @@ func (a *Agent) restartVersion(ctx context.Context, version ident.PHPVersion, do
 	const again = ". Restart their PHP on the page Server"
 	sites, err := a.sitesUsing(version)
 	if err != nil {
-		return rpc.Failed(done+", but it cannot be told which sites use it, so none was restarted", err)
+		return rpc.Failed(done+", but it cannot be told which sites use this version, so none was restarted", err)
 	}
 	var left []string
 	for i, name := range sites {
