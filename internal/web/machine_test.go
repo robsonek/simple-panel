@@ -57,6 +57,9 @@ func TestServerPage(t *testing.T) {
 	p.services.Services[1].State = api.ServiceRuns
 	p.services.Services[1].Disabled = true
 	wantText(t, "a service that is off after a restart", p.get("/server"), "It does not start again with the server", "sudo systemctl enable mariadb.service")
+	p.status.Silent = silentMariaDB("a.example")
+	wantText(t, "one that does not answer either", p.get("/server"), "Running, but does not answer", "sudo systemctl enable mariadb.service")
+	p.status.Silent = nil
 	p.services.Services[0].OldSince, p.services.Services[0].OldReason = time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC), "port 8081 is taken"
 	wantText(t, "a service with an old program", p.get("/server"), "Running in the old version", "after the update of 4 Mar 2026, 05:06 UTC", "port 8081 is taken.")
 	forms := 0
