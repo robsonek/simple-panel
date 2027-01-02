@@ -304,7 +304,7 @@ func (a *Agent) restartVersion(ctx context.Context, version ident.PHPVersion, do
 	if len(left) == 0 {
 		return nil
 	}
-	return rpc.Failed(done+", but not every site uses it yet"+again+":\n"+strings.Join(left, "\n"), nil)
+	return rpc.Failed(done+", but some sites still run as before"+again+":\n"+strings.Join(left, "\n"), nil)
 }
 
 // restartOutcome is what has become of the restart of a site.

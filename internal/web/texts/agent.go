@@ -255,11 +255,13 @@ func (l *Language) hear(a fromAgent) (heard, bool) {
 			return heard{}, false
 		}
 		large := s.small && (a.first || !isSmall)
-		if s.parts[0].kind == value { // which has no small letter, so a full stop has to tell
+		if !s.small { // it begins with a value or with a name such as PHP, and a translation perhaps with an article: a full stop has to tell
 			large = stop || a.begins || a.first
-			if first, ok := pairs[1].(fromAgent); ok {
-				first.first = large
-				pairs[1] = first
+			if s.parts[0].kind == value {
+				if first, ok := pairs[1].(fromAgent); ok {
+					first.first = large
+					pairs[1] = first
+				}
 			}
 		}
 		return heard{sentence: s, pairs: pairs, large: large, stop: stop}, true

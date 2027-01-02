@@ -716,9 +716,9 @@
   "php_sites_run": "cannot find out which sites run PHP {version}",
   "php_sites_use": "cannot find out which sites use PHP {version}",
   "php_has_sites_unknown": "PHP {version} has the extension {extension} now, but it cannot be told which sites use it, so none was restarted",
-  "php_has_not_every": "PHP {version} has the extension {extension} now, but not every site uses it yet. Restart their PHP on the page Server:",
+  "php_has_not_every": "PHP {version} has the extension {extension} now, but some sites still run as before. Restart their PHP on the page Server:",
   "php_lacks_sites_unknown": "PHP {version} does not have the extension {extension} any more, but it cannot be told which sites use it, so none was restarted",
-  "php_lacks_not_every": "PHP {version} does not have the extension {extension} any more, but not every site uses it yet. Restart their PHP on the page Server:",
+  "php_lacks_not_every": "PHP {version} does not have the extension {extension} any more, but some sites still run as before. Restart their PHP on the page Server:",
   "php_site_left": "- {site}: {reason}",
   "php_sites_left": "- {sites}: not restarted, because {reason}",
   "php_sites_left_more": {
