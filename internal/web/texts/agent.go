@@ -351,8 +351,8 @@ func agentValue(name, text string, within int) (value any, ok bool) {
 		return text, strings.HasPrefix(text, "sudo ") && !strings.ContainsAny(text, "()") && !strings.Contains(text, ". ") && isOneLine(text)
 	case kind == "packages" && agentPackages.MatchString(text):
 		return text, true
-	case kind == "thing" && strings.Contains(text, " "):
-		return again, isOneLine(text) && !strings.Contains(text, ". ") && !strings.Contains(text, ": ")
+	case kind == "thing" && strings.Contains(text, " "): // the bracket is the reference of a failure
+		return again, isOneLine(text) && !strings.Contains(text, ". ") && !strings.Contains(text, ": ") && !strings.Contains(text, "(")
 	case kind == "site" && !strings.Contains(text, "."), kind == "server" && text != "MariaDB" && text != "PostgreSQL":
 		return nil, false
 	case strings.HasPrefix(text, `"`):

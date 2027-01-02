@@ -625,7 +625,7 @@
   "boot_ssh_none": "nie działa żaden serwer SSH. Aby go uruchomić, wykonaj na serwerze: sudo systemctl enable --now ssh.service",
   "boot_ssh_forbidden": "serwer SSH nie uruchamia się, dopóki istnieje plik {file}. Aby go usunąć, wykonaj na serwerze: sudo rm {file}",
   "boot_ssh_changed": "pliki serwera SSH zmieniły się, odkąd je wczytał, a gdy wczyta je ponownie, może wpuszczać więcej osób albo nie wpuścić Ciebie. Wykonaj na serwerze: sudo simple-panel setup. To polecenie sprawdza to i mówi, co dalej",
-  "boot_network_failed": "{unit}, które ma uruchamiać jego sieć, zakończyło się błędem, chociaż sieć teraz działa. Aby sprawdzić dlaczego, wykonaj na serwerze: systemctl status {unit}. Jeśli mimo tego błędu sieć działała po każdym dotychczasowym starcie, po tym też powinna działać",
+  "boot_network_failed": "{unit}, które ma uruchamiać jego sieć, zakończyło się błędem, chociaż sieć teraz działa. Aby sprawdzić dlaczego, wykonaj na serwerze: systemctl status {unit}. Jeśli mimo tego błędu sieć działała po każdym dotychczasowym starcie, po następnym też powinna działać",
   "boot_network_unknown": "nie wiadomo, co uruchamia jego sieć",
   "boot_needs_off": "coś, co musi się z nim uruchomić, potrzebuje {unit}, a to jest wyłączone na stałe. Wykonaj na serwerze: sudo systemctl unmask {unit}",
   "boot_needs_missing": "coś, co musi się z nim uruchomić, potrzebuje {unit}, a tego nie ma na tym serwerze",
