@@ -455,6 +455,9 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 		if !charsetName.MatchString(db.Charset) || !charsetName.MatchString(db.Collation) || !passwordHashSQL.MatchString(db.Hash) || seen[db.Name.String()] {
 			return fmt.Errorf("the settings in the backup have a database %s that is not as it should be", db.Name)
 		}
+		if err := (api.DBCreate{Name: db.Name, User: db.User, Kind: db.Kind}).Check(); err != nil {
+			return fmt.Errorf("the settings in the backup: %w", err)
+		}
 		seen[db.Name.String()] = true
 	}
 	return nil
@@ -1138,7 +1141,7 @@ func (a *Agent) removeNewFiles(ctx context.Context, domain ident.Domain) error {
 	return a.removeTree(ctx, dir)
 }
 
-// stopSite ends everything that uses the files and databases of a site, and its Redis. PHP, cron jobs, programs
+// stopSite ends everything that uses the files and databases of a site, its Redis and its PostgreSQL. PHP, cron jobs, programs
 // and SSH sessions see the directory that was there when they began, so none may go on
 // with it. The caller has changeLock.
 func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error {
@@ -1168,6 +1171,11 @@ func (a *Agent) stopSite(ctx context.Context, spec api.SiteSpec, uid int) error 
 	instances, err := a.redisUnitsOf(user)
 	if err != nil {
 		return err
+	}
+	if there, err := a.exists(postgresUnitPath(user)); err != nil {
+		return err
+	} else if there {
+		instances = append(instances, postgresUnit(user))
 	}
 	// They have had their time in quietPrograms, or were only started by a restore that is undone. Before the
 	// others, which they use.
@@ -1209,6 +1217,11 @@ func (a *Agent) startSite(ctx context.Context, spec api.SiteSpec) error {
 		}
 		if ready, err := a.startRedis(ctx, spec.User.String(), name, "start", redisPatience); err != nil || !ready {
 			slog.Warn("Redis is not ready before the rest of a site", "site", spec.Domain.String(), "instance", name.String(), "error", err)
+		}
+	}
+	if there, err := a.exists(postgresUnitPath(spec.User.String())); err == nil && there {
+		if ready, err := a.startInstance(ctx, postgresUnit(spec.User.String()), "PostgreSQL", "start", postgresPatience); err != nil || !ready {
+			slog.Warn("PostgreSQL is not ready before the rest of a site", "site", spec.Domain.String(), "error", err)
 		}
 	}
 	_, err := a.applySite(ctx, spec, func(string) {})

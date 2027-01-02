@@ -207,7 +207,7 @@ func (a *Agent) findDisks() (disks []api.Disk, unknown []string) {
 
 // diskPaths are the directories that can have a disk of their own, and that nothing works
 // without or sites write into, the most important ones first.
-var diskPaths = []string{"/", "/var", "/var/www", "/var/lib/mysql", "/var/log", "/var/backups", "/boot", redisDataDir, siteLogDir, localRepository, "/var/tmp"}
+var diskPaths = []string{"/", "/var", "/var/www", "/var/lib/mysql", "/var/log", "/var/backups", "/boot", redisDataDir, postgresDataDir, siteLogDir, localRepository, "/var/tmp"}
 
 // diskOf describes the file system of path, and returns the number of its device.
 func diskOf(path string) (d api.Disk, device uint64, err error) {

@@ -13,7 +13,6 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
-	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -31,7 +30,7 @@ func postgresPackages(t *testing.T) (*server, *packages) {
 	s.write("/proc/meminfo", "MemTotal: 2015232 kB\n")
 	s.write(SetupPath, `{"Finished": true}`)
 	s.write("/etc/apt/apt.conf.d/README", "")
-	s.byPattern = true
+	s.postgres = &fakePostgres{}
 	f := fakePackages(s)
 	s.ensureRepo = func(_ context.Context, _ apt.Runner, repo apt.Repo, _ rpc.Progress) error {
 		f.did = append(f.did, "repository "+repo.Name)
@@ -127,12 +126,7 @@ func TestInstallPostgres(t *testing.T) {
 	if marker, err := s.unfinished(begunServer(s.postgresServer())); err != nil || marker != "" {
 		t.Errorf("the installation has not ended: %q, %v", marker, err)
 	}
-	// No site has one yet, and none can have a database there.
-	a := domain(t, "a.test")
-	name, err := ident.ParseDBName("books")
-	s.mustDo(err)
-	_, err = s.createDatabase(t.Context(), api.DBCreate{Site: a, Name: name, User: name, Kind: api.PostgreSQL}, quiet)
-	wantError(t, err, rpc.CodeConflict, "not create a database there yet")
+	// No site has one yet.
 	if now := s.unitsOf(); !slices.Equal(now, units) || s.read(networkRules) != rules {
 		t.Errorf("the units %q, and before %q", now, units)
 	}
@@ -418,9 +412,4 @@ func TestPackagesOfPostgresWaitForNobody(t *testing.T) {
 	if allowed, err := s.sparesDatabases(t.Context(), []string{"dbus"}, listed); err != nil || !slices.Equal(allowed, []apt.Update{listed[0], listed[2]}) {
 		t.Errorf("%v, %v", allowed, err)
 	}
-}
-
-// listens has somebody listen at a port, in hexadecimal digits.
-func (s *server) listens(port, inode string) {
-	s.write("/proc/net/tcp", "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:"+port+" 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 "+inode+" 1\n")
 }

@@ -25,8 +25,8 @@ import (
 // that one is missing is as usual as that it is there. What differs between them is in their descriptions, and
 // everything here is the same for all.
 //
-// All sites share one MariaDB. Of PostgreSQL, only the programs are for all, and each site gets a service of its own. So that
-// has no unit, and nothing of what is about one.
+// All sites share one MariaDB. Of PostgreSQL, only the programs are for all, and each site has a service of its own, see
+// postgres.go. So that has no unit, and nothing of what is about one.
 
 // databaseServer describes a server.
 type databaseServer struct {

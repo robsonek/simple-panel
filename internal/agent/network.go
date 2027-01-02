@@ -65,6 +65,7 @@ type networkData struct {
 	Private4, Private6, Translated string // see below
 	Platform                       string // ident.AzurePlatform, of which a site only reaches the name server
 	MariaDB                        int    // its port, or 0 if it is not installed
+	Postgres                       int    // where each site finds its own, or 0 if none has one
 	Secret4, Secret6               string // where clouds hand out secrets: link-local addresses, and ident.Metadata
 }
 
@@ -80,6 +81,7 @@ const (
 // siteAccess is a site with its exceptions, by the sets of the table. Each has the user again.
 type siteAccess struct {
 	UID                  int
+	Postgres             int // the port of its own PostgreSQL, or 0
 	Ports                []allowedPort
 	Networks4, Networks6 []allowedNetwork
 	NetPorts4, NetPorts6 []allowedNetwork
@@ -106,6 +108,9 @@ type (
 // accessOfSite leaves out what another exception of the site covers: nft refuses a file with networks that overlap.
 func accessOfSite(site networkSite) (siteAccess, error) {
 	c := siteAccess{UID: site.uid}
+	if site.postgres {
+		c.Postgres = portOf(site.uid)
+	}
 	for _, port := range site.spec.Network.Ports {
 		c.Ports = append(c.Ports, allowedPort{site.uid, port})
 	}
@@ -219,6 +224,8 @@ type networkSite struct {
 	spec api.SiteSpec
 	uid  int
 	made bool // it has a record, so it may have waited for the rules
+
+	postgres bool // see whoHasPostgres
 }
 
 // networkSites reads all records. If one cannot be read, there is no answer: that site would lose its exceptions. If with is
@@ -229,13 +236,16 @@ func (a *Agent) networkSites(with *api.SiteSpec) (sites networkSites, err error)
 		return sites, err
 	}
 	var unknown error
+	hasPostgres := a.whoHasPostgres()
 	add := func(spec api.SiteSpec, made bool) {
 		acct, ok := accts.Users[spec.User.String()]
 		if !ok { // its record comes after its number and goes before it, so one of the two is damaged
 			unknown = fmt.Errorf("the number of the user of %s is not known", spec.Domain)
 			return
 		}
-		sites.all = append(sites.all, networkSite{spec: spec, uid: acct.UID, made: made})
+		has, err := hasPostgres(spec)
+		unknown = errors.Join(unknown, err)
+		sites.all = append(sites.all, networkSite{spec: spec, uid: acct.UID, made: made, postgres: has})
 	}
 	made := false
 	err = a.eachSpec(func(spec api.SiteSpec) {
@@ -287,6 +297,9 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 		if err != nil {
 			return file{}, fmt.Errorf("the network of %s: %w", site.spec.Domain, err)
 		}
+		if site.postgres {
+			data.Postgres = postgresPort
+		}
 		data.Sites = append(data.Sites, access)
 		data.Names[site.uid] = site.spec.Domain
 	}
@@ -294,11 +307,19 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 	return file{path: networkRules, data: render("network.nft", data), mode: 0o600}, nil
 }
 
-// letsSitesReachMariaDB reports whether the present rules let every site reach MariaDB. Whatever is in the way of knowing that, to
-// make them anew says it.
+// letsSitesReachMariaDB reports whether the present rules let every site reach MariaDB, and leadsToPostgres whether they lead this one
+// to its PostgreSQL. Whatever is in the way of knowing that, to make them anew says it.
 func (a *Agent) letsSitesReachMariaDB() bool {
+	return a.networkRulesHave("\t\tip daddr 127.0.0.1 tcp dport %d accept\n", mariadbPort)
+}
+
+func (a *Agent) leadsToPostgres(uid int) bool {
+	return a.networkRulesHave("\nadd element inet simple_panel postgresql { %d : %d }\n", uid, portOf(uid))
+}
+
+func (a *Agent) networkRulesHave(line string, numbers ...any) bool {
 	rules, err := os.ReadFile(a.at(networkRules))
-	return err == nil && strings.Contains(string(rules), fmt.Sprintf("\t\tip daddr 127.0.0.1 tcp dport %d accept\n", mariadbPort))
+	return err == nil && strings.Contains(string(rules), fmt.Sprintf(line, numbers...))
 }
 
 // EnsureNetwork is ensureNetwork for the setup. It belongs into Exclusively, and returns what is wrong in words.
@@ -436,9 +457,9 @@ func (a *Agent) nft(ctx context.Context, args ...string) error {
 	return withStderr(err)
 }
 
-// staticSet finds the sets in a table that has none of their elements. Those that the kernel fills itself are dynamic.
+// staticSet finds the sets and maps in a table that has none of their elements. Those that the kernel fills itself are dynamic.
 var (
-	staticSet  = regexp.MustCompile(`(?m)^\tset (\w+) \{\n((?:\t\t.*\n)*)\t\}`)
+	staticSet  = regexp.MustCompile(`(?m)^\t(set|map) (\w+) \{\n((?:\t\t.*\n)*)\t\}`)
 	nftComment = regexp.MustCompile(`[ \t]*#.*`)
 )
 
@@ -460,10 +481,10 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 	// Which exceptions a site has is in sets, whose elements are not in that list. nft finds only the last one if it is
 	// asked for several at once.
 	for _, set := range staticSet.FindAllStringSubmatch(table, -1) {
-		if strings.Contains(set[2], "dynamic") {
+		if strings.Contains(set[3], "dynamic") {
 			continue
 		}
-		said, err := list("list", "set", "inet", networkTable, set[1])
+		said, err := list("list", set[1], "inet", networkTable, set[2])
 		if err != nil || said == "" { // gone meanwhile
 			return "", err
 		}
@@ -474,7 +495,7 @@ func (a *Agent) listNetwork(ctx context.Context) (string, error) {
 			all[i] = strings.TrimSpace(all[i])
 		}
 		slices.Sort(all) // the kernel may keep them in any order
-		table += set[1] + ": " + strings.Join(all, ", ") + "\n"
+		table += set[2] + ": " + strings.Join(all, ", ") + "\n"
 	}
 	return table, nil
 }
@@ -678,7 +699,7 @@ func (a *Agent) waitingSites(ctx context.Context, all []networkSite, stopped boo
 		}
 		user := site.spec.User.String()
 		var units []string
-		for _, pattern := range []string{fpmUnit(user), "sp-redis-" + redisName(user, ident.RedisName{}) + "*", programUnit(user, "*")} { // the first one brings its socket
+		for _, pattern := range []string{fpmUnit(user), postgresUnit(user), "sp-redis-" + redisName(user, ident.RedisName{}) + "*", programUnit(user, "*")} { // the first one brings its socket
 			files, err := filepath.Glob(a.at(filepath.Join(unitDir, strings.TrimSuffix(pattern, ".service")+".service")))
 			if err != nil {
 				return nil, err
@@ -850,7 +871,7 @@ func (a *Agent) networkFilesOf(spec api.SiteSpec, uid int) ([]file, error) {
 	return networkDropIns(spec.User.String(), uid), nil
 }
 
-// refuseExceptions refuses an exception for a port that the kernel gives to anybody, as refuseTarget does for a proxy:
+// refuseExceptions refuses an exception for a port that leads the site to its own PostgreSQL, and for one that the kernel gives to anybody, as refuseTarget does for a proxy:
 // while the application is not running, another site could take its place there. Those that the site had stay.
 func (a *Agent) refuseExceptions(spec api.SiteSpec, before *api.SiteSpec) error {
 	first, last, err := a.localRange()
@@ -861,6 +882,13 @@ func (a *Agent) refuseExceptions(spec api.SiteSpec, before *api.SiteSpec) error 
 		number, err := strconv.Atoi(port.String())
 		if err != nil {
 			return err
+		}
+		if number == postgresPort && (before == nil || !slices.Contains(before.Network.Ports, port)) {
+			if has, err := a.hasPostgres(spec); err != nil {
+				return err
+			} else if has { // see canHavePostgres
+				return rpc.Conflict(fmt.Sprintf("%s has databases in a PostgreSQL of its own, to which 127.0.0.1:%d leads it, and that needs no exception. To use another PostgreSQL of this server, delete these databases first, or give the other one another port", spec.Name(), number))
+			}
 		}
 		if number < first || number > last || before != nil && slices.Contains(before.Network.Ports, port) {
 			continue

@@ -91,6 +91,14 @@ func TestUpgradeFromVersion080(t *testing.T) {
 		return get(t, "https://panel.test/login").header.Get("Strict-Transport-Security") == "max-age=2592000"
 	})
 
+	// The kernel has only the guards of this version, without a restart of the server: those before would refuse the port of a PostgreSQL.
+	eventually(t, "the guards of this version", func() bool {
+		return exists("/sys/fs/bpf/simple_panel_listen4")() && exists("/sys/fs/bpf/simple_panel_listen6")() && !exists("/sys/fs/bpf/simple_panel_bind4")() && !exists("/sys/fs/bpf/simple_panel_bind6")()
+	})
+	if out := asSite(t, shop, "python3 -c \"import socket; socket.socket().bind(('127.0.0.1', 8100))\""); !strings.Contains(out, "not permitted") {
+		t.Errorf("a site can choose a port: %s", out)
+	}
+
 	// The update alone changes nothing that a site sends.
 	if now := sent("shop.test"); now != before {
 		t.Errorf("shop.test sends other headers: %s\nand has sent: %s", now, before)

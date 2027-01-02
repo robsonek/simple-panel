@@ -261,17 +261,18 @@ type ServerReboot struct{ Boot string }
 // Values of ServiceRef.Name. There are no others: the panel must not be able to stop what
 // lets people in, such as SSH, or the firewall.
 const (
-	ServiceNginx    = "nginx"
-	ServiceMariaDB  = "mariadb"
-	ServiceFail2ban = "fail2ban"
-	ServiceCron     = "cron"
-	ServicePHP      = "php" // of the site that ServiceRef names
+	ServiceNginx      = "nginx"
+	ServiceMariaDB    = "mariadb"
+	ServicePostgreSQL = "postgresql" // of the site that ServiceRef names
+	ServiceFail2ban   = "fail2ban"
+	ServiceCron       = "cron"
+	ServicePHP        = "php" // of the site that ServiceRef names
 )
 
 // ServiceRef names a service that the panel can restart.
 type ServiceRef struct {
 	Name string
-	Site *ident.Domain // for ServicePHP only
+	Site *ident.Domain // for ServicePHP and ServicePostgreSQL only
 }
 
 // Check returns what is wrong with r.
@@ -282,9 +283,9 @@ func (r ServiceRef) Check() error {
 			return fmt.Errorf("the service %s belongs to no site", r.Name)
 		}
 		return nil
-	case ServicePHP:
+	case ServicePHP, ServicePostgreSQL:
 		if r.Site == nil {
-			return errors.New("it is missing whose PHP is meant")
+			return fmt.Errorf("it is missing whose %s is meant", map[string]string{ServicePHP: "PHP", ServicePostgreSQL: PostgreSQL.String()}[r.Name])
 		}
 		return nil
 	}
@@ -317,7 +318,7 @@ type ServiceState struct {
 	Instead string
 }
 
-// ServiceList has the services of the server and those of enabled PHP sites.
+// ServiceList has the services of the server, the PHP of each site that is enabled, and each PostgreSQL.
 type ServiceList struct {
 	Services []ServiceState
 	// OldUnknown: nobody can tell which of them have an OldSince.

@@ -79,6 +79,11 @@ func TestServiceList(t *testing.T) {
 	if list, err := s.listServices(t.Context(), struct{}{}, nil); err != nil || list.Services[1].State != api.ServiceStopped {
 		t.Errorf("%+v, %v", list.Services[1], err)
 	}
+	// The first half of a restart is no trouble, or whoever looks just then hears of one.
+	s.states[mariadbService] = "deactivating stop-sigterm"
+	if list, err := s.listServices(t.Context(), struct{}{}, nil); err != nil || list.Services[1].State != api.ServiceStarting {
+		t.Errorf("%+v, %v", list.Services[1], err)
+	}
 }
 
 func TestRestartServices(t *testing.T) {

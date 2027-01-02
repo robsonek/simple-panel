@@ -525,7 +525,6 @@ func TestPackagesWithADamagedRecord(t *testing.T) {
 		t.Errorf("packages of MariaDB during a dump: %v", err)
 	}
 	release()
-	s.mustRemove(MariaDBConf) // now only the record could say that it is installed
 	if s.RenewFiles(t.Context()) || !strings.Contains(fmt.Sprintf("%+v", s.renewal), databasesPath) {
 		t.Errorf("the look at the files does not say it: %+v", s.renewal)
 	}

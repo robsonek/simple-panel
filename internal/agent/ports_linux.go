@@ -108,14 +108,25 @@ var allowed = []bpfInsn{
 	{code: 0x95},                     // return
 }
 
-// portGuard refuses bind(2) with a port other than 0.
+// portGuard refuses bind(2) with a port other than 0. Only the PostgreSQL of a site can have one: that with the number of the
+// site, see portOf, and only over TCP. What tells it from all else that the site runs is the group postgresGroup.
 func portGuard(g guarded) []bpfInsn {
-	const port = 24 // user_port in struct bpf_sock_addr
+	const (
+		port, protocol = 24, 36 // user_port and protocol in struct bpf_sock_addr
+		tcp, uidGid    = 6, 15
+	)
 	return g.refuse([]bpfInsn{
-		{code: 0x61, regs: 0x61, off: port}, // r1 = the port
-		{code: 0x15, regs: 0x01, off: 2},    // if r1 == 0: allow
-		{code: 0xb7, regs: 0x00},            // r0 = 0, which refuses
-		{code: 0x95},                        // return
+		{code: 0x61, regs: 0x61, off: port},               // r1 = the port
+		{code: 0x15, regs: 0x01, off: 9},                  // if r1 == 0: allow
+		{code: 0xdc, regs: 0x01, imm: 16},                 // r1 = r1 from the order of the network, in two bytes
+		{code: 0x5d, regs: 0x01, off: 5},                  // if r1 != r0, the number of the user: refuse
+		{code: 0x61, regs: 0x61, off: protocol},           // r1 = the protocol
+		{code: 0x55, regs: 0x01, off: 3, imm: tcp},        // if it is another one: refuse
+		{code: 0x85, imm: uidGid},                         // r0 = the numbers of the user and the group
+		{code: 0x77, regs: 0x00, imm: 32},                 // r0 >>= 32, that of the group
+		{code: 0x15, regs: 0x00, off: 2, imm: postgresID}, // if it is this one: allow
+		{code: 0xb7, regs: 0x00},                          // refuse: r0 = 0
+		{code: 0x95},                                      // return
 	}, allowed)
 }
 
@@ -377,9 +388,9 @@ func guardKernel() []error {
 		try  func() error
 		want error // that a site gets
 	}{
-		{"bind4", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
+		{"listen4", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET4_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET, &unix.SockaddrInet4{Port: 1, Addr: [4]byte{127, 0, 0, 1}}) }, unix.EPERM},
-		{"bind6", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
+		{"listen6", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCK_ADDR, unix.BPF_CGROUP_INET6_BIND, portGuard(sites)}, ports,
 			func() error { return bindTo(unix.AF_INET6, &unix.SockaddrInet6{Port: 1, Addr: [16]byte{15: 1}}) }, unix.EPERM},
 		{"range", guardProgram{unix.BPF_PROG_TYPE_CGROUP_SOCKOPT, unix.BPF_CGROUP_SETSOCKOPT, rangeGuard(sites)}, func(err error) error { return &rangeError{err} },
 			func() error {
@@ -415,6 +426,15 @@ func guardKernel() []error {
 	for i, g := range guards {
 		if err := errors.Join(tried[i], err); err != nil && results[i] == nil {
 			results[i] = g.says(fmt.Errorf("%s: %w", g.name, err))
+		}
+	}
+	// What these two have replaced refuses every port, and every program for the same call counts.
+	for i, before := range []string{"bind4", "bind6"} {
+		if _, err := os.Lstat(pin(before)); err != nil || results[i] != nil {
+			continue
+		}
+		if err := guards[i].detach(root, pin(before)); err != nil {
+			results[i] = ports(fmt.Errorf("%s: %w", before, err))
 		}
 	}
 	for i, g := range guards {

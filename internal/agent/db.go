@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -27,7 +28,7 @@ import (
 // The databases of sites are in MariaDB, which root reaches through its socket
 // without a password. Statements go to the client on its standard input.
 //
-// The record says the kind of each. Whatever asks or tells MariaDB about the
+// The record also has those of PostgreSQL. Whatever asks or tells MariaDB about the
 // databases of a site or of all takes only its own, by ofKind: a name that it does not
 // know would count as lost, or be that of a database that somebody else has made.
 //
@@ -140,6 +141,11 @@ func (d databases) ofKind(k api.DatabaseKind) databases {
 		}
 	}
 	return some
+}
+
+// notForPostgres is the answer of a backup and of a restore as long as they cannot do that.
+func notForPostgres() error {
+	return rpc.Conflict("the panel cannot back up or restore a database of PostgreSQL yet")
 }
 
 // needServer refuses if the server for a kind of databases is not there.
@@ -327,6 +333,9 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 	if err := a.needServer(db.Kind); err != nil {
 		return api.DBSecret{}, err
 	}
+	if db.Kind == api.PostgreSQL {
+		return a.provisionPostgres(ctx, dbs, name)
+	}
 	if a.letsSitesReachMariaDB() {
 		// As for each one but the first. The rules are made from the records of all sites, and a damaged one of another site is no
 		// reason to give nobody a password.
@@ -488,14 +497,17 @@ func (a *Agent) checkSite(ctx context.Context, domain ident.Domain) error {
 // createDatabase implements api.OpDBCreate.
 func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Progress) (api.DBSecret, error) {
 	p("Creating the database")
-	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
-	defer cancel()
 	var none api.DBSecret
-	if err := a.checkSite(ctx, req.Site); err != nil {
-		return none, err
+	if err := req.Check(); err != nil {
+		return none, rpc.Invalid(err.Error())
 	}
 	dbs, err := a.loadDatabases()
 	if err != nil {
+		return none, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, dbs.secretTimeout(req.Kind, req.Site))
+	defer cancel()
+	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
 	name := req.Name.String()
@@ -507,8 +519,6 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	}
 	db, ok := dbs.Databases[name]
 	switch {
-	case req.Kind == api.PostgreSQL:
-		return none, rpc.Conflict("the panel can install PostgreSQL, but not create a database there yet")
 	case !ok:
 		if n := len(dbs.of(req.Site)); n >= api.MaxSiteDatabases {
 			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections that the site can have. Delete one that nobody needs", a.called(req.Site), n, api.MaxSiteDatabases))
@@ -518,16 +528,21 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 				return none, exists("user", req.User)
 			}
 		}
+		if req.Kind == api.PostgreSQL { // before somebody installs it for nothing
+			if err := a.canHavePostgres(dbs, req.Site); err != nil {
+				return none, err
+			}
+		}
 		if err := a.needServer(req.Kind); err != nil {
 			return none, err
 		}
-		there, err := a.existing(ctx, dbSetLockWait, name, &req.User)
+		nameTaken, userTaken, err := a.takenName(ctx, req.Kind, req.Site, name, req.User)
 		switch {
 		case err != nil:
 			return none, rpc.Failed("cannot ask "+req.Kind.String()+", so nothing was created", err)
-		case strings.Contains(there, "database"):
+		case nameTaken:
 			return none, exists("database", req.Name)
-		case strings.Contains(there, "user"):
+		case userTaken:
 			return none, exists("user", req.User)
 		}
 		dbs.Databases[name] = database{Site: req.Site, User: req.User, Kind: req.Kind, ID: rand.Text()}
@@ -545,20 +560,20 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 // resetDatabasePassword implements api.OpDBResetPassword.
 func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rpc.Progress) (api.DBSecret, error) {
 	p("Setting a new password")
-	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
-	defer cancel()
 	var none api.DBSecret
 	if req.ID == "" {
 		return none, withoutID(req.Name)
-	}
-	if err := a.checkSite(ctx, req.Site); err != nil {
-		return none, err
 	}
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return none, err
 	}
 	name := req.Name.String()
+	ctx, cancel := context.WithTimeout(ctx, dbs.secretTimeout(dbs.Databases[name].Kind, req.Site))
+	defer cancel()
+	if err := a.checkSite(ctx, req.Site); err != nil {
+		return none, err
+	}
 	switch db, ok := dbs.Databases[name]; {
 	case !ok || db.Site != req.Site:
 		return none, a.noDatabase(req.Site, req.Name)
@@ -622,6 +637,9 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
 	defer cancel()
 	db := dbs.Databases[name]
+	if db.Kind == api.PostgreSQL {
+		return a.dropPostgres(ctx, dbs, name)
+	}
 	var listens error // of its file, which does not keep the deletion
 	statements := dbs.lockRemote(name)
 	if len(statements) > 0 { // noted first, so that nothing opens it again if this breaks off
@@ -656,18 +674,21 @@ func (a *Agent) removeDatabase(ctx context.Context, dbs databases, name string) 
 	return listens
 }
 
-// dropSiteDatabases deletes all databases of a site that is being deleted.
+// dropSiteDatabases deletes all databases of a site that is being deleted, after removePostgres.
 func (a *Agent) dropSiteDatabases(ctx context.Context, domain ident.Domain) error {
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return err
 	}
-	for _, name := range dbs.of(domain) {
+	for _, name := range dbs.ofKind(api.MariaDB).of(domain) {
 		if err := a.removeDatabase(ctx, dbs, name); err != nil {
 			return err
 		}
 	}
-	return nil
+	if len(dbs.of(domain)) == 0 {
+		return nil
+	}
+	return a.forgetPostgres(dbs, domain)
 }
 
 // listDatabases implements api.OpDBList.
@@ -684,19 +705,29 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 			list.NotInstalled = append(list.NotInstalled, s.kind)
 		}
 	}
+	kinds := map[api.DatabaseKind]bool{}
 	for _, name := range dbs.of(ref.Domain) {
 		n, err := ident.ParseDBName(name)
 		if err != nil {
 			return list, fmt.Errorf("%s: %w", databasesPath, err)
 		}
 		db := dbs.Databases[name]
+		kinds[db.Kind] = true
 		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, Kind: db.Kind, ID: db.ID, Passwords: db.Passwords, Size: -1, Unfinished: !db.Complete})
 	}
 	users := dbs.ofKind(api.MariaDB).users(ref.Domain)
 	list.Connections, list.NextConnections = connectionsEach(users), connectionsEach(users+1)
-	if len(list.Databases) > 0 {
-		a.askAboutMariaDB(ctx, dbs.ofKind(api.MariaDB), ref.Domain, &list)
+	list.PostgresConnections = postgresConnections
+	// Both at once: the panel does not wait long, and one that does not answer takes no time from the other. Each only
+	// writes what is about its own databases.
+	var both sync.WaitGroup
+	if kinds[api.MariaDB] {
+		both.Go(func() { a.askAboutMariaDB(ctx, dbs.ofKind(api.MariaDB), ref.Domain, &list) })
 	}
+	if kinds[api.PostgreSQL] {
+		both.Go(func() { a.askAboutPostgres(ctx, ref.Domain, &list) })
+	}
+	both.Wait()
 	return list, nil
 }
 

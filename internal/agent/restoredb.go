@@ -181,12 +181,12 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 		return rpc.Conflict(fmt.Sprintf("the database %s was not completely created, give it a new password first", name))
 	case ok && present.Kind != db.Kind:
 		return rpc.Conflict(fmt.Sprintf("the database %s is one of %s now and was one of %s in the backup; delete it first if it can go", name, present.Kind, db.Kind))
-	case db.Kind == api.PostgreSQL: // as long as the panel creates none
-		return rpc.Conflict(fmt.Sprintf("the database %s is one of PostgreSQL, which the panel cannot restore yet", name))
 	case ok && present.User != db.User:
 		return rpc.Conflict(fmt.Sprintf("the database %s has the user %s now and had %s in the backup; delete it first if it can go", name, present.User, db.User))
 	case ok && present.ID != db.ID:
 		return rpc.Conflict(fmt.Sprintf("the database %s was created again since the restore has begun", name))
+	case db.Kind == api.PostgreSQL:
+		return notForPostgres()
 	case ok:
 		return nil
 	case db.ID != "":
@@ -197,16 +197,13 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 			return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s of %s on this server", db.User, other, a.called(of.Site)))
 		}
 	}
-	if installed, err := a.isInstalled(a.serverOf(db.Kind)); err != nil || !installed {
-		return err // it has nothing yet. A restore asks before it installs one
-	}
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
-	there, err := a.existing(ctx, dbSetLockWait, name, &db.User)
+	nameTaken, userTaken, err := a.takenName(ctx, db.Kind, site, name, db.User)
 	if err != nil {
 		return fmt.Errorf("cannot ask %s: %w", db.Kind, err)
 	}
-	if there != "" {
+	if nameTaken || userTaken {
 		return rpc.Conflict(fmt.Sprintf("%s has a database %s or a user %s already, which the panel has not created", db.Kind, name, db.User))
 	}
 	return nil

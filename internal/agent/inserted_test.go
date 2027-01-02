@@ -40,6 +40,9 @@ var templateData = map[string]any{
 	"panel.conf":          map[string]any{},
 	"names.conf":          map[string]any{},
 	"mariadb.service":     nil,
+	"postgresql.conf":     postgresTemplate{},
+	"postgresql.service":  postgresTemplate{},
+	"postgresql.slice":    postgresTemplate{},
 	"swapfile.swap":       nil,
 	"fail2ban-jails.conf": map[string]any{},
 	"sandbox":             nil, // only has definitions for others
@@ -91,6 +94,10 @@ var inserted = []struct{ data, fields, why string }{
 	{"redisTemplate", "User Slice", ofAccount},
 	{"redisTemplate", "Conf Socket Data State", "the names of the account and of the instance, which is an ident.RedisName"},
 	{"redisTemplate", "Program Client", constant},
+
+	{"postgresTemplate", "User Slice Data Conf HBA Ident", ofAccount},
+	{"postgresTemplate", "Group Programs Own", constant},
+	{"postgresTemplate", "Zone", "a name under which Go has found a time zone in the files of the system"},
 
 	{"nginx.conf", "LogDir VhostDir CloudflareRanges", constant},
 	{"nginx.conf", "Resolvers", "addresses that netip has parsed, see NameServers"},

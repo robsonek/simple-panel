@@ -247,6 +247,7 @@ func (a *Agent) removeSite(ctx context.Context, domain ident.Domain, p rpc.Progr
 		{"", func() error { return a.removeStatus(ctx, user) }},
 		{"", func() error { return a.removeSitePrograms(ctx, domain) }}, // before what they need
 		{"", func() error { return a.removeRedis(ctx, user, ident.RedisNames()) }},
+		{"", func() error { return a.removePostgres(ctx, user) }},
 		{"Removing the cron jobs", func() error { return a.removeCron(ctx, domain) }},
 		{"Ending the SSH access of the site", func() error { return a.removeSSH(ctx, user, acct.UID) }},
 		{"Ending the processes of the site", func() error { return a.killAll(ctx, acct.UID) }},

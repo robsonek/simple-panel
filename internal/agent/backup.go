@@ -103,9 +103,9 @@ const (
 // free then, or something else was faster. Replaced by tests.
 var restoreTurn = 5 * time.Second
 
-func siteLock(domain ident.Domain) string {
-	return "/run/simple-panel-site-" + ident.DeriveSiteUser(domain).String() + ".lock"
-}
+func siteLock(domain ident.Domain) string { return lockOfUser(ident.DeriveSiteUser(domain).String()) }
+
+func lockOfUser(user string) string { return "/run/simple-panel-site-" + user + ".lock" }
 
 func snapshotsPath(place string) string {
 	return backupVarDir + "/snapshots-" + place + ".json"

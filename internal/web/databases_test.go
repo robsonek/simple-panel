@@ -632,6 +632,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"CertificateLater": {func(p *dbPanel) {
 				p.list["a.example"][0].Remote, p.certificateLater = &api.RemoteAccess{From: networks("203.0.113.9")}, true
 			}, "CA certificate Available after the next restart of MariaDB"},
+			"PostgresSilent": {}, "PostgresConnections": {}, // it has no form for a database there yet
 			"NotInstalled":    {func(p *dbPanel) { p.absent = []api.DatabaseKind{api.MariaDB} }, "Not installed yet: the next page asks about it."},
 			"Connections":     {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
 			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},

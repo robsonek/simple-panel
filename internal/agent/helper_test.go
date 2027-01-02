@@ -141,8 +141,6 @@ type server struct {
 	loaded map[string]string
 	// dpkg is what dpkg-query prints: "STATUS PACKAGE" lines.
 	dpkg string
-	// byPattern has it go by the patterns that it is asked for, and not print everything.
-	byPattern bool
 	// modules are the extensions that PHP says it has loaded.
 	modules string
 	// plugins is what MariaDB says about its plugins.
@@ -174,6 +172,7 @@ type server struct {
 	// installs does what the service with "run-updates" does.
 	installs func(id string) error
 	redis    redisFake
+	postgres *fakePostgres // nil before the first one is there
 	programs programFake
 	rules    string // that nft has loaded, see netKernel for more
 	// context sees the context of every call before it is made.
@@ -382,6 +381,11 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	if strings.HasPrefix(c.Path, "/usr/sbin/php-fpm") && name == "-m" {
 		return sysrun.Result{Stdout: "[PHP Modules]\nCore\n" + s.modules + "\n[Zend Modules]\n"}, nil
 	}
+	if s.postgres != nil {
+		if res, mine, err := s.postgres.handle(s, c); mine {
+			return res, err
+		}
+	}
 	switch c.Path {
 	case "/usr/bin/timedatectl":
 		return sysrun.Result{Stdout: cmp.Or(s.synchronized, "yes") + "\n"}, nil
@@ -434,20 +438,7 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 			return sysrun.Result{}, s.installs(name)
 		}
 	case "/usr/bin/dpkg-query":
-		if !s.byPattern {
-			return sysrun.Result{Stdout: s.dpkg}, nil
-		}
-		var out strings.Builder
-		patterns := c.Args[slices.Index(c.Args, "--")+1:]
-		for line := range strings.Lines(s.dpkg) {
-			if len(patterns) == 0 || slices.ContainsFunc(patterns, func(pattern string) bool {
-				ok, _ := filepath.Match(pattern, strings.Fields(line)[1])
-				return ok
-			}) {
-				out.WriteString(line)
-			}
-		}
-		return sysrun.Result{Stdout: out.String()}, nil
+		return sysrun.Result{Stdout: s.dpkg}, nil
 	case fail2banClient:
 		if name == "status" {
 			jails := "sshd"
@@ -472,6 +463,9 @@ func (s *server) handle(c sysruntest.Call) (sysrun.Result, error) {
 	case bubblewrap:
 		if slices.Contains(c.Args, mariadbClient) {
 			return s.sql(c)
+		}
+		if slices.Contains(c.Args, postgresPrograms+"/bin/psql") { // or it would seem to have nothing
+			return sysrun.Result{}, &sysrun.ExitError{Cmd: c.Path, Code: 2, Stderr: "no server"}
 		}
 		return s.restic(c)
 	case panelProgram:

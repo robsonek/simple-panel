@@ -493,6 +493,9 @@ func (a *Agent) finishSite(ctx context.Context, spec api.SiteSpec, before *api.S
 		}
 		return rpc.Failed("cannot set up the Redis of the site, apply it again", err)
 	}
+	if err := a.followPostgres(ctx, spec, uid); err != nil {
+		return rpc.Failed("cannot set up the PostgreSQL of the site, apply it again", err)
+	}
 	if err := a.followCron(ctx, spec, uid); err != nil {
 		return rpc.Failed("cannot set up the cron jobs of the site, apply it again", err)
 	}
@@ -1147,6 +1150,9 @@ func (a *Agent) drift(ctx context.Context, spec api.SiteSpec) (drift, ofServer [
 		return nil, nil, err
 	}
 	if err := a.redisDrift(ctx, spec, uid, add); err != nil {
+		return nil, nil, err
+	}
+	if err := a.postgresDrift(ctx, spec, uid, add); err != nil {
 		return nil, nil, err
 	}
 	if err := a.cronDrift(spec, uid, add); err != nil {

@@ -112,10 +112,10 @@ func (a *Agent) armRefresh(ctx context.Context) error {
 // its own time was over before it got to every service. What refuses its restart is recorded, and
 // KeepRestarts has it tried again.
 // It then masks the stock PHP-FPM services that a package brought, and restarts
-// MariaDB, nginx, the PHP of sites, their Redis and their programs, in this order, that use a
+// MariaDB, nginx, the PHP of sites, their Redis, their PostgreSQL and their programs, in this order, that use a
 // program or library that was replaced. Each at most once, and only if
 // what it would start can start: a process that works, be it with an old file, is
-// better than none. So MariaDB, the configuration of nginx, every version of PHP and
+// better than none. So the database servers, the configuration of nginx, every version of PHP and
 // the pool of every site are tested first. It then checks that they run. No step waits
 // for long, so that none holds up the rest. On a server that was not set up it does
 // nothing.
@@ -142,8 +142,8 @@ func (a *Agent) Refresh(ctx context.Context, report report) {
 	again := wait
 	if !wait {
 		a.maskStockUnits(ctx, report)
-		mariadb, left := a.restartOutdated(ctx, before, hold, report)
-		if mariadb {
+		databases, left := a.restartOutdated(ctx, before, hold, report)
+		if databases {
 			// The next runs of the hour say nothing about it.
 			if err := a.startWaiting(); err != nil {
 				report(true, err.Error())
@@ -152,7 +152,7 @@ func (a *Agent) Refresh(ctx context.Context, report report) {
 		if left {
 			report(false, "not every service could be looked at in time, going on with the others shortly")
 		}
-		again = mariadb || left
+		again = databases || left
 		// The timer is lost if it elapses while this runs.
 		again = again || a.packagesStamp() != before
 	}
@@ -188,8 +188,9 @@ type held struct {
 	reason string
 	locked bool // a package manager still holds a lock
 
-	mariadb, nginx, redis bool
-	php                   map[string]bool // by version
+	nginx, mariadb, redis, postgres bool
+
+	php map[string]bool // by version
 }
 
 // waitForPackages says whether the restarts have to wait for the package
@@ -246,15 +247,15 @@ func (a *Agent) waitForPackages(ctx context.Context, report report) (hold held, 
 	if err := a.remove(waitingFile); err != nil {
 		report(true, err.Error())
 	}
-	hold = held{reason: reason, locked: busy, mariadb: busy, php: map[string]bool{}}
+	hold = held{reason: reason, locked: busy, mariadb: busy || slices.ContainsFunc(broken, ofMariaDB), php: map[string]bool{}}
 	for _, name := range broken {
 		switch {
-		case ofMariaDB(name):
-			hold.mariadb = true
 		case strings.HasPrefix(name, "nginx"):
 			hold.nginx = true
 		case slices.Contains(apt.RedisPackages(), name):
 			hold.redis = true
+		case slices.Contains(apt.PostgreSQLPackages(), name):
+			hold.postgres = true
 		case strings.HasPrefix(name, "php"):
 			version, _, _ := strings.Cut(strings.TrimPrefix(name, "php"), "-")
 			hold.php[version] = true
@@ -372,10 +373,10 @@ func (r *refreshRun) end() {
 	}
 }
 
-// restartOutdated restarts the services that run replaced files. mariadb is true if
+// restartOutdated restarts the services that run replaced files. databases is true if
 // MariaDB is one of them and has to wait for a package manager, and left if the time was
 // over before every service was tried.
-func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, report report) (mariadb, left bool) {
+func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, report report) (databases, left bool) {
 	// The line about a wait that was given up, unless MariaDB says it below.
 	gaveUp := func() {
 		if hold.reason != "" {
@@ -389,7 +390,7 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		report(true, err.Error()) // it goes on with the others
 	}
 	units = append(units, nginxService)
-	for _, pattern := range []string{"sp-fpm-*.service", "sp-redis-*.service", programUnit("*", "*")} {
+	for _, pattern := range []string{"sp-fpm-*.service", "sp-redis-*.service", postgresUnit("*"), programUnit("*", "*")} {
 		paths, err := filepath.Glob(a.at(filepath.Join(unitDir, pattern)))
 		if err != nil {
 			gaveUp()
@@ -407,19 +408,22 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		return hold.locked, ctx.Err() != nil
 	}
 
-	servers, sites, instances, programs := a.sortOutdated(units, states, report)
+	servers, sites, instances, postgres, programs := a.sortOutdated(units, states, report)
 	refused := refusals{map[string]string{}, map[string]bool{}}
 	defer func() {
-		if err := a.recordRefusals(refused, slices.Concat(servers, sites, instances, programs)); err != nil {
+		if err := a.recordRefusals(refused, slices.Concat(servers, sites, instances, postgres, programs)); err != nil {
 			report(true, "cannot record which services run an old program: "+err.Error())
 		}
 	}()
-	i := slices.IndexFunc(servers, func(s outdated) bool { return s.unit == mariadbService })
-	if mariadb = hold.locked && i >= 0; mariadb {
-		report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: after waiting for long, %s; trying again later",
-			mariadbService, servers[i].file, hold.reason))
-		refused.add(hold.reason, servers[i])
-	} else {
+	for _, s := range servers {
+		if hold.locked && s.unit == mariadbService {
+			databases = true
+			report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q: after waiting for long, %s; trying again later",
+				s.unit, s.file, hold.reason))
+			refused.add(hold.reason, s)
+		}
+	}
+	if !databases {
 		gaveUp()
 	}
 	// MariaDB and nginx first: every site depends on them, and nothing that a
@@ -427,7 +431,7 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 	run := a.newRefreshRun(stamp, report)
 	for _, s := range servers {
 		if s.unit == mariadbService && hold.mariadb || s.unit == nginxService && hold.nginx {
-			if !(mariadb && s.unit == mariadbService) {
+			if !hold.locked || s.unit == nginxService {
 				report(true, fmt.Sprintf("not restarting %s, which uses a replaced %q, while its packages are not ready", s.unit, s.file))
 				refused.add("its packages are not ready", s)
 			}
@@ -443,7 +447,7 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			}
 		}
 		run.step(ctx, []outdated{s}, func() {
-			if s.unit == mariadbService {
+			if s.unit != nginxService {
 				release, what, err := a.holdDatabases(ctx)
 				if ctx.Err() != nil {
 					return
@@ -496,15 +500,16 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			}
 		}
 	}
-	a.restartRedis(ctx, instances, hold, run, refused)
+	a.restartInstances(ctx, "Redis", instances, hold.redis, a.testRedis, nil, run, refused)
+	a.restartInstances(ctx, "PostgreSQL", postgres, hold.postgres, nil, a.postgresTurn, run, refused)
 	a.restartPrograms(ctx, programs, hold, run, refused)
 	run.end()
-	return mariadb, run.left
+	return databases, run.left
 }
 
 // sortOutdated returns those of these units that run a replaced file, in the order in which they are
 // restarted.
-func (a *Agent) sortOutdated(units []string, states map[string]processState, report report) (servers, sites, instances, programs []outdated) {
+func (a *Agent) sortOutdated(units []string, states map[string]processState, report report) (servers, sites, instances, postgres, programs []outdated) {
 	for _, unit := range units {
 		state := states[unit]
 		if !state.running() || state.pid <= 0 {
@@ -527,15 +532,18 @@ func (a *Agent) sortOutdated(units []string, states map[string]processState, rep
 			servers = append(servers, outdated{unit, file, state.pid})
 		case ofRedis(unit):
 			instances = append(instances, outdated{unit, file, state.pid})
+		case ofPostgres(unit):
+			postgres = append(postgres, outdated{unit, file, state.pid})
 		default:
 			sites = append(sites, outdated{unit, file, state.pid})
 		}
 	}
-	return servers, sites, instances, programs
+	return servers, sites, instances, postgres, programs
 }
 
-func ofRedis(unit string) bool   { return strings.HasPrefix(unit, "sp-redis-") }
-func ofProgram(unit string) bool { return strings.HasPrefix(unit, "sp-program-") }
+func ofRedis(unit string) bool    { return strings.HasPrefix(unit, "sp-redis-") }
+func ofPostgres(unit string) bool { return strings.HasPrefix(unit, "sp-postgresql-") }
+func ofProgram(unit string) bool  { return strings.HasPrefix(unit, "sp-program-") }
 
 // restartPrograms has the programs of sites start again that use a replaced file. Each does so once it has
 // finished what it is doing, which nobody waits for. Only a version of PHP that does not start keeps
@@ -589,13 +597,14 @@ func (a *Agent) restartPrograms(ctx context.Context, programs []outdated, hold h
 	}
 }
 
-// redisLosses is of how many sites the Redis may fail to come back, before those of the others go on with
-// what they have. One site alone can bring that about for its own, and must not keep the others from a fix.
-const redisLosses = 3
+// instanceLosses is of how many sites the Redis or PostgreSQL may fail to come back, before those of the others go on
+// with what they have. One site alone can bring that about for its own, and must not keep the others from a fix.
+const instanceLosses = 3
 
-// restartRedis restarts the instances of Redis that run a replaced file, one after the other, as long as
-// some of them come back.
-func (a *Agent) restartRedis(ctx context.Context, instances []outdated, hold held, run *refreshRun, refused refusals) {
+// restartInstances restarts the instances of Redis, or each PostgreSQL, that run a replaced file, one after the other, as long
+// as some of them come back. held: the packages are not ready. test is for the program, and turn for each of them, until release
+// is called; one that is busy is left for later.
+func (a *Agent) restartInstances(ctx context.Context, what string, instances []outdated, held bool, test func(context.Context) error, turn func(ctx context.Context, unit string) (release func(), busy bool, err error), run *refreshRun, refused refusals) {
 	if len(instances) == 0 {
 		return
 	}
@@ -603,20 +612,38 @@ func (a *Agent) restartRedis(ctx context.Context, instances []outdated, hold hel
 		run.report(true, fmt.Sprintf("not restarting %s: %s", unitNames(rest), why))
 		refused.add(why, rest...)
 	}
-	if hold.redis {
-		refuse("the packages of Redis are not ready", instances)
+	if held {
+		refuse("the packages of "+what+" are not ready", instances)
 		return
 	}
 	slices.SortStableFunc(instances, func(x, y outdated) int { return order(run.tried[x.unit]) - order(run.tried[y.unit]) })
-	if err := a.testRedis(ctx); ctx.Err() != nil {
-		run.left = true // that is no answer
-		return
-	} else if err != nil {
-		refuse("Redis would not start again: "+plain(err), instances)
-		return
+	if test != nil {
+		if err := test(ctx); ctx.Err() != nil {
+			run.left = true // that is no answer
+			return
+		} else if err != nil {
+			refuse(what+" would not start again: "+plain(err), instances)
+			return
+		}
 	}
 	came, lost := false, map[string]bool{} // by site
 	for i, s := range instances {
+		release := func() {}
+		if turn != nil {
+			mine, busy, err := turn(ctx, s.unit)
+			if ctx.Err() != nil {
+				run.left = true
+				return
+			} else if err != nil {
+				refuse(what+" would not start again: "+plain(err), []outdated{s})
+				continue
+			} else if busy {
+				run.report(false, fmt.Sprintf("not restarting %s, which uses a replaced %q, now: a backup, a restore or a change of the site is at work", s.unit, s.file))
+				run.later(s)
+				continue
+			}
+			release = mine
+		}
 		asked := false
 		run.step(ctx, []outdated{s}, func() {
 			refused.started[s.unit] = true
@@ -627,20 +654,26 @@ func (a *Agent) restartRedis(ctx context.Context, instances []outdated, hold hel
 			}
 		})
 		// The site decides how long that takes, so nobody waits for it with changeLock.
-		if asked && a.redisIsBack(ctx, s.unit, run.report) {
+		back := asked && a.instanceIsBack(ctx, s.unit, run.report)
+		release()
+		if back {
 			came = true
 		} else if refused.started[s.unit] {
-			lost[s.unit[:strings.LastIndexByte(s.unit, '-')]] = true
+			site := s.unit
+			if ofRedis(s.unit) { // of which a site can have two
+				site = s.unit[:strings.LastIndexByte(s.unit, '-')]
+			}
+			lost[site] = true
 		}
-		if rest := instances[i+1:]; !came && len(lost) == redisLosses && ctx.Err() == nil && len(rest) > 0 {
+		if rest := instances[i+1:]; !came && len(lost) == instanceLosses && ctx.Err() == nil && len(rest) > 0 {
 			refuse("no instance that was restarted before them is known to run again", rest)
 			return
 		}
 	}
 }
 
-// redisIsBack waits until an instance runs after its restart, and stays up.
-func (a *Agent) redisIsBack(ctx context.Context, unit string, report report) bool {
+// instanceIsBack waits until an instance runs after its restart, and stays up.
+func (a *Agent) instanceIsBack(ctx context.Context, unit string, report report) bool {
 	for began := time.Now(); ; {
 		shown, err := a.showUnits(ctx, "Id,ActiveState,Job", []string{unit})
 		if err != nil {
@@ -953,7 +986,7 @@ func (a *Agent) checkUnits(ctx context.Context, units []string) (present []strin
 			present = append(present, unit)
 			continue
 		}
-		if strings.HasPrefix(unit, "sp-fpm-") || ofRedis(unit) {
+		if strings.HasPrefix(unit, "sp-fpm-") || ofRedis(unit) || ofPostgres(unit) {
 			if ok, err := a.exists(filepath.Join(unitDir, unit)); err == nil && !ok {
 				continue
 			}

@@ -140,6 +140,9 @@ func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record 
 		if err != nil {
 			return nil, nil, nil, err
 		}
+		if dbs.Databases[name].Kind == api.PostgreSQL { // or the backup would lack it and not say so
+			return nil, nil, nil, fmt.Errorf("the database %s: %w", name, notForPostgres())
+		}
 		db, err := a.describeDatabase(ctx, parsed, dbs.Databases[name].User)
 		if errors.Is(err, errDatabaseMissing) {
 			missing = append(missing, name)
