@@ -31,7 +31,7 @@ Zakładka **PHP** witryny ma te limity:
 | **Procesy** | 5 | od 1 do 200 | Ile żądań PHP obsługuje jednocześnie, pozostałe czekają. |
 
 - **„Allowed memory size exhausted” w logu:** zwiększ **Limit pamięci (MB)**.
-- **Witryna jest wolna, gdy odwiedza ją wiele osób:** zwiększ **Procesy**. PHP, zadania crona, [programy](programs.md) i [Redis](redis.md) witryny mogą razem zająć 75% pamięci serwera, a panel ostrzega, jeśli same procesy PHP mogą zająć więcej.
+- **Witryna jest wolna, gdy odwiedza ją wiele osób:** zwiększ **Procesy**. PHP, zadania crona, [programy](programs.md), [Redis](redis.md) i PostgreSQL witryny mogą razem zająć 75% pamięci serwera, a panel ostrzega, jeśli same procesy PHP mogą zająć więcej.
 
 **Na serwerze**, na górze zakładki, mówi, czy to właśnie obowiązuje. Jeśli pasuje kilka naraz, najgorszy jest na początku:
 
@@ -45,7 +45,7 @@ Po zmianie limitów żądania, na które PHP właśnie odpowiada, mają do 10 se
 
 ## Rozszerzenia
 
-Każda wersja ma to, czego potrzebują WordPress i Laravel. Na stronie **PHP** wiersz pod wersją mówi, ile ma ona rozszerzeń i które z nich zostały dodane. Można go rozwinąć: najpierw jest to, co jest zainstalowane, razem z tym, co jest dołączone do każdej wersji, a potem to, co można dodać, z opisem, do czego służy. Wybierz **Dodaj** obok rozszerzenia. Dostaną je wszystkie witryny z tą wersją, także w swoich zadaniach crona, programach i sesjach SSH, a ich PHP uruchomi się w tym celu ponownie. Tego, co PHP ma zawsze, na przykład JSON, OpenSSL i PDO, nie ma na liście. Wersja zainstalowana później nie ma na początku tego, co zostało dodane do innej.
+Każda wersja ma to, czego potrzebują WordPress i Laravel. Na stronie **PHP** wiersz pod wersją mówi, ile ma ona rozszerzeń i które z nich zostały dodane. Można go rozwinąć: najpierw jest to, co jest zainstalowane, razem z tym, co jest dołączone do każdej wersji, a potem to, co można dodać, z opisem, do czego służy. Wybierz **Dodaj** obok rozszerzenia. Dostaną je wszystkie witryny z tą wersją, także w swoich zadaniach crona, programach i sesjach SSH, a ich PHP uruchomi się w tym celu ponownie. Witryna z [bazą danych w PostgreSQL](databases.md#creating-a-database) potrzebuje **pgsql**. Tego, co PHP ma zawsze, na przykład JSON, OpenSSL i PDO, nie ma na liście. Wersja zainstalowana później nie ma na początku tego, co zostało dodane do innej.
 
 Zastanów się dwa razy nad imagick, jeśli witryna przyjmuje pliki od odwiedzających: czyta setki formatów, a luki bezpieczeństwa znajduje się w nim raz po raz. Gorzej jest, jeśli na serwerze jest Ghostscript, bo ImageMagick uruchamia go dla plików PDF. Wiersz ma pomarańczową kropkę, jeśli wersja ma imagick, a na serwerze jest Ghostscript albo nie wiadomo, czy jest.
 

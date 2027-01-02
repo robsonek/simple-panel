@@ -76,7 +76,7 @@ Ile czasu ma program, zależy od tego, co się dzieje:
 
 Jeśli więc chcesz usunąć program, który pracuje, najpierw go wyłącz, a usuń dopiero wtedy, gdy ma stan „Wyłączony”.
 
-W trakcie zadania może jednak zniknąć połączenie z bazą danych: aktualizacja MariaDB uruchamia ją ponownie, co trwa kilka sekund. Zadanie musi sobie z tym radzić, na przykład przez ponowienie próby.
+W trakcie zadania może jednak zniknąć połączenie z bazą danych: aktualizacja MariaDB albo PostgreSQL uruchamia ten serwer ponownie, co trwa kilka sekund. Zadanie musi sobie z tym radzić, na przykład przez ponowienie próby.
 
 ### Które polecenia to potrafią
 
@@ -152,7 +152,7 @@ sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER
 - **„Nie daje się uruchomić” i „z kodem wyjścia 127”:** nie znaleziono polecenia. Sprawdź, czy jest dobrze zapisane.
 - **„Nie daje się uruchomić”, a program wypisał nazwę pliku, którego nie ma:** polecenie wykonuje się w katalogu witryny, a nie projektu. W Laravelu `artisan` jest w `current`.
 - **„Nie daje się uruchomić”, z uwagą, że serwer nie może go uruchomić:** witryna wyczerpała swój limit procesów albo pamięci. Program zadziała znowu, gdy będzie ich dość.
-- **„sygnałem SIGKILL”:** program zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona i Redis witryny.
+- **„sygnałem SIGKILL”:** program zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona, Redis i PostgreSQL witryny.
 - **Nadal robi to, co stary kod:** jeszcze nie uruchomił się ponownie. Jego strona mówi, od kiedy działa. Wykonaj `simple-panel site reload`. Jeśli to polecenie go nie wymienia, na jego stronie nie jest zaznaczone **Uruchamiaj ponownie, gdy pojawi się nowy kod**.
 - **Nic nie robi, a panel nie pokazuje błędu:** być może witryna go wstrzymała. Mówi o tym jego strona, a także `simple-panel program list` w sesji SSH.
 - **Zadanie z kolejki wykonuje się dwa razy albo zostaje przerwane po minucie:** to ustawienie projektu, zobacz [Zadania, które trwają długo](laravel.md#jobs-that-take-long).

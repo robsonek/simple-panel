@@ -26,6 +26,8 @@ sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.githu
 
 Instalator pyta, czy to świeży Debian 13 („Is this a fresh Debian 13?”). Wpisz `y`. Potem pyta o domenę („Domain of the panel”), którą możesz zostawić pustą, a jeśli na serwerze nie ma jeszcze Twojego klucza, także o publiczny klucz SSH („Your public SSH key”). Kto uruchamia instalator, jest od tej pory administratorem serwera.
 
+Serwera baz danych jeszcze przy tym nie ma. MariaDB albo PostgreSQL pojawia się razem z pierwszą [bazą danych](databases.md), która go potrzebuje, a panel najpierw o to pyta.
+
 **Jeśli instalacja się przerwie, wykonaj to samo polecenie jeszcze raz.** Instalator ruszy dalej od miejsca, w którym skończył. Jeśli serwer wyłączył się w trakcie instalowania pakietów, apt zatrzyma się i poda polecenie, które je naprawia: wykonaj najpierw `sudo dpkg --configure -a`.
 
 ## Co zapisać na końcu

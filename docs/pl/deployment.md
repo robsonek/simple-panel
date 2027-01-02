@@ -60,7 +60,7 @@ To, co ma przetrwać wdrożenie, na przykład ustawienia i przesłane pliki, jes
    DB_PASSWORD="its password"
    ```
 
-   Użyj MariaDB, a nie SQLite: baza danych w katalogu wydania zostaje w nim, gdy pojawia się następne. Jeśli witryna ma [Redisa](laravel.md#a-cache-a-queue-and-sessions-in-redis), jego wiersze też należą do tego pliku, a Redis działa dalej przy każdym wydaniu. Tak samo [programy](programs.md) witryny, na przykład Horizon albo worker kolejki, które po każdym wdrożeniu uruchamiają się ponownie z nowym kodem.
+   Nie używaj SQLite: baza danych w katalogu wydania zostaje w nim, gdy pojawia się następne. Dla PostgreSQL wpisz [jego wiersze](laravel.md#from-an-empty-site-to-laravel) zamiast tych, które zaczynają się od `DB_`. Jeśli witryna ma [Redisa](laravel.md#a-cache-a-queue-and-sessions-in-redis), jego wiersze też należą do tego pliku, a Redis działa dalej przy każdym wydaniu. Tak samo [programy](programs.md) witryny, na przykład Horizon albo worker kolejki, które po każdym wdrożeniu uruchamiają się ponownie z nowym kodem.
 
 ### Jeśli witryna jest już używana
 

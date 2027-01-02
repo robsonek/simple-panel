@@ -43,7 +43,13 @@ Ta blokada działa, zanim uruchomi się pierwszy program witryny.
 
 ### Jej Redis
 
-Do [Redisa](redis.md) witryny ma dostęp tylko ona sama i każdy, kto uruchamia w niej programy: Redis nie ma hasła i nie nasłuchuje na żadnym porcie, a żadna inna witryna nie może otworzyć jego gniazda ani plików. Ktoś, kto przejął witrynę, może wszystko w nim czytać, zmieniać i usuwać, także sesje odwiedzających. Może go też stale obciążać i znieść limit jego pamięci: wtedy obowiązuje już tylko limit całej witryny, czyli 75% pamięci serwera łącznie dla jej PHP, zadań crona, programów i Redisa. Redis działa jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP i bez sieci, więc nikt nie dostanie się przez niego dalej niż przez samą witrynę.
+Do [Redisa](redis.md) witryny ma dostęp tylko ona sama i każdy, kto uruchamia w niej programy: Redis nie ma hasła i nie nasłuchuje na żadnym porcie, a żadna inna witryna nie może otworzyć jego gniazda ani plików. Ktoś, kto przejął witrynę, może wszystko w nim czytać, zmieniać i usuwać, także sesje odwiedzających. Może go też stale obciążać i znieść limit jego pamięci: wtedy obowiązuje już tylko limit całej witryny, czyli 75% pamięci serwera łącznie dla jej PHP, zadań crona, programów, Redisa i PostgreSQL. Redis działa jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP i bez sieci, więc nikt nie dostanie się przez niego dalej niż przez samą witrynę.
+
+### Jej bazy danych
+
+W **PostgreSQL** każda witryna, która ma w nim bazę, ma własny serwer. Działa on jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP: nie widzi żadnych plików poza własnymi danymi i nie uruchamia innych programów. Żadna inna witryna nie ma do niego dostępu. Ktoś, kto przejął witrynę, może w nim wszystko, także jako jego administrator `postgres`, i może go zatrzymać. Nie dostanie się jednak przez niego dalej niż przez samą witrynę, a jeśli zużyje jego połączenia, blokady albo pamięć, czeka tylko ta witryna.
+
+**MariaDB** jest jedna dla wszystkich witryn. Użytkownik bazy danych ma dostęp tylko do niej, a nigdy do baz innych witryn. Przejęta witryna może jednak stale obciążać MariaDB, a wtedy na swoje bazy czekają też inne.
 
 ## Co pozostaje
 
@@ -57,7 +63,7 @@ Nawet bez żadnego wyjątku witryna ma dostęp do tego:
 - **Sieć prywatna za prefiksem NAT64 Twojego dostawcy.** Panel zna tylko zwykłe prefiksy, `64:ff9b::/96` i `64:ff9b:1::/48`.
 - **To, z czym łączy się MariaDB,** jeśli włączony jest w niej silnik taki jak FEDERATED, zobacz [Inne bazy danych](databases.md#other-databases).
 
-Bazę danych z [bezpośrednim dostępem](databases.md#direct-access) chronią tylko zapora i hasło. Wszystkie takie bazy mają wspólne adresy: kto jest wpuszczany do jednej z nich, może próbować zalogować się też do każdej innej. Wyłącz ten dostęp, gdy nikt go już nie potrzebuje.
+Bazę danych z [bezpośrednim dostępem](databases.md#direct-access) chronią tylko zapora i hasło. Wszystkie takie bazy w MariaDB mają wspólne adresy: kto jest wpuszczany do jednej z nich, może próbować zalogować się też do każdej innej. W PostgreSQL każda ma własne, ale kto włamie się do witryny, może wpuścić z tych adresów innych bez hasła. Wyłącz ten dostęp, gdy nikt go już nie potrzebuje.
 
 Jądro systemu ma jedną listę połączeń wszystkich programów razem. Witryna może ją zapełnić, a wtedy nowe połączenia nie udają się nikomu, dopóki znów nie będzie na niej miejsca. `sudo journalctl -k` pokazuje wtedy „nf_conntrack: table full, dropping packet”.
 
@@ -73,13 +79,13 @@ Projekt jest młody. Wiele razy był przeglądany i testowany na prawdziwych mas
 
 ## Jeśli ktoś włamał się do witryny
 
-1. [Wyłącz witrynę](sites.md#turning-a-site-off) i usuń jej klucze SSH. To zatrzymuje jej PHP, zadania crona i programy oraz kończy jej sesje SSH.
+1. [Wyłącz witrynę](sites.md#turning-a-site-off) i usuń jej klucze SSH. To zatrzymuje jej PHP, zadania crona i programy oraz kończy jej sesje SSH. Jeśli któraś z jej baz danych ma [bezpośredni dostęp](databases.md#direct-access), też go wyłącz.
 2. Przejrzyj zakładki **Cron** i **Programy** i usuń to, czego nie znasz.
 3. Przywróć pliki i bazy danych z kopii zapasowej sprzed włamania, zobacz [Jedna witryna jest zepsuta](recovery.md#one-site-is-broken).
 4. Ustaw każdej bazie danych [nowe hasło](databases.md#a-lost-password) i zmień wszystkie inne hasła, które były w plikach witryny.
 5. Zaktualizuj aplikację i jej wtyczki, zanim znów włączysz witrynę. Inaczej włamanie się powtórzy.
 
-Jeśli witryna ma Redisa, przywróć nie tylko pliki, ale też bazy danych: tylko przywrócenie baz danych opróżnia Redisa. Kończą się wtedy sesje sprzed włamania.
+Jeśli witryna ma Redisa albo bazę danych w PostgreSQL, przywróć nie tylko pliki, ale też bazy danych. Tylko to opróżnia Redisa, więc kończą się sesje sprzed włamania, i tylko to daje witrynie nowy PostgreSQL, w którym nie ma już nic z tego, co ktoś dodał, na przykład własnego użytkownika.
 
 Z tej witryny nie można czytać innych. Jeśli jednak któraś z nich ma tę samą lukę albo te same hasła, sprawdź ją także.
 
