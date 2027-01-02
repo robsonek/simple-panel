@@ -27,12 +27,12 @@ type networkNow struct {
 	statusLabel
 	Text    texts.Text
 	Closed  bool          // for certain
-	Reason  string        // what the agent says about it, if the rules are not certain
+	Reason  texts.Text    // what the agent says about it, if the rules are not certain
 	Applied *api.SiteSpec // the settings there, nil if they are not known
 	Differs bool          // the panel has other settings for what the tab is about
 	Waits   bool          // a job is about to bring them
 	Stays   bool          // no job of the site is about to change anything
-	Warning string        // what is wrong nevertheless
+	Warning texts.Text    // what is wrong nevertheless
 }
 
 // recordOf returns the settings of a site that the agent has applied last, or nil if it has none or does not tell.
@@ -69,9 +69,9 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 	now := networkNow{Applied: &applied, Stays: site.Status() != store.SiteWorking}
 	now.Waits = !now.Stays && site.Job.Op == api.OpSiteApply // and not to delete the site, for example
 	now.Differs = !sameNetwork(applied.Network, site.Spec.Network) || !sameTarget(applied.Proxy, site.Spec.Proxy) || applied.Enabled != site.Spec.Enabled
-	problem := ""
+	var problem texts.Text
 	if answer.Problem != "" {
-		problem = sentenceEnd(capital(oneLine(answer.Problem)))
+		problem = agentSays(answer.Problem)
 	}
 	switch {
 	case answer.Rules == api.NetworkRulesLoaded:
@@ -81,7 +81,7 @@ func (s *server) networkOf(ctx context.Context, site store.Site) (networkNow, *a
 	case answer.Rules == api.NetworkRulesMissing:
 		now.statusLabel = statusLabel{texts.Of("sites_network.open_for_now"), "status-red"}
 		now.Text, now.Reason = texts.Of("sites_network.now_no_rules"), problem
-	case problem != "":
+	case problem != nil:
 		now.statusLabel = statusLabel{texts.Of("sites_network.not_certain"), "status-orange"}
 		now.Text, now.Reason = texts.Of("sites_network.now_maybe_open"), problem
 	default:
@@ -541,7 +541,7 @@ func (s *server) refusedPort(ctx context.Context, port ident.Port) texts.Text {
 	if err != nil || verdict.Refusal == "" {
 		return nil
 	}
-	return texts.OnlyEnglish(sentence(errors.New(verdict.Refusal)))
+	return texts.FromAgent(sentence(errors.New(verdict.Refusal)))
 }
 
 // allowNetwork is a networkPlan.

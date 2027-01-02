@@ -79,8 +79,8 @@
 </div>
 {{- end}}
 {{template "status-label" .Now}}
-{{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{.}}</div>{{end}}
-<p class="message mb-0">{{say .Now.Text}}{{with .Now.Reason}} {{.}}{{end}}</p>
+{{with .Now.Warning}}<div class="alert alert-warning mt-3 mb-0" role="status">{{say .}}</div>{{end}}
+<p class="message mb-0">{{say .Now.Text}}{{with .Now.Reason}} {{say .}}{{end}}</p>
 {{if .Exceptions -}}
 {{if not .Now.Closed}}<p class="mt-3 mb-0">{{if .Now.Applied}}{{text "sites_network.exceptions"}}{{else}}{{text "sites_network.exceptions_panel"}}{{end}}</p>{{end}}
 <div class="mt-3">{{template "network-exceptions" (args "rows" .Exceptions "site" .Site "disabled" .Disabled)}}</div>

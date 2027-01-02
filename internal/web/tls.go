@@ -116,7 +116,7 @@ func tlsStates(state api.TLSState, err error, names []string, now time.Time) (st
 	for _, warning := range state.Warnings {
 		// Its first one is about names, which the next state says, also of those that only the panel has.
 		if len(missing) == 0 || !strings.HasPrefix(warning, "The certificate is not for ") {
-			add(true, texts.Of("sites_tls.warned"), doubt, texts.OnlyEnglish(sentenceEnd(oneLine(warning))))
+			add(true, texts.Of("sites_tls.warned"), doubt, texts.FromAgent(sentenceEnd(oneLine(warning))))
 		}
 	}
 	add(len(missing) > 0, texts.Of("sites_tls.incomplete"), doubt, texts.Of("sites_tls.not_for", "names", atMost(missing)))
@@ -198,7 +198,7 @@ func nameRows(state api.TLSState, names []string) (rows []tlsNameRow) {
 		}
 		for _, note := range notes {
 			if note != "" {
-				row.Notes = append(row.Notes, texts.OnlyEnglish(sentenceEnd(oneLine(note))))
+				row.Notes = append(row.Notes, texts.FromAgent(sentenceEnd(oneLine(note))))
 			}
 		}
 		row.Rename = n.Name == names[0] && (n.Problem != "" || n.NoCloudflare)
@@ -318,7 +318,7 @@ func (s *server) askTLS(ctx context.Context, site store.Site, tab *tlsTab) {
 		// Perhaps nothing may be sent, and nothing could be done with it anyway.
 		tab.Blocked = texts.Of("sites_tls.blocked_no_answer", "reason", aboutAgent(err))
 	case state.UploadsBlocked != "":
-		tab.Blocked = texts.OnlyEnglish(state.UploadsBlocked)
+		tab.Blocked = texts.FromAgent(state.UploadsBlocked)
 	}
 	switch up := state.Uploaded; {
 	case err != nil: // then nobody knows
@@ -528,11 +528,11 @@ func (s *server) prepareUpload(w http.ResponseWriter, r *http.Request) (descript
 	}
 	switch {
 	case errors.As(err, &reported):
-		return refused(http.StatusUnprocessableEntity, texts.Of("sites_tls.not_accepted", "reason", sentence(errors.New(reported.Message))))
+		return refused(http.StatusUnprocessableEntity, texts.Of("sites_tls.not_accepted", "reason", texts.FromAgent(sentence(errors.New(reported.Message)))))
 	case err != nil:
 		return nil, false, s.renderTLS(w, r, http.StatusServiceUnavailable, site, texts.Of("sites_tls.not_checked_no_answer"), tab)
 	case res.Refusal != "":
-		tab.Errors = map[string]texts.Text{res.Field: texts.OnlyEnglish(res.Refusal)}
+		tab.Errors = map[string]texts.Text{res.Field: texts.FromAgent(res.Refusal)}
 		return refused(http.StatusUnprocessableEntity, nil)
 	}
 	return description, true, nil
@@ -594,7 +594,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 	switch {
 	case errors.As(err, &reported):
 		s.audit(r, login, api.OpTLSUpload, name, "refused")
-		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, texts.Of("sites_tls.kept_the_old_one", "reason", sentence(errors.New(reported.Message))), tab)
+		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, texts.Of("sites_tls.kept_the_old_one", "reason", texts.FromAgent(sentence(errors.New(reported.Message)))), tab)
 	case errors.Is(err, rpc.ErrNotConnected):
 		s.Log.Warn("a certificate was not uploaded", "site", name, "error", err)
 		s.audit(r, login, api.OpTLSUpload, name, "not sent")
@@ -605,7 +605,7 @@ func (s *server) uploadCertificate(w http.ResponseWriter, r *http.Request) error
 		return s.renderTLS(w, r, http.StatusBadGateway, site, texts.Of("sites_tls.maybe_in_use"), tab)
 	case res.Refusal != "":
 		s.audit(r, login, api.OpTLSUpload, name, "refused")
-		tab.Errors = map[string]texts.Text{res.Field: texts.OnlyEnglish(res.Refusal)}
+		tab.Errors = map[string]texts.Text{res.Field: texts.FromAgent(res.Refusal)}
 		return s.renderTLS(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
 	s.audit(r, login, api.OpTLSUpload, name, "ok, SHA-256 "+res.Certificate.Fingerprint)

@@ -495,7 +495,7 @@ type secretProblem struct {
 
 func fromAgent(message string) secretProblem {
 	message = sentence(errors.New(message))
-	return secretProblem{Text: texts.OnlyEnglish(message), Agent: message}
+	return secretProblem{Text: texts.FromAgent(message), Agent: message}
 }
 
 // secretFromAgent runs an operation that returns a password and records it. The
@@ -519,7 +519,7 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 		result, status, problem = "agent busy", http.StatusServiceUnavailable,
 			secretProblem{Text: texts.Of("sites_databases.server_busy")}
 	case errors.As(err, &reported) && reported.Code == rpc.CodeNoServer: // as usual before the first one, and followed by a question
-		return "", http.StatusConflict, secretProblem{Text: texts.OnlyEnglish(reported.Message), NoServer: true}
+		return "", http.StatusConflict, secretProblem{Text: texts.FromAgent(reported.Message), NoServer: true}
 	case errors.As(err, &reported) && (reported.Code == rpc.CodeConflict || reported.Code == rpc.CodeInvalid):
 		result, status, problem = "refused", http.StatusConflict, fromAgent(reported.Message)
 	case errors.As(err, &reported):

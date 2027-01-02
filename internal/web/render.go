@@ -152,7 +152,8 @@ func functions(static *staticFiles, in texts.Now) template.FuncMap {
 		"jobTitle":       jobTitle,
 		"comma":          func() string { return in().Comma() }, // between names of which each is a link of its own
 		"semicolons":     texts.Semicolons,
-		"english":        texts.OnlyEnglish, // for {{say}}: what no language changes, such as a message of the agent
+		"english":        texts.OnlyEnglish, // for {{say}}: what no language changes, such as the log of a job
+		"fromAgent":      texts.FromAgent,   // for {{say}} as well
 		"static":         static.url,
 		"docs":           documentation().Address,
 		"menu":           func() any { return menu },

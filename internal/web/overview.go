@@ -542,7 +542,7 @@ func (s *server) cronRow(r *http.Request, site store.Site, row *overviewRow) err
 		row.add(true, isBad, tab.Off)
 	}
 	if tab.Problem != "" {
-		row.add(true, isBad, texts.OnlyEnglish(sentenceEnd(oneLine(tab.Problem))))
+		row.add(true, isBad, texts.FromAgent(sentenceEnd(oneLine(tab.Problem))))
 	}
 	row.add(tab.Unknown != nil, isUnknown, tab.Unknown)
 	row.lastJob(tab.Failed)
@@ -645,7 +645,7 @@ func (s *server) sshRow(r *http.Request, site store.Site, row *overviewRow) erro
 	}
 	row.lastJob(tab.Failed)
 	if tab.Problem != "" {
-		row.add(true, isBad, texts.OnlyEnglish(tab.Problem))
+		row.add(true, isBad, texts.FromAgent(tab.Problem))
 	}
 	row.add(tab.Missing, isBad, texts.Of("sites_ssh.missing"))
 	row.add(tab.Disabled, isOdd, texts.Of("sites_ssh.disabled"))
@@ -676,11 +676,8 @@ func (s *server) networkRow(r *http.Request, site store.Site, row *overviewRow) 
 	}
 	row.labelled = true
 	row.label(how, now.statusLabel, says...)
-	for _, reason := range []string{now.Reason, now.Warning} {
-		if reason != "" {
-			row.add(true, isOdd, texts.OnlyEnglish(reason))
-		}
-	}
+	row.add(now.Reason != nil, isOdd, now.Reason)
+	row.add(now.Warning != nil, isOdd, now.Warning)
 	if answer != nil && now.Differs {
 		row.add(now.Waits, isComing, texts.Of("sites_network.differs_waits"))
 		row.add(!now.Waits && site.Spec.Enabled, isOdd, texts.Of("sites_network.differs_stays"))
