@@ -87,6 +87,8 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 		return menuPage("/backups"), nil
 	case slices.Contains(serverOps, job.Op):
 		return menuPage("/server"), nil
+	case job.Op == api.OpDBInstall:
+		return s.installedFor(ctx, job)
 	case job.Op == api.OpSiteDelete && job.Status == store.JobSucceeded:
 		return menuPage("/sites"), nil
 	}

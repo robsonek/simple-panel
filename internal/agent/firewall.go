@@ -165,7 +165,7 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) 
 		if err != nil {
 			return status, rpc.Failed("cannot read the record of the databases", err)
 		}
-		status.DatabaseSites = dbs.openSites()
+		status.DatabaseSites = dbs.ofKind(api.MariaDB).openSites()
 	}
 	for _, f := range fixed {
 		f.Open = !slices.ContainsFunc(state.Missing, f.Is)

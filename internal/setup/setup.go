@@ -93,11 +93,14 @@ type Setup struct {
 	minimal    func(context.Context, apt.Runner, rpc.Progress, ...string) error // install without recommended packages
 	nginxBase  func(context.Context, sysrun.Runner, rpc.Progress) error
 	network    func(context.Context, sysrun.Runner) (problem string, err error) // agent.EnsureNetwork
-	// forPackages returns what apt has to use. If packages of MariaDB are only half installed, apt
-	// finishes them with whatever it does, and no backup and no restore may need MariaDB then.
+	// forPackages returns what apt has to use. If packages of a database server are only half installed, apt
+	// finishes them with whatever it does, and no backup and no restore may need it then.
 	forPackages func(ctx context.Context, r sysrun.Runner) (apt.Runner, error)
-	// spareMariaDB calls restart while no backup and no restore needs MariaDB.
-	spareMariaDB func(ctx context.Context, r sysrun.Runner, restart func() error) error
+	// keepServers brings the database servers that the agent has installed back to what the panel wants. servers returns
+	// them, and askServer what is wrong with one.
+	keepServers func(ctx context.Context, r sysrun.Runner, p rpc.Progress) error
+	servers     func(r sysrun.Runner) ([]agent.DatabaseServer, error)
+	askServer   func(ctx context.Context, r sysrun.Runner, s agent.DatabaseServer) error
 	// exclusively calls change while the agent changes no site. Whatever has nginx read
 	// its files belongs in there.
 	exclusively func(ctx context.Context, r sysrun.Runner, change func() error) error
@@ -127,19 +130,21 @@ type Setup struct {
 func New(r sysrun.Runner, out io.Writer) *Setup {
 	s := &Setup{
 		run: r, out: out,
-		owner:        func(uid, gid int) (int, int) { return uid, gid },
-		ensureRepo:   apt.EnsureRepo,
-		install:      apt.Install,
-		minimal:      apt.InstallMinimal,
-		nginxBase:    agent.EnsureNginxBase,
-		network:      agent.EnsureNetwork,
-		exclusively:  agent.Exclusively,
-		changeNginx:  agent.ApplyNginx,
-		forPackages:  agent.RunnerForPackages,
-		spareMariaDB: agent.WhileNobodyNeedsMariaDB,
-		nameOwner:    agent.NameOwner,
-		certify:      agent.CertifyPanel,
-		address:      agent.MainAddress,
+		owner:       func(uid, gid int) (int, int) { return uid, gid },
+		ensureRepo:  apt.EnsureRepo,
+		install:     apt.Install,
+		minimal:     apt.InstallMinimal,
+		nginxBase:   agent.EnsureNginxBase,
+		network:     agent.EnsureNetwork,
+		exclusively: agent.Exclusively,
+		changeNginx: agent.ApplyNginx,
+		forPackages: agent.RunnerForPackages,
+		keepServers: agent.KeepDatabaseServers,
+		servers:     agent.DatabaseServers,
+		askServer:   agent.AskDatabaseServer,
+		nameOwner:   agent.NameOwner,
+		certify:     agent.CertifyPanel,
+		address:     agent.MainAddress,
 		addresses: func(ctx context.Context, name string) ([]netip.Addr, error) {
 			return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
 		},
@@ -155,7 +160,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 	}
 	s.request, s.behindGate = s.requestPanel, s.requestSocket
 	s.steps = []step{
-		{"Adding the package repositories of PHP, nginx and MariaDB", s.repositories},
+		{"Adding the package repositories of PHP and nginx", s.repositories},
 		{"Installing the firewall, fail2ban and other tools", s.tools},
 		{"Setting the clock, and making swap", s.machine},
 		{"Closing all ports except those of SSH and the websites", s.firewall},
@@ -164,7 +169,7 @@ func New(r sysrun.Runner, out io.Writer) *Setup {
 		{"Turning on automatic security updates", s.updates},
 		{"Installing nginx", s.nginx},
 		{"Installing PHP", s.php}, // on a later run it may be another version than ident.DefaultPHP
-		{"Installing MariaDB, for programs on this server only", s.mariadb},
+		{"Looking after the database servers", s.databases},
 		{"Turning on daily backups", s.backups},
 		{"Making the panel answer", s.panel},
 		{"Blocking addresses that guess passwords", s.fail2ban},

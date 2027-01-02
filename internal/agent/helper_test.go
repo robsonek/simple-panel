@@ -205,6 +205,7 @@ func newFreshServer(t *testing.T) *server {
 	s.root = t.TempDir()
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }
+	s.space = func(string) (uint64, uint64, error) { return 50 << 30, 100 << 30, nil }
 	s.Agent.holdPackages = func() (func(), error) {
 		if s.held[packageLocks[0]] {
 			return nil, nil
@@ -224,6 +225,8 @@ func newFreshServer(t *testing.T) *server {
 		"/usr/sbin/php-fpm8.5": "",
 		// Backups are set up, or no site could be deleted. See backupServer.
 		localKeyPath: "KEY\n",
+		// As most servers, it has MariaDB.
+		MariaDBConf:  "[mariadbd]\n",
 		accountsPath: `{"NextUID": 20000}`,
 	} {
 		s.write(path, content)

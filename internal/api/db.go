@@ -9,14 +9,15 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 )
 
-// Operations on the MariaDB databases of sites. A database has one user. The
-// agent acts only on those that it has created for the site that the request
-// names.
+// Operations on the databases of sites. A database has one user. The agent acts
+// only on those that it has created for the site that the request names. It gives
+// the name of a database or a user only once on a server, whatever the kind, so only
+// a creation has to say one.
 const (
 	// OpDBCreate takes a DBCreate and returns a DBSecret. It fails with a
 	// conflict if the database or the user exists, unless an earlier creation of
-	// exactly this was interrupted. The answer is secret, so this must never go
-	// through the job queue.
+	// exactly this was interrupted, and with rpc.CodeNoServer if only the server is missing
+	// that OpDBInstall brings. The answer is secret, so this must never go through the job queue.
 	OpDBCreate = "db.create"
 
 	// OpDBDrop takes a DBDrop. It deletes the database and its user. Dropping
@@ -52,15 +53,33 @@ const (
 // well within that: nobody would have a password that it changed later.
 const DBSecretTimeout = 20 * time.Second
 
-// MaxSiteDatabases is how many databases a site can have. They share the connections of the site,
+// MaxSiteDatabases is how many databases a site can have, of all kinds together. They share the connections of the site,
 // so whoever could make any number of them would leave too few for the one that counts. A restore
 // brings back more if there were more.
 const MaxSiteDatabases = 20
+
+// DatabaseKind is the server that a database is on. The zero value is MariaDB.
+type DatabaseKind string
+
+const MariaDB DatabaseKind = ""
+
+func (k DatabaseKind) String() string { return "MariaDB" }
+
+// UnmarshalText refuses a kind that there is not.
+func (k *DatabaseKind) UnmarshalText(text []byte) error {
+	switch kind := DatabaseKind(text); kind {
+	case MariaDB:
+		*k = kind
+		return nil
+	}
+	return fmt.Errorf("there is no kind of database %q", text)
+}
 
 // DBCreate asks for a database and the user that may use it.
 type DBCreate struct {
 	Site       ident.Domain
 	Name, User ident.DBName
+	Kind       DatabaseKind `json:",omitempty"`
 }
 
 // DBReset names one password of one database of a site.
@@ -122,26 +141,29 @@ type DBSecret struct{ Password string }
 // DBList is the result of OpDBList.
 type DBList struct {
 	Databases []Database // sorted by name
-	// Silent: MariaDB does not answer, so Size, Missing and what is said about the certificate are not known.
+	// Silent: MariaDB does not answer, so Size and Missing of its databases and what is said about the certificate are not known.
 	Silent bool
 	// Certificate is what a program at another address needs to check this server, as PEM, or "" if there is none, because no database of
 	// the site is open to any or MariaDB shows another one.
 	Certificate string
 	// CertificateLater: MariaDB was started without any, so it shows the one of the panel only after its next start.
 	CertificateLater bool
-	// Connections is how many connections each user of these databases can have at once, and
-	// NextConnections how many each could have if there was one more database.
+	// NotInstalled are the kinds whose server does not come before somebody wants the first database of it.
+	NotInstalled []DatabaseKind
+	// Connections is how many connections each user of the databases of MariaDB can have at once, and
+	// NextConnections how many each could have if there was one more of them.
 	Connections, NextConnections int
 }
 
 // Database is a database of a site.
 type Database struct {
 	Name, User ident.DBName
+	Kind       DatabaseKind `json:",omitempty"`
 	// ID tells it from any other one with this name, before or later. It is never empty.
 	ID        string
 	Passwords int   // how many were asked for so far
 	Size      int64 // of data and indexes in bytes, negative if it is not known
-	// Missing: MariaDB does not have it any more. The user of a database may drop it, and
+	// Missing: its server does not have it any more. The user of a database may drop it, and
 	// a new password creates it again, empty.
 	Missing bool
 	// Unfinished: its creation was interrupted. A new password finishes it.

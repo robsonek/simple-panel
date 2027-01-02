@@ -215,7 +215,7 @@ func (a *Agent) addRedis(ctx context.Context, before redisPackages, p rpc.Progre
 
 func redisRepoProblem(err error) error {
 	host := apt.Redis.Host()
-	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+	if needed, ok := errors.AsType[databaseNeeded](err); ok {
 		return rpc.Conflict("The package repository of Redis is not set up, " + needed.because())
 	}
 	if errors.Is(err, apt.ErrForeignKey) {

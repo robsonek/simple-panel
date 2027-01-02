@@ -33,7 +33,7 @@ var serverOps = []string{api.OpServiceRestart, api.OpUpdatesLook, api.OpUpdatesI
 func serviceTitle(ref api.ServiceRef) string {
 	switch ref.Name {
 	case api.ServiceMariaDB:
-		return "MariaDB"
+		return api.MariaDB.String()
 	case api.ServicePHP:
 		return "PHP of " + ref.Site.String()
 	}
@@ -54,7 +54,7 @@ func askRestart(ref api.ServiceRef) texts.Text {
 	case api.ServiceNginx:
 		return texts.Of("server.ask_restart_nginx")
 	case api.ServiceMariaDB:
-		return texts.Of("server.ask_restart_mariadb")
+		return texts.Of("server.ask_restart_database", "server", serviceTitle(ref))
 	case api.ServiceFail2ban:
 		return texts.Of("server.ask_restart_fail2ban")
 	case api.ServiceCron:
@@ -119,7 +119,7 @@ func doubtsAboutPHP(service api.ServiceState) (doubts []string) {
 // missesWithout is what is missing as long as a service does not run.
 var missesWithout = map[string]texts.Text{
 	api.ServiceNginx:    texts.Of("server.without_nginx"),
-	api.ServiceMariaDB:  texts.Of("server.without_mariadb"),
+	api.ServiceMariaDB:  texts.Of("server.without_database", "server", api.MariaDB.String()),
 	api.ServiceFail2ban: texts.Of("server.without_fail2ban"),
 	api.ServiceCron:     texts.Of("server.without_cron"),
 	api.ServicePHP:      texts.Of("server.without_php"),

@@ -14,6 +14,7 @@
   "cron_run": "Cronjob van {site} nu uitvoeren",
   "cron_stop": "Cronjob van {site} stoppen",
   "cron_change": "Cronjobs van {site} wijzigen",
+  "database_server": "{server} installeren",
   "database_delete": "Database {name} van {site} verwijderen",
   "direct_on": "Directe toegang tot de database {name} van {site} inschakelen",
   "direct_change": "Directe toegang tot de database {name} van {site} wijzigen",

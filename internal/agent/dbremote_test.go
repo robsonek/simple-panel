@@ -113,8 +113,7 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	if err := os.Chmod(s.at("/etc/mysql/debian.cnf"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.write(MariaDBConf, s.mariadbOptions())
-	s.write(mariadbDropIn, string(MariaDBDropIn()))
+	s.hasSettings()
 	s.before = func(line string) {
 		switch {
 		case strings.HasSuffix(line, "systemctl reset-failed "+mariadbService):
@@ -1381,12 +1380,15 @@ func TestAServerWithoutAnyAccess(t *testing.T) {
 	if err := s.look(); err != nil || len(s.Calls()) > 0 {
 		t.Errorf("%v, %v", err, s.Calls())
 	}
-	file := s.mariadbOptions()
-	if got := file; !strings.Contains(got, "\nbind-address = 127.0.0.1\n") || !strings.Contains(got, "\nmax_connections = 400\n") {
+	file, err := MariaDBConfig(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(file); !strings.Contains(got, "\nbind-address = 127.0.0.1\n") || !strings.Contains(got, "\nmax_connections = 400\n") {
 		t.Errorf("the file is\n%s", got)
 	}
 	s.write(databasesPath, "{")
-	if got := s.mariadbOptions(); got != file {
+	if got, err := MariaDBConfig(s.root); err != nil || string(got) != string(file) {
 		t.Errorf("if nobody can read the record: %s", got)
 	}
 }

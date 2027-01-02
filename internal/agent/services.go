@@ -20,26 +20,22 @@ const (
 	fail2banClient  = "/usr/bin/fail2ban-client"
 )
 
+// serviceUnit is a service of the server by its name in api.ServiceRef.
+type serviceUnit struct{ name, unit string }
+
 // serviceUnits are the services that the panel can restart, besides the PHP of sites. SSH and
 // the firewall are missing on purpose: whoever has got into the panel must not be able to cut
 // off the owner, and a restart that fails would do the same.
-var serviceUnits = []struct{ name, unit string }{
-	{api.ServiceNginx, nginxService},
-	{api.ServiceMariaDB, mariadbService},
-	{api.ServiceFail2ban, fail2banService},
-	{api.ServiceCron, cronService},
-}
-
-func serviceUnit(name string) string {
-	for _, s := range serviceUnits {
-		if s.name == name {
-			return s.unit
-		}
+func (a *Agent) serviceUnits() ([]serviceUnit, error) {
+	units := []serviceUnit{{api.ServiceNginx, nginxService}}
+	there, err := a.isInstalled(a.mariadbServer())
+	if there {
+		units = append(units, serviceUnit{api.ServiceMariaDB, mariadbService})
 	}
-	return ""
+	return append(units, serviceUnit{api.ServiceFail2ban, fail2banService}, serviceUnit{api.ServiceCron, cronService}), err
 }
 
-// databaseRestart is how long MariaDB may take to stop and start. It writes its memory to the
+// databaseRestart is how long a database server may take to stop and start. It writes its memory to the
 // disk first. Replaced by tests.
 var databaseRestart = 5 * time.Minute
 
@@ -51,7 +47,11 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		units = append(units, unit)
 		list.Services = append(list.Services, api.ServiceState{ServiceRef: ref})
 	}
-	for _, s := range serviceUnits {
+	services, err := a.serviceUnits()
+	if err != nil {
+		return list, err
+	}
+	for _, s := range services {
 		add(s.unit, api.ServiceRef{Name: s.name})
 	}
 	if ok, err := a.exists(specDir); err != nil {
@@ -156,14 +156,17 @@ func (a *Agent) restartService(ctx context.Context, req api.ServiceRef, p rpc.Pr
 	case api.ServicePHP:
 		return exclusively(a, a.restartSitePHP)(ctx, api.SiteRef{Domain: *req.Site}, p)
 	case api.ServiceMariaDB:
-		return struct{}{}, a.restartMariaDB(ctx, p)
+		return struct{}{}, a.restartServer(ctx, a.mariadbServer(), p)
 	case api.ServiceFail2ban:
 		p("Testing the configuration of fail2ban")
 		if err := a.testCommand(ctx, fail2banClient, "--test"); err != nil {
 			return struct{}{}, rpc.Failed("fail2ban was not restarted, because it refuses its configuration: "+complaint(err), err)
 		}
+		return struct{}{}, a.restartUnit(ctx, fail2banService, restartLimit, p)
+	case api.ServiceCron:
+		return struct{}{}, a.restartUnit(ctx, cronService, restartLimit, p)
 	}
-	return struct{}{}, a.restartUnit(ctx, serviceUnit(req.Name), restartLimit, p)
+	return struct{}{}, rpc.Invalid("the panel cannot restart a service " + req.Name)
 }
 
 func (a *Agent) testCommand(ctx context.Context, path string, args ...string) error {
@@ -206,38 +209,6 @@ func (a *Agent) restartSitePHP(ctx context.Context, ref api.SiteRef, p rpc.Progr
 		return struct{}{}, err
 	}
 	return struct{}{}, a.restartUnit(ctx, fpmUnit(spec.User.String())+".service", restartLimit, p)
-}
-
-// restartMariaDB does not take changeLock, which nobody may hold for minutes.
-func (a *Agent) restartMariaDB(ctx context.Context, p rpc.Progress) error {
-	return a.sparingMariaDB(ctx, func() error { return a.restartTested(ctx, p) })
-}
-
-// sparingMariaDB restarts MariaDB, unless something needs it right now. restart has databaseLock.
-func (a *Agent) sparingMariaDB(ctx context.Context, restart func() error) error {
-	release, what, err := a.holdMariaDB(ctx)
-	if release != nil {
-		defer release()
-	}
-	if err == nil && what == "" {
-		// Packages have no lock that could be held here: if theirs are installed from now on,
-		// their scripts and this restart come one after the other in systemd.
-		what, err = a.longWork(ctx)
-	}
-	if err != nil {
-		return rpc.Failed("it cannot be told whether something needs MariaDB right now, so it was not restarted", err)
-	} else if what != "" {
-		return rpc.Conflict("MariaDB was not restarted, because " + what + ". Try again once that has ended")
-	}
-	return restart()
-}
-
-func (a *Agent) restartTested(ctx context.Context, p rpc.Progress) error {
-	p("Testing the configuration of MariaDB")
-	if err := a.testMariaDB(ctx); err != nil {
-		return rpc.Failed("MariaDB was not restarted and goes on as before, because it would not start again: "+why(err), err)
-	}
-	return a.restartUnit(ctx, mariadbService, databaseRestart, p)
 }
 
 // restartUnit restarts a unit, or starts it, because somebody has asked for it, and makes sure

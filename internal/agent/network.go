@@ -64,6 +64,7 @@ type networkData struct {
 	FirstPort, LastPort            int
 	Private4, Private6, Translated string // see below
 	Platform                       string // ident.AzurePlatform, of which a site only reaches the name server
+	MariaDB                        int    // its port, or 0 if it is not installed
 	Secret4, Secret6               string // where clouds hand out secrets: link-local addresses, and ident.Metadata
 }
 
@@ -264,6 +265,16 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 	}
 	data := networkData{Names: map[int]ident.Domain{}, FirstUID: minUID, LastUID: maxUID, FirstPort: first, LastPort: last, Private4: private4, Private6: private6, Translated: translated,
 		Platform: ident.AzurePlatform.String(), Secret4: "169.254.0.0/16", Secret6: "fe80::/10"}
+	mariadb, err := a.isMarked(a.mariadbServer())
+	if err != nil {
+		return file{}, err
+	}
+	if !mariadb { // without the record it stays closed, and everybody gets his rules
+		mariadb, _ = a.isInstalled(a.mariadbServer())
+	}
+	if mariadb {
+		data.MariaDB = mariadbPort
+	}
 	for _, address := range ident.Metadata {
 		secrets := &data.Secret4
 		if address.Is6() {
@@ -281,6 +292,13 @@ func (a *Agent) networkFile(sites networkSites) (file, error) {
 	}
 	slices.SortFunc(data.Sites, func(a, b siteAccess) int { return a.UID - b.UID })
 	return file{path: networkRules, data: render("network.nft", data), mode: 0o600}, nil
+}
+
+// letsSitesReachMariaDB reports whether the present rules let every site reach MariaDB. Whatever is in the way of knowing that, to
+// make them anew says it.
+func (a *Agent) letsSitesReachMariaDB() bool {
+	rules, err := os.ReadFile(a.at(networkRules))
+	return err == nil && strings.Contains(string(rules), fmt.Sprintf("\t\tip daddr 127.0.0.1 tcp dport %d accept\n", mariadbPort))
 }
 
 // EnsureNetwork is ensureNetwork for the setup. It belongs into Exclusively, and returns what is wrong in words.

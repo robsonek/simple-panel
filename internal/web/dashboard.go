@@ -395,7 +395,8 @@ func withoutService(name string) (now, later texts.Text) {
 	case api.ServiceNginx:
 		return texts.Of("warnings.without_nginx"), texts.Of("warnings.later_without_nginx")
 	case api.ServiceMariaDB:
-		return texts.Of("warnings.without_mariadb"), texts.Of("warnings.later_without_mariadb")
+		server := api.MariaDB.String()
+		return texts.Of("warnings.without_database", "server", server), texts.Of("warnings.later_without_database", "server", server)
 	case api.ServiceFail2ban:
 		return texts.Of("warnings.without_fail2ban"), texts.Of("warnings.later_without_fail2ban")
 	case api.ServiceCron:
@@ -443,8 +444,8 @@ func (h *health) aboutServices(now time.Time) {
 				w.Text = texts.Of("warnings.service_replaced_text")
 				break
 			}
-			// The setup installs all of them, and a site has its own as long as it is enabled, so
-			// no other one is missing on purpose.
+			// The setup brings back all of them, a database server as soon as one was wanted, and a site has its own
+			// as long as it is enabled, so no other one is missing on purpose.
 			w.Key, w.Kind, w.Title, w.Text = "service-missing", "danger", texts.Of("warnings.service_missing", "service", name), without
 			if service.Site == nil {
 				w.Text = texts.Sentences(without, texts.Of("warnings.setup_installs"))

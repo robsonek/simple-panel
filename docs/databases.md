@@ -1,12 +1,13 @@
 # Databases
 
-The databases are MariaDB. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site.
+The databases are MariaDB. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site. MariaDB comes to the server with the first database, and then stays.
 
 ## Creating a database
 
 1. Open the site and go to **Databases**.
 2. Unfold **Add a database** if it is folded, enter a name and a user, and choose **Create**. Small letters, digits and `_` are possible, with a letter at the beginning.
-3. Copy the password now. The panel does not store it, and shows it only on this page.
+3. If the server does not have MariaDB yet, the next page asks whether to install it. Choose **Install MariaDB**, wait for the job, and go back from there: the form is filled in, so only choose **Create** once more.
+4. Copy the password now. The panel does not store it, and shows it only on this page.
 
 Your application needs these:
 

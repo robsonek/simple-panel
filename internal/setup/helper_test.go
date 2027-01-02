@@ -77,16 +77,20 @@ type host struct {
 
 	container string
 	packages  map[string]string // name to status
-	units     map[string]string // ActiveState, if not that of a service that runs
-	enabled   map[string]string // UnitFileState, if not "enabled"
-	fw        *firewalltest.Ufw // see somebody
-	sessions  []string          // what logind knows, such as "admin 192.0.2.9", or only a user for the console. The first one is 3
-	noLogind  bool
-	asked     bool // about a session that has ended since
-	dns       map[string][]netip.Addr
-	passwords map[string]string // set with chpasswd
-	accounts  []string          // of the panel
-	audited   []string          // in its audit log, by root
+	// wantedServers are those that the agent has installed. serverTrouble is why one cannot be brought back, and serverSilent
+	// what it says.
+	wantedServers               []agent.DatabaseServer
+	serverTrouble, serverSilent error
+	units                       map[string]string // ActiveState, if not that of a service that runs
+	enabled                     map[string]string // UnitFileState, if not "enabled"
+	fw                          *firewalltest.Ufw // see somebody
+	sessions                    []string          // what logind knows, such as "admin 192.0.2.9", or only a user for the console. The first one is 3
+	noLogind                    bool
+	asked                       bool // about a session that has ended since
+	dns                         map[string][]netip.Addr
+	passwords                   map[string]string // set with chpasswd
+	accounts                    []string          // of the panel
+	audited                     []string          // in its audit log, by root
 	// loaded is what services have read, by the name of the unit.
 	loaded map[string]string
 	// running has the files that sshd has read, and runs is what it does for everybody
@@ -277,7 +281,16 @@ func (h *host) start(root string) {
 		return nil
 	}
 	h.exclusively = func(_ context.Context, _ sysrun.Runner, change func() error) error { return change() }
-	h.spareMariaDB = h.exclusively
+	h.servers = func(sysrun.Runner) ([]agent.DatabaseServer, error) { return h.wantedServers, nil }
+	h.keepServers = func(_ context.Context, _ sysrun.Runner, p rpc.Progress) error {
+		for _, server := range h.wantedServers {
+			p(server.Kind.String() + " is installed and runs")
+			delete(h.units, server.Unit)
+			delete(h.enabled, server.Unit)
+		}
+		return h.serverTrouble
+	}
+	h.askServer = func(_ context.Context, _ sysrun.Runner, server agent.DatabaseServer) error { return h.serverSilent }
 	h.forPackages = func(_ context.Context, r sysrun.Runner) (apt.Runner, error) {
 		return sysruntest.Changer{Runner: r}, nil
 	}
@@ -679,11 +692,6 @@ func (h *host) program(c sysruntest.Call) (sysrun.Result, error) {
 		if strings.Contains(c.Stdin, "damaged") {
 			return exit(1, "", "stdin:1:9: syntax error")
 		}
-	case "/usr/bin/mariadb-admin":
-		if h.active("mariadb.service") != "active" {
-			return exit(1, "", "Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)")
-		}
-		return ok("mysqld is alive\n")
 	case "/usr/bin/simple-panel":
 		if c.As == nil {
 			h.t.Errorf("%s runs as root", line)
@@ -811,8 +819,6 @@ func (h *host) systemctl(args []string) (sysrun.Result, error) {
 			h.sshdListens(650, 0, "/usr/sbin/sshd", ports...)
 		case "nginx.service":
 			h.loaded[unit] = h.optional(panelConf) + h.optional(allowList) + h.optional(panelCertificate)
-		case "mariadb.service":
-			h.loaded[unit] = h.optional(mariadbConf)
 		case "fail2ban.service":
 			h.loaded[unit] = h.optional(jailConf)
 		}
@@ -840,7 +846,7 @@ func (h *host) touchSSH(at time.Time) {
 var ownPorts = []struct {
 	port    int
 	program string
-}{{80, "nginx"}, {443, "nginx"}, {3306, "mariadbd"}}
+}{{80, "nginx"}, {443, "nginx"}}
 
 func (h *host) active(unit string) string { return cmp.Or(h.units[unit], "active") }
 
@@ -850,7 +856,7 @@ func (h *host) serve(unit string) {
 	delete(h.units, unit)
 	h.jails = nil
 	for _, own := range ownPorts {
-		if map[string]string{"nginx.service": "nginx", "mariadb.service": "mariadbd"}[unit] != own.program {
+		if unit != own.program+".service" {
 			continue
 		}
 		address := fmt.Sprintf("%s:%04X", sshd.Loopback, own.port)

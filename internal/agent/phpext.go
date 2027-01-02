@@ -118,7 +118,7 @@ func (a *Agent) removePHPExtension(ctx context.Context, ref api.PHPExtensionRef,
 	case isReported(err):
 		return none, err
 	default:
-		if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+		if needed, ok := errors.AsType[databaseNeeded](err); ok {
 			return none, rpc.Conflict("It is not certain that " + what + " is gone, " + needed.because())
 		}
 		if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {

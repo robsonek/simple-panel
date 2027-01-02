@@ -43,7 +43,7 @@ func TestTheRecordsOfVersion080AreRead(t *testing.T) {
 	parsed(&shopDB, "shop")
 	parsed(&blogDB, "blog_user")
 	dbs, err := a.loadDatabases()
-	same("databases", dbs, databases{map[string]database{
+	same("databases", dbs, databases{Databases: map[string]database{
 		"shop": {Site: shop, User: shopDB, ID: "AAAAAAAAAAAAAAAAAAAAAAAAAA", Complete: true, Passwords: 3,
 			Remote: &remoteAccess{From: []netip.Prefix{office}, ReadOnly: true, Hash: "*" + strings.Repeat("A", 40), Passwords: 2}},
 		"blog": {Site: shop, User: blogDB, ID: "BBBBBBBBBBBBBBBBBBBBBBBBBB"},

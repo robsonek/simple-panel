@@ -24,9 +24,6 @@ func TestSetupSetsTheClockAndMakesSwap(t *testing.T) {
 	if lines := h.lines(); !h.hasSwap() || !slices.Contains(lines, mkswap+" --size 2G --file "+swapFile) || !slices.Contains(lines, setNTP) || h.packages["systemd-timesyncd"] != "" {
 		t.Errorf("ran %q", lines)
 	}
-	if conf := h.read(mariadbConf); !strings.Contains(conf, "\ninnodb_buffer_pool_size = 384M\n") { // a quarter of 1976 MB, in steps
-		t.Error(conf)
-	}
 	// A later run makes nothing twice.
 	did := len(h.lines())
 	h.mustSetup(answers())

@@ -36,6 +36,7 @@ type dbPanel struct {
 	list   map[string][]api.Database // by domain
 	silent bool
 	// See api.DBList.
+	absent           []api.DatabaseKind
 	certificate      string
 	certificateLater bool
 	// answer handles db.create and db.reset_password instead of returning
@@ -59,7 +60,8 @@ func newDBPanel(t *testing.T) *dbPanel {
 		answer := p.answer
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
-		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Certificate: p.certificate, CertificateLater: p.certificateLater, Connections: p.connections, NextConnections: p.next}
+		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Certificate: p.certificate, CertificateLater: p.certificateLater, Connections: p.connections, NextConnections: p.next,
+			NotInstalled: p.absent}
 		if op == api.OpDBOutside && p.outside != nil {
 			p.outside()
 		}
@@ -209,7 +211,7 @@ func TestDatabasesTab(t *testing.T) {
 		p.has("a.example", "shop", "a_example")
 		p.has("b.example", "secret_of_b")
 		page = p.get(path)
-		wantText(t, "list", page, "shop User shop_u , 48.0 KB New password : shop", "a_example User a_example_u , 48.0 KB", "and: Host localhost Port 3306 Socket /run/mysqld/mysqld.sock")
+		wantText(t, "list", page, "shop MariaDB , User shop_u , 48.0 KB New password : shop", "a_example MariaDB , User a_example_u , 48.0 KB", "and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock")
 		if strings.Contains(page.body, "secret_of_b") {
 			t.Error("another site's database is listed")
 		}
@@ -233,11 +235,7 @@ func TestCreateADatabase(t *testing.T) {
 	if n := strings.Count(res.body, dbPassword); n != 1 {
 		t.Errorf("the password is on the page %d times", n)
 	}
-	wantText(t, "password", res, "Host localhost", "Port 3306", "Socket /run/mysqld/mysqld.sock",
-		"Database shop", "User clerk", "Password "+dbPassword, "does not store", "New password")
-	if n := strings.Count(res.text(), "/run/mysqld/mysqld.sock"); n != 1 {
-		t.Errorf("the socket is there %d times", n)
-	}
+	wantText(t, "password", res, "Host localhost", "Port 3306", "Database shop", "User clerk", "Password "+dbPassword, "does not store")
 	if strings.Contains(res.body, "hx-get") {
 		t.Error("the page would load again by itself")
 	}
@@ -390,11 +388,11 @@ func TestAnUnfinishedDatabaseSaysSo(t *testing.T) {
 	p.mu.Lock()
 	p.list["a.example"][0].Unfinished, p.list["a.example"][0].Missing = false, true
 	p.mu.Unlock()
-	wantText(t, "missing", p.get(path), "Missing MariaDB does not have it any more. New password creates it again, empty. With its data, it comes back from a backup .")
+	wantText(t, "missing", p.get(path), "Missing MariaDB does not have it any more. New password creates it again, empty, and its data comes back from a backup .")
 	p.mu.Lock()
 	p.silent = true
 	p.mu.Unlock()
-	wantText(t, "silent", p.get(path), "MariaDB does not answer, so it is not known whether these databases are complete.", "Go to Server")
+	wantText(t, "silent", p.get(path), "MariaDB does not answer, so it is not known whether its databases are complete.", "Go to Server")
 }
 
 // A database can be created after somebody has read what the deletion of the site deletes.
@@ -431,7 +429,7 @@ func TestDatabasesOfAWorkingSite(t *testing.T) {
 		if fields := page.form(action); len(fields) != 0 {
 			t.Errorf("%s can be used: %v", action, fields)
 		}
-		res := p.post(action, "version", p.version(), "new_name", "x", "new_user", "x", "name", "shop", "database", "shop id-shop", "confirm_name", "shop", codeField, p.code())
+		res := p.post(action, "version", p.version(), "kind", "mariadb", "new_name", "x", "new_user", "x", "name", "shop", "database", "shop id-shop", "confirm_name", "shop", codeField, p.code())
 		if res.StatusCode != 409 || !strings.Contains(res.text(), "has not ended yet") {
 			t.Errorf("%s: %d %s", action, res.StatusCode, res.text())
 		}
@@ -601,7 +599,7 @@ func TestTheTabTellsTheConnections(t *testing.T) {
 		t.Errorf("one more changes nothing: %s", page.text())
 	}
 	p.next = 66
-	wantText(t, "before the third", p.get(path), "With one more database, each user of a database of this site can only have 66 connections at once. Now it is 75.")
+	wantText(t, "before the third", p.get(path), "With one more database in MariaDB, each user of such a database of this site can only have 66 connections at once. Now it is 75.")
 }
 
 // change is for what the agent says about the only database of a.example.
@@ -634,11 +632,12 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"CertificateLater": {func(p *dbPanel) {
 				p.list["a.example"][0].Remote, p.certificateLater = &api.RemoteAccess{From: networks("203.0.113.9")}, true
 			}, "CA certificate Available after the next restart of MariaDB"},
+			"NotInstalled":    {func(p *dbPanel) { p.absent = []api.DatabaseKind{api.MariaDB} }, "Not installed yet: the next page asks about it."},
 			"Connections":     {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
 			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},
 		},
 		reflect.TypeFor[api.Database](): {
-			"Name": {}, "User": {}, "ID": {}, "Passwords": {},
+			"Name": {}, "User": {}, "Kind": {}, "ID": {}, "Passwords": {},
 			"Remote": db(func(db *api.Database) {
 				db.Remote = &api.RemoteAccess{From: networks("203.0.113.9"), Trouble: api.RemoteNoFirewall}
 			}, "The firewall is off or lets everybody in."),
@@ -658,6 +657,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			p := newDBPanel(t)
 			_, path, _ := p.open("a.example", "kind", "static")
 			p.has("a.example", "shop")
+			p.connections, p.next = 75, 75
 			if text := p.get(path).text(); strings.Contains(text, field.says) {
 				t.Errorf("%s: said without a reason: %s", of.Field(i).Name, text)
 			}
@@ -692,7 +692,7 @@ func TestADeletionThatWaitsIsShown(t *testing.T) {
 	}
 	job := jobs[0]
 	page := p.get(path)
-	wantText(t, "waiting", page, "shop User shop_u , 48.0 KB Being deleted Show progress : shop blog")
+	wantText(t, "waiting", page, "shop MariaDB , User shop_u , 48.0 KB Being deleted Show progress : shop blog")
 	if !strings.Contains(page.body, fmt.Sprintf(`href="/jobs/%d"`, job.ID)) {
 		t.Error("no way to the job")
 	}
@@ -714,7 +714,7 @@ func TestADeletionThatWaitsIsShown(t *testing.T) {
 	}
 	page = p.get(path)
 	const failed = "Not deleted The last deletion failed or was interrupted. Its user may be gone, and programs are refused then. Delete it again, or choose New password to keep it."
-	wantText(t, "failed", page, "shop User shop_u , 48.0 KB "+failed+" New password : shop blog User blog_u , 48.0 KB New password : blog")
+	wantText(t, "failed", page, "shop MariaDB , User shop_u , 48.0 KB "+failed+" New password : shop blog MariaDB , User blog_u , 48.0 KB New password : blog")
 	if strings.Contains(page.text(), "Being deleted") || !belowHeader(t, page).hasLink(fmt.Sprintf("/jobs/%d", job.ID)) {
 		t.Errorf("failed: %s", page.text())
 	}
@@ -747,9 +747,9 @@ func TestADeletionThatWaitsIsShown(t *testing.T) {
 	reset("shop")
 	p.agentHas(func() { p.answer = nil })
 	reset("blog")
-	wantText(t, "a new password that failed", p.get(path), "shop User shop_u , 48.0 KB "+failed)
+	wantText(t, "a new password that failed", p.get(path), "shop MariaDB , User shop_u , 48.0 KB "+failed)
 	reset("shop")
-	wantText(t, "repaired", p.get(path), "shop User shop_u , 48.0 KB New password : shop blog User blog_u , 48.0 KB New password : blog")
+	wantText(t, "repaired", p.get(path), "shop MariaDB , User shop_u , 48.0 KB New password : shop blog MariaDB , User blog_u , 48.0 KB New password : blog")
 }
 
 // Somebody can have opened the tab before the deletion was asked for.
@@ -847,7 +847,7 @@ func TestWhatIsUnfoldedOnTheDatabasesTab(t *testing.T) {
 	want("without a database", page, "add")
 	p.has("a.example", "shop")
 	want("with one", p.get(path))
-	want("a bad name", p.post(path, "version", p.version(), "new_name", "!", "new_user", "x"), "add")
+	want("a bad name", p.post(path, "version", p.version(), "kind", "mariadb", "new_name", "!", "new_user", "x"), "add")
 	want("not deleted", p.post(path+"/delete", "version", p.version(), "database", "shop id-shop", "confirm_name", "x"), "delete")
 
 	p.agentHas(func() { p.list["a.example"] = nil })
@@ -947,7 +947,7 @@ func TestTheDatabasesTabInAnotherLanguage(t *testing.T) {
 		version := p.version()
 		pages := []response{p.get(path)}
 		for _, form := range [][]string{
-			{""}, {"", "new_name", "!", "new_user", "!"}, {"", "new_name", "a_example", "new_user", "a_example"}, {"", "version", "99"},
+			{""}, {"", "kind", "mariadb", "new_name", "!", "new_user", "!"}, {"", "kind", "mariadb", "new_name", "a_example", "new_user", "a_example"}, {"", "version", "99"},
 			{"/password"}, {"/password", "name", "shop"}, {"/password", "name", "shop", "id", "id-shop", "passwords", "3"}, {"/password", "name", "shop", "id", "x", "passwords", "3"},
 			{"/password", "name", "gone", "id", "x", "passwords", "3"}, {"/delete"}, {"/delete", "database", "shop id-shop"}, {"/delete", "database", "shop x"}, {"/delete", "database", "gone x"},
 			{"/delete", "version", "99"},
@@ -1079,7 +1079,7 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 		t.Error("no way to the tab SSH")
 	}
 	made := p.submit(path, page.form(path))
-	if got := copied(t, made); !slices.Equal(got, slices.Concat([]string{dbPassword}, ssh, []string{tunnel})) {
+	if got := copied(t, made); !slices.Equal(got, slices.Concat([]string{dbPassword, "a_example", "a_example", "localhost", "3306"}, ssh, []string{tunnel})) {
 		t.Errorf("after a creation: %q", got)
 	}
 	p.has("a.example", "shop")

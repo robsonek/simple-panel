@@ -1,7 +1,9 @@
 package web
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,5 +265,26 @@ func TestNothingIsWellBecauseSomethingIsMissing(t *testing.T) {
 	}
 	for name, one := range doubtsElsewhere {
 		check(name, one)
+	}
+}
+
+// A server that has no MariaDB yet is as it is to be: no page names it, and nothing is unknown.
+func TestAServerWithoutMariaDBIsCalm(t *testing.T) {
+	p := calmServer(t)
+	of := func(name string) bool { return strings.EqualFold(name, api.ServiceMariaDB) }
+	p.services.Services = slices.DeleteFunc(p.services.Services, func(s api.ServiceState) bool { return of(s.Name) })
+	p.updates.Sources = slices.DeleteFunc(p.updates.Sources, func(s api.UpdateSource) bool { return of(s.Name) })
+	p.usage = func(all *api.DiskUsage) {
+		all.Uses = slices.DeleteFunc(all.Uses, func(u api.DiskUse) bool { return of(u.Name) })
+	}
+	wantText(t, "the page Server", p.get("/server"), calmUpdates, calmAutomatic, calmPHP, calmAdvice)
+	wantText(t, "the dashboard", p.get("/"), "Everything that the panel checks is in order.")
+	for path, name := range map[string]string{"/": "MariaDB", "/server": "MariaDB", "/server/disk": "MariaDB itself"} {
+		if text := p.get(path).text(); strings.Contains(text, name) {
+			t.Errorf("%s names it: %s", path, text)
+		}
+	}
+	if r := p.serverReport(); r.ExitCode() != 0 || len(r.Problems)+len(r.Unknown) > 0 || strings.Contains(strings.ToLower(fmt.Sprintf("%+v", r)), "mariadb") {
+		t.Errorf("the report: %+v", r)
 	}
 }

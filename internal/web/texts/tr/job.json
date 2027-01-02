@@ -27,7 +27,7 @@
   "same_site": "İkisi de {domain} sitesiyle ilgili.",
   "same_version": "İkisi de PHP {version} ile ilgili.",
   "runs_alone": "Birinin tek başına çalışması gerekiyor, örneğin sunucunun yeniden başlatılması.",
-  "stops_databases": "Birine MariaDB gerekiyor, diğeri ise onu durdurabilir.",
+  "stops_databases": "Birine bir veritabanı gerekiyor, diğeri ise onu durdurabilir.",
   "one_package_job": "Paketleri aynı anda yalnızca bir işlem değiştirebilir ve bu sırada hiçbir hizmet yeniden başlatılmaz.",
   "php_is_updated": "PHP paketleri güncelleniyor.",
   "one_change": "Sunucu aynı anda tek bir değişiklik yapar.",
@@ -36,6 +36,7 @@
   "go_to_page": "{page} sayfasına git",
   "go_to_site": "{domain} sitesine git",
   "go_to_tab": "{domain}: {tab} sekmesi",
+  "create_database": "{name} veritabanını oluştur",
   "go_to_backups": "{domain}: yedekler",
   "go_to_program": "{name} programına git",
   "show_output": "Çıktıyı göster"

@@ -66,6 +66,10 @@ const (
 
 	// CodeInForce means that something went wrong, but what the request asks for is in force, see InForce.
 	CodeInForce = "in_force"
+
+	// CodeNoServer means that the server for this kind of databases is not installed. Otherwise the request is fine, and nothing
+	// was changed.
+	CodeNoServer = "no_server"
 )
 
 // Error is an error reported by the agent. Its message is meant for the user.

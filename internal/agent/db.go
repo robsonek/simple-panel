@@ -27,6 +27,10 @@ import (
 // The databases of sites are in MariaDB, which root reaches through its socket
 // without a password. Statements go to the client on its standard input.
 //
+// The record says the kind of each. Whatever asks or tells MariaDB about the
+// databases of a site or of all takes only its own, by ofKind: a name that it does not
+// know would count as lost, or be that of a database that somebody else has made.
+//
 // What a site may do with a database is all on that database and nothing
 // elsewhere. Which site has which database and user is recorded in
 // databasesPath, and the agent changes and deletes only what is recorded there,
@@ -38,7 +42,7 @@ const (
 
 	// maxDBConnections is how many connections one database user can have at
 	// once: one site must not use up those of MariaDB, which all sites share and
-	// of which the setup allows 400. MariaDB counts those over the socket and over
+	// of which the panel allows 400. MariaDB counts those over the socket and over
 	// 127.0.0.1 together.
 	maxDBConnections = 75
 
@@ -72,18 +76,22 @@ const (
 )
 
 // databases is the record of the databases of all sites, by name.
-type databases struct{ Databases map[string]database }
+type databases struct {
+	Databases map[string]database
+	part      bool // see ofKind
+}
 
 type database struct {
 	Site ident.Domain
 	User ident.DBName
+	Kind api.DatabaseKind `json:",omitempty"`
 	// ID tells it from any other database that had its name before or has it later.
 	ID string
-	// Complete: MariaDB has everything. An entry is written before anything is
+	// Complete: its server has everything. An entry is written before anything is
 	// created and removed after everything of it is gone, so it is known at every
 	// moment of its existence.
 	Complete bool
-	// Passwords is how many were asked for. It is written before MariaDB gets a new one, so
+	// Passwords is how many were asked for. It is written before the server gets a new one, so
 	// no request, which names it, can ever run twice.
 	Passwords int
 	// Remote is about the access from other addresses, or nil if there never was one.
@@ -113,11 +121,34 @@ func (a *Agent) loadDatabases() (databases, error) {
 }
 
 func (a *Agent) saveDatabases(dbs databases) error {
+	if dbs.part {
+		return errors.New("the record of the databases was to be written without those of the other kind")
+	}
 	data, err := json.MarshalIndent(dbs, "", "  ")
 	if err != nil {
 		return err
 	}
 	return a.writeFile(file{path: databasesPath, data: append(data, '\n'), mode: 0o600})
+}
+
+// ofKind returns the databases of one kind, only to read: what changes there is not in the record, and it cannot be saved.
+func (d databases) ofKind(k api.DatabaseKind) databases {
+	some := databases{Databases: map[string]database{}, part: true}
+	for name, db := range d.Databases {
+		if db.Kind == k {
+			some.Databases[name] = db
+		}
+	}
+	return some
+}
+
+// needServer refuses if the server for a kind of databases is not there.
+func (a *Agent) needServer(kind api.DatabaseKind) error {
+	there, err := a.isInstalled(a.serverOf(kind))
+	if err == nil && !there {
+		err = &rpc.Error{Code: rpc.CodeNoServer, Message: kind.String() + " is not installed on this server"}
+	}
+	return err
 }
 
 // of returns the names of the databases of a site, sorted.
@@ -293,6 +324,15 @@ func nativeHash(password string) string {
 // The database is only created if it is missing.
 func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.DBSecret, error) {
 	db := dbs.Databases[name]
+	if err := a.needServer(db.Kind); err != nil {
+		return api.DBSecret{}, err
+	}
+	if a.letsSitesReachMariaDB() {
+		// As for each one but the first. The rules are made from the records of all sites, and a damaged one of another site is no
+		// reason to give nobody a password.
+	} else if err := a.openWithLock(ctx); err != nil {
+		return api.DBSecret{}, rpc.Failed("nothing was changed, because the rules for what sites reach in the network do not let them reach MariaDB yet", err)
+	}
 	there, err := a.existing(ctx, dbSetLockWait, name, nil)
 	if err != nil {
 		return api.DBSecret{}, rpc.Failed("cannot ask MariaDB, so nothing was changed", err)
@@ -307,7 +347,7 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 	_, err = a.runSQL(ctx, dbSetLockWait,
 		// With the password from the start: without one, anybody could log in.
 		"CREATE USER IF NOT EXISTS "+accountsOf(db.User, identified),
-		"ALTER USER "+accountsOf(db.User, identified)+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(dbs.users(db.Site))),
+		"ALTER USER "+accountsOf(db.User, identified)+" WITH MAX_USER_CONNECTIONS "+strconv.Itoa(connectionsEach(dbs.ofKind(api.MariaDB).users(db.Site))),
 		"GRANT ALL PRIVILEGES ON "+grantPattern(name)+".* TO "+accountsOf(db.User, ""),
 		"KILL CONNECTION USER "+quoteName(db.User.String()),
 	)
@@ -327,7 +367,7 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 			return api.DBSecret{}, rpc.Failed("the database is there, but the panel cannot write its record of the databases, a new password finishes that", err)
 		}
 	}
-	if dbs.users(db.Site) > fullShares {
+	if dbs.ofKind(api.MariaDB).users(db.Site) > fullShares {
 		a.shareConnections(ctx, dbs, db.Site)
 	}
 	return api.DBSecret{Password: password}, nil
@@ -337,17 +377,18 @@ func (a *Agent) provision(ctx context.Context, dbs databases, name string) (api.
 const fullShares = maxSiteConnections / maxDBConnections
 
 // connectionsEach returns how many connections each user can have at once if a site has n
-// databases. MariaDB has no limit for several users together.
+// databases of MariaDB, which has no limit for several users together.
 func connectionsEach(n int) int {
 	return max(1, min(maxDBConnections, maxSiteConnections/max(1, n)))
 }
 
-// shareConnections gives every database user of a site the same part of its connections. It
+// shareConnections gives every user of MariaDB of a site the same part of its connections. It
 // changes neither passwords nor what is connected. If it fails, the site has its databases
 // nevertheless, and the next change or start of the agent tries again.
 func (a *Agent) shareConnections(ctx context.Context, dbs databases, site ident.Domain) {
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
+	dbs = dbs.ofKind(api.MariaDB)
 	names := dbs.of(site)
 	if len(names) == 0 {
 		return
@@ -397,12 +438,12 @@ func (a *Agent) manyDatabases() ([]ident.Domain, error) {
 	if err != nil {
 		return nil, err
 	}
-	count := dbs.usersOfSites()
+	count := dbs.ofKind(api.MariaDB).usersOfSites()
 	maps.DeleteFunc(count, func(_ ident.Domain, n int) bool { return n <= fullShares })
 	return slices.Collect(maps.Keys(count)), nil
 }
 
-// MariaDBConf is the configuration of MariaDB, which the setup writes: see MariaDBConfig.
+// MariaDBConf is the configuration of MariaDB, see MariaDBConfig. It is there as soon as the panel installs MariaDB.
 const (
 	MariaDBConf    = "/etc/mysql/mariadb.conf.d/90-simple-panel.cnf"
 	maxConnections = 400
@@ -468,27 +509,30 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	switch {
 	case !ok:
 		if n := len(dbs.of(req.Site)); n >= api.MaxSiteDatabases {
-			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections to MariaDB that the site can have. Delete one that nobody needs", a.called(req.Site), n, api.MaxSiteDatabases))
+			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections that the site can have. Delete one that nobody needs", a.called(req.Site), n, api.MaxSiteDatabases))
 		}
 		for _, other := range dbs.Databases {
 			if other.User == req.User {
 				return none, exists("user", req.User)
 			}
 		}
+		if err := a.needServer(req.Kind); err != nil {
+			return none, err
+		}
 		there, err := a.existing(ctx, dbSetLockWait, name, &req.User)
 		switch {
 		case err != nil:
-			return none, rpc.Failed("cannot ask MariaDB, so nothing was created", err)
+			return none, rpc.Failed("cannot ask "+req.Kind.String()+", so nothing was created", err)
 		case strings.Contains(there, "database"):
 			return none, exists("database", req.Name)
 		case strings.Contains(there, "user"):
 			return none, exists("user", req.User)
 		}
-		dbs.Databases[name] = database{Site: req.Site, User: req.User, ID: rand.Text()}
+		dbs.Databases[name] = database{Site: req.Site, User: req.User, Kind: req.Kind, ID: rand.Text()}
 		if err := a.saveDatabases(dbs); err != nil {
 			return none, err
 		}
-	case db.Site != req.Site || db.User != req.User:
+	case db.Site != req.Site || db.User != req.User || db.Kind != req.Kind:
 		return none, exists("database", req.Name)
 	case db.Complete:
 		return none, rpc.Conflict(fmt.Sprintf("the database %s already exists, give it a new password if you do not have it", name))
@@ -549,16 +593,7 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 	db, ok := dbs.Databases[req.Name.String()]
 	switch {
 	case !ok:
-		ctx, cancel := context.WithTimeout(ctx, dbDropTimeout)
-		defer cancel()
-		there, err := a.existing(ctx, dbDropLockWait, req.Name.String(), nil)
-		if err != nil {
-			return none, rpc.Failed("cannot ask MariaDB, so nothing was deleted", err)
-		}
-		if there != "" {
-			return none, a.noDatabase(req.Site, req.Name) // somebody else has made it
-		}
-		return none, nil // gone already
+		return none, nil // gone already. One with this name that the record does not have is not the one that is meant
 	case db.Site != req.Site:
 		return none, a.noDatabase(req.Site, req.Name)
 	case db.ID != req.ID:
@@ -640,49 +675,72 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	if err != nil {
 		return list, err
 	}
-	var literals []string
+	for _, s := range a.databaseServers() {
+		if there, err := a.isInstalled(s); err != nil {
+			return list, err
+		} else if !there {
+			list.NotInstalled = append(list.NotInstalled, s.kind)
+		}
+	}
 	for _, name := range dbs.of(ref.Domain) {
 		n, err := ident.ParseDBName(name)
 		if err != nil {
 			return list, fmt.Errorf("%s: %w", databasesPath, err)
 		}
 		db := dbs.Databases[name]
-		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, ID: db.ID, Passwords: db.Passwords, Unfinished: !db.Complete})
-		literals = append(literals, sqlString(name))
+		list.Databases = append(list.Databases, api.Database{Name: n, User: db.User, Kind: db.Kind, ID: db.ID, Passwords: db.Passwords, Size: -1, Unfinished: !db.Complete})
 	}
-	list.Connections, list.NextConnections = connectionsEach(dbs.users(ref.Domain)), connectionsEach(dbs.users(ref.Domain)+1)
-	if len(literals) == 0 {
-		return list, nil
+	users := dbs.ofKind(api.MariaDB).users(ref.Domain)
+	list.Connections, list.NextConnections = connectionsEach(users), connectionsEach(users+1)
+	if len(list.Databases) > 0 {
+		a.askAboutMariaDB(ctx, dbs.ofKind(api.MariaDB), ref.Domain, &list)
 	}
+	return list, nil
+}
+
+// askAboutMariaDB fills in what only MariaDB knows about its databases in a list.
+func (a *Agent) askAboutMariaDB(ctx context.Context, dbs databases, site ident.Domain, list *api.DBList) {
 	ctx, cancel := context.WithTimeout(ctx, dbSizeTimeout)
 	defer cancel()
+	var literals []string
+	for _, name := range dbs.of(site) {
+		literals = append(literals, sqlString(name))
+	}
 	out, err := a.runSQL(ctx, dbSetLockWait, "SELECT s.schema_name, COALESCE(SUM(COALESCE(t.data_length, 0) + COALESCE(t.index_length, 0)), 0) "+
 		"FROM information_schema.schemata s LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name "+
 		"WHERE s.schema_name IN ("+strings.Join(literals, ", ")+") GROUP BY s.schema_name")
 	if err != nil {
-		slog.Warn("cannot tell the sizes of databases", "site", ref.Domain.String(), "error", err)
+		slog.Warn("cannot tell the sizes of databases", "site", site.String(), "error", err)
 		list.Silent = true
-	}
-	sizes := map[string]int64{}
-	for line := range strings.Lines(out) {
-		name, size, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		sizes[name], _ = strconv.ParseInt(size, 10, 64)
-	}
-	for i := range list.Databases {
-		db := &list.Databases[i]
-		size, there := sizes[db.Name.String()]
-		if db.Size = size; err != nil || !there {
-			db.Size = -1
+	} else {
+		sizes := map[string]int64{}
+		for line := range strings.Lines(out) {
+			name, size, _ := strings.Cut(strings.TrimSpace(line), "\t")
+			sizes[name], _ = strconv.ParseInt(size, 10, 64)
 		}
-		db.Missing = err == nil && !there && !db.Unfinished
+		fillIn(list.Databases, api.MariaDB, sizes)
 	}
-	a.describeRemote(ctx, dbs, ref.Domain, list.Databases)
-	if !list.Silent && slices.Contains(dbs.openSites(), ref.Domain) {
+	a.describeRemote(ctx, dbs, site, list.Databases)
+	if !list.Silent && slices.Contains(dbs.openSites(), site) {
 		public, source, err := a.shownCertificate(ctx)
 		if err != nil {
 			slog.Warn("cannot tell which certificate MariaDB shows", "error", err)
 		}
 		list.Silent, list.Certificate, list.CertificateLater = err != nil, public, err == nil && source == ""
 	}
-	return list, nil
+}
+
+// fillIn says how large the databases of a kind are, and that those are missing that their server has not named.
+func fillIn(list []api.Database, kind api.DatabaseKind, sizes map[string]int64) {
+	for i := range list {
+		db := &list[i]
+		if db.Kind != kind {
+			continue
+		}
+		if size, there := sizes[db.Name.String()]; there {
+			db.Size = size
+		} else {
+			db.Missing = !db.Unfinished
+		}
+	}
 }

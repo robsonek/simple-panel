@@ -155,6 +155,8 @@ type Agent struct {
 	owner func(uid, gid int) (int, int)
 	// write is sysrun.WriteFile, for the files and records of writeFile.
 	write func(path string, data []byte, mode fs.FileMode, uid, gid int) error
+	// unlink is os.Remove, for what remove removes.
+	unlink func(path string) error
 	// setTime is os.Chtimes, for what cron is told.
 	setTime func(path string, accessed, changed time.Time) error
 
@@ -213,7 +215,7 @@ func New(r sysrun.Runner) *Agent {
 		addresses: publicAddresses, interfaces: allAddresses, mainAddress: MainAddress, fetch: fetchFrom, askEdge: askEdge, download: download, now: time.Now, greeting: sshd.Greeting, space: spaceLeft,
 		disk: diskOf, packages: realPackages(),
 		usage: usageKeeper{records: map[string]*usageRecord{}, wake: make(chan struct{}, 1)}, said: map[ident.Domain]string{}, saidSSH: map[string]string{}, sshPending: true, uncertain: map[string]bool{}, changed: sshd.Changed,
-		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile, setTime: os.Chtimes,
+		owner: func(uid, gid int) (int, int) { return uid, gid }, launched: time.Now(), write: sysrun.WriteFile, unlink: os.Remove, setTime: os.Chtimes,
 	}
 	a.lookup = a.lookupAddresses
 	a.asNginx = a.addressesForNginx
@@ -273,6 +275,8 @@ func (a *Agent) Register(s *rpc.Server) {
 	rpc.HandleRead(s, api.OpDBList, a.listDatabases)
 	rpc.HandleRead(s, api.OpDBOutside, a.outsideDatabases)
 	rpc.HandleLong(s, api.OpDBRemote, a.changeRemote)
+	// It takes its locks itself.
+	rpc.HandleLong(s, api.OpDBInstall, a.installDatabaseServer)
 	rpc.Handle(s, api.OpDBRemotePassword, exclusivelyWithin(a, dbChangeWait, a.resetRemotePassword))
 	rpc.Handle(s, api.OpCronApply, exclusively(a, a.applyCron))
 	rpc.Handle(s, api.OpCronRun, exclusively(a, a.runCron))
@@ -537,7 +541,7 @@ func (a *Agent) writeDue(f file) error {
 
 // remove deletes a file. It is not an error if there is none.
 func (a *Agent) remove(path string) error {
-	if err := os.Remove(a.at(path)); errors.Is(err, fs.ErrNotExist) {
+	if err := a.unlink(a.at(path)); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
 		return err

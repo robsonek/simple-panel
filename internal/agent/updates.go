@@ -155,15 +155,21 @@ func (a *Agent) updateRepos() (repos []apt.Repo, manual []string, unclear string
 	return repos, manual, unclear, err
 }
 
-// upstream returns the repositories of others that the server has: those of the setup, and that of Redis
-// once a site has wanted it.
+// upstream returns the repositories of others that the server has or needs: those of the setup, and those of apt.Wanted
+// that a site has wanted something of.
 func (a *Agent) upstream() ([]apt.Repo, error) {
 	repos := slices.Clone(apt.Upstream)
-	ok, err := a.hasRedisRepo()
-	if ok {
-		repos = append(repos, apt.Redis)
+	servers, _ := a.installedServers() // whoever is missing there has its files below, and the look at the files says what is wrong
+	for _, repo := range apt.Wanted {
+		ok, err := a.hasRepo(repo)
+		if err != nil {
+			return nil, err
+		}
+		if ok || slices.ContainsFunc(servers, func(s databaseServer) bool { return s.repo.Name == repo.Name }) {
+			repos = append(repos, repo)
+		}
 	}
-	return repos, err
+	return repos, nil
 }
 
 // KeepUpdates reads the lists of packages again every few hours and renews the keys of the
@@ -222,7 +228,7 @@ func (a *Agent) tendUpdates(ctx context.Context) error {
 	}
 	if a.due(record.Keys, every) {
 		problems, old, err := a.renewKeys(ctx)
-		if _, ok := errors.AsType[mariaDBNeeded](err); ok {
+		if _, ok := errors.AsType[databaseNeeded](err); ok {
 			// Nothing is wrong with the repository, and the next look tries it again.
 			slog.Info("looking at the keys of the repositories later", "reason", err)
 		} else if err != nil {
@@ -351,7 +357,7 @@ func (a *Agent) noteWaiting(pending apt.Pending) error {
 
 // renewKeys calls RenewRepo for the repositories of others. One whose files somebody has
 // changed is left alone: the setup would write them again, and that has to be asked for. old are
-// the keys that end soon. The error is mariaDBNeeded if something first has to be finished for which
+// the keys that end soon. The error is databaseNeeded if something first has to be finished for which
 // MariaDB would restart.
 func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, old map[string]apt.Key, err error) {
 	old = map[string]apt.Key{}
@@ -375,7 +381,7 @@ func (a *Agent) renewKeys(ctx context.Context) (problems []api.SourceProblem, ol
 			if ctx.Err() != nil {
 				return nil, nil, ctx.Err()
 			}
-			if _, ok := errors.AsType[mariaDBNeeded](err); ok {
+			if _, ok := errors.AsType[databaseNeeded](err); ok {
 				return nil, nil, err
 			}
 			slog.Error("a repository of packages cannot be used", "repository", repo.Name, "error", err)
@@ -990,8 +996,8 @@ func (a *Agent) upgradeSources(ctx context.Context, run *updatesRun, p rpc.Progr
 	for _, u := range chosen {
 		names = append(names, u.Name)
 	}
-	listed, err = a.sparesMariaDB(ctx, names, listed)
-	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+	listed, err = a.sparesDatabases(ctx, names, listed)
+	if needed, ok := errors.AsType[databaseNeeded](err); ok {
 		return rpc.Conflict("The updates were not installed, " + needed.because() + ", or install the others alone")
 	} else if err != nil {
 		return err
@@ -1047,8 +1053,8 @@ func (a *Agent) finishPackages(ctx context.Context, sources []string, listed []a
 			names = append(names, u.Name)
 		}
 	}
-	listed, err = a.sparesMariaDB(ctx, names, listed)
-	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+	listed, err = a.sparesDatabases(ctx, names, listed)
+	if needed, ok := errors.AsType[databaseNeeded](err); ok {
 		return rpc.Conflict("What an earlier installation has left is not finished, " + needed.because())
 	} else if err != nil {
 		return err

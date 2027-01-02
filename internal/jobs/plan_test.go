@@ -51,6 +51,7 @@ func TestPlan(t *testing.T) {
 		restart  = job(api.OpProgramRestart, `{"Site":"b.test","Name":"queue"}`)
 		drop     = job(api.OpDBDrop, `{"Site":"d.test","Name":"shop","ID":"x"}`)
 		open     = job(api.OpDBRemote, `{"Site":"e.test","Name":"shop","ID":"x","From":["192.0.2.7/32"],"Restart":true}`)
+		server   = job(api.OpDBInstall, `{"Kind":""}`)
 		closing  = job(api.OpDBRemote, `{"Site":"f.test","Name":"shop","ID":"x","Off":true}`)
 	)
 	seen := map[Reason]bool{}
@@ -90,6 +91,7 @@ func TestPlan(t *testing.T) {
 		"a database is not deleted during its updates":         {[]store.Job{run(database), drop, static}, "r 1 s"},
 		"MariaDB is restarted to open a database":              {[]store.Job{run(open), static, drop, nginx, closing}, "r s 1 1 1"},
 		"it waits for what needs MariaDB":                      {[]store.Job{run(restoreA), open, closing}, "r 1 2"},
+		"a server is installed next to a restore":              {[]store.Job{run(restoreA), server, look, static}, "r s 2 s"},
 		"a database is closed at any time":                     {[]store.Job{run(restoreA), nginx, closing, applyB}, "r s s s"},
 		"nobody knows what it needs, so it runs alone":         {[]store.Job{run(restoreA), unread, applyB}, "r 1 2"},
 		"nothing runs during a restart":                        {[]store.Job{run(reboot), applyA, restoreA}, "r 1 1"},

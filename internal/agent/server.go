@@ -367,7 +367,7 @@ func (a *Agent) mayReboot(ctx context.Context) (release func(), err error) {
 			releaseAll()
 		}
 	}()
-	restart, what, err := a.holdMariaDB(ctx)
+	restart, what, err := a.holdDatabases(ctx)
 	if restart != nil {
 		held = append(held, restart)
 	}

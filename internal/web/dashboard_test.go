@@ -264,7 +264,7 @@ func serverTroubles() []serverTrouble {
 		}, "/server", []string{"nginx still runs the program from before an update", "nginx rejected the configuration: <b>.", "4 Mar 2026, 05:06 UTC", "every 15 minutes"}},
 		{"service that is off", func(p *serverPanel, _ store.Site) { p.services.Services[2].State = api.ServiceOff }, "/server", []string{"fail2ban", "turned off"}},
 		{"service that does not start again", func(p *serverPanel, _ store.Site) { p.services.Services[1].Disabled = true }, "/server", []string{"MariaDB", "does not start again with the server"}},
-		{"a missing service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceMissing }, "/server", []string{"MariaDB is not installed", "sites have no database", "sudo simple-panel setup"}},
+		{"a missing service", func(p *serverPanel, _ store.Site) { p.services.Services[1].State = api.ServiceMissing }, "/server", []string{"MariaDB is not installed", "no site reaches its databases on MariaDB", "sudo simple-panel setup"}},
 		{"another cron", func(p *serverPanel, _ store.Site) {
 			p.services.Services[3].State, p.services.Services[3].Instead = api.ServiceMissing, "cronie"
 		}, "/server", []string{"cron was replaced by cronie", "cannot tell whether they do", "sudo apt-get install cron"}},

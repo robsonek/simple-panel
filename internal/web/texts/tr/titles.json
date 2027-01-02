@@ -14,6 +14,7 @@
   "cron_run": "{site} sitesinin bir cron görevini şimdi çalıştırma",
   "cron_stop": "{site} sitesinin bir cron görevini durdurma",
   "cron_change": "{site} sitesinin cron görevlerini değiştirme",
+  "database_server": "{server} kurma",
   "database_delete": "{site} sitesinin {name} veritabanını silme",
   "direct_on": "{site} sitesinin {name} veritabanına doğrudan erişimi açma",
   "direct_change": "{site} sitesinin {name} veritabanına doğrudan erişimi değiştirme",

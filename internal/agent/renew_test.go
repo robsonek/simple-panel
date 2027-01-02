@@ -26,8 +26,7 @@ func installed(t *testing.T, sites ...api.SiteSpec) *server {
 	s.running[nginxService], s.running[fail2banService], s.running[mariadbService] = true, true, true
 	s.write(SetupPath, `{"Finished": true}`)
 	s.write(PanelVhost, string(PanelVhostConf(PanelHost{})))
-	s.write(MariaDBConf, s.mariadbOptions())
-	s.write(mariadbDropIn, string(MariaDBDropIn()))
+	s.hasSettings()
 	s.write(mariadbProgram, "")
 	s.write(fail2banClient, "")
 	s.write("/etc/apt/apt.conf.d/README", "")
@@ -72,15 +71,17 @@ func (s *server) listed() api.FileList {
 	return list
 }
 
-// mariadbOptions returns the configuration of MariaDB for this server.
-func (s *server) mariadbOptions() string {
+// hasSettings gives the server the files of MariaDB as they are to be.
+func (s *server) hasSettings() {
 	s.t.Helper()
 	s.write("/proc/meminfo", "MemTotal: 2000000 kB\n")
-	data, err := MariaDBConfig(s.root)
+	files, err := s.mariadbSettings()
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	return string(data)
+	for _, f := range files {
+		s.write(f.path, string(f.data))
+	}
 }
 
 func TestAnUpgradeWritesTheFilesOfASiteAgain(t *testing.T) {
@@ -203,6 +204,7 @@ func TestAnUpgradeWritesTheFilesOfTheServerAgain(t *testing.T) {
 	s.outdate(files...)
 	s.write(kernelConf, "# mine\n")
 	s.mustRemove(MariaDBConf)
+	s.write(databasesPath, `{"Databases": {"shop": {"Site": "a.test", "User": "shop", "ID": "x", "Complete": true}}}`) // so it is no server without MariaDB
 	if !s.RenewFiles(t.Context()) {
 		t.Errorf("not done: %+v", s.renewal)
 	}

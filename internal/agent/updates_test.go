@@ -49,11 +49,14 @@ type updateServer struct {
 	upgrade func(ctx context.Context) error
 }
 
+// withMariaDB are the repositories of a server that has nothing else than MariaDB.
+var withMariaDB = append(slices.Clone(apt.Upstream), apt.MariaDB)
+
 func newUpdates(t *testing.T) *updateServer {
 	t.Helper()
 	s := &updateServer{server: newServer(t), altered: map[string]string{}}
 	s.write(SetupPath, `{"Finished": true}`)
-	s.write(apt.AutomaticConf, string(apt.RenderAutomatic(apt.Upstream, nil)))
+	s.write(apt.AutomaticConf, string(apt.RenderAutomatic(withMariaDB, nil)))
 	s.write(unattendedUpgrade, "")
 	for _, timer := range aptTimers {
 		s.running[timer] = true
@@ -238,7 +241,7 @@ func TestAnAnswerFromBeforeAChangeIsNotUsed(t *testing.T) {
 func TestUpdatesListRespectsTheOwner(t *testing.T) {
 	s := newUpdates(t)
 	s.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx", "sury"})))
-	s.write(apt.AutomaticConf, string(apt.RenderAutomatic(apt.Upstream, []string{"nginx", "sury"})))
+	s.write(apt.AutomaticConf, string(apt.RenderAutomatic(withMariaDB, []string{"nginx", "sury"})))
 	s.write("/etc/apt/apt.conf.d/99mine", "Unattended-Upgrade::Origins-Pattern {\n\"site=packages.sury.*\";\n};\nUnattended-Upgrade::Package-Blacklist {\n\"linux-\";\n};\nUnattended-Upgrade::Update-Days {\n\"Mon\";\n};\nUnattended-Upgrade::Package-Whitelist {\n\"nginx\";\n};\nAPT::Periodic::Unattended-Upgrade \"0\";\n")
 	s.running[aptTimers[1]] = false
 	s.altered["mariadb"] = "/etc/apt/sources.list.d/simple-panel-mariadb.sources"

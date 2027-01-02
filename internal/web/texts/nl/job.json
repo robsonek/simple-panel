@@ -25,7 +25,7 @@
   "same_site": "Beide gaan over {domain}.",
   "same_version": "Beide gaan over PHP {version}.",
   "runs_alone": "Een van de twee moet alleen worden uitgevoerd, zoals een herstart van de server.",
-  "stops_databases": "Een van de twee heeft MariaDB nodig, en de andere kan MariaDB stoppen.",
+  "stops_databases": "Een van de twee heeft een database nodig, en de andere kan die stoppen.",
   "one_package_job": "Pakketten kunnen maar door één bewerking tegelijk worden gewijzigd, en intussen wordt geen service herstart.",
   "php_is_updated": "De pakketten van PHP worden bijgewerkt.",
   "one_change": "De server voert één wijziging tegelijk uit.",
@@ -33,6 +33,7 @@
   "go_to_page": "Naar de pagina {page}",
   "go_to_site": "Naar {domain}",
   "go_to_tab": "Naar {tab} van {domain}",
+  "create_database": "Database {name} aanmaken",
   "go_to_backups": "Naar de back-ups van {domain}",
   "go_to_program": "Naar het programma {name}",
   "show_output": "Uitvoer tonen"

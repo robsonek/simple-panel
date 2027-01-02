@@ -50,6 +50,15 @@ func (s *Store) DatabaseChanges(ctx context.Context, domain ident.Domain) ([]Job
 	return jobs, nil
 }
 
+// DatabaseInstallations returns the jobs that install the server for a kind of databases, the newest first.
+func (s *Store) DatabaseInstallations(ctx context.Context) ([]Job, error) {
+	jobs, err := s.queryJobs(ctx, selectJob+" WHERE op = ? ORDER BY jobs.id DESC", api.OpDBInstall)
+	if err != nil {
+		return nil, fmt.Errorf("find the installations of database servers: %w", err)
+	}
+	return jobs, nil
+}
+
 // DatabaseDeletions returns the jobs that are about to delete a database of a site, and those that have failed in that and
 // still matter, the newest first.
 func (s *Store) DatabaseDeletions(ctx context.Context, domain ident.Domain) ([]Job, error) {

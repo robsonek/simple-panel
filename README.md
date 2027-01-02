@@ -32,7 +32,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Firewall:** you open a port to everybody or only to the addresses that you choose, and choose who reaches SSH in the same way.
 - **The server:** services, pending updates, a restart, and an audit log of who has done what.
 
-Packages come from the projects themselves: PHP from [packages.sury.org](https://packages.sury.org/php/), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), Redis from [packages.redis.io](https://packages.redis.io) once a site wants it, the rest from Debian. Updates are installed by themselves every day, also those of the panel, and a security update of the others does not wait for a new version of it.
+Packages come from the projects themselves: PHP from [packages.sury.org](https://packages.sury.org/php/), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org) and Redis from [packages.redis.io](https://packages.redis.io) once a site wants them, the rest from Debian. Updates are installed by themselves every day, also those of the panel, and a security update of the others does not wait for a new version of it.
 
 It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for customers. Everybody who can sign in to the panel is an administrator of the whole panel. The panel is in English, Brazilian and European Portuguese, Czech, Dutch, French, German, Italian, Polish, Spanish, Turkish and Ukrainian, and its documentation in English and Polish.
 

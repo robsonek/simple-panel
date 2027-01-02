@@ -25,7 +25,7 @@
   "same_site": "Obě se týkají webu {domain}.",
   "same_version": "Obě se týkají PHP {version}.",
   "runs_alone": "Jedna z nich musí běžet sama, například restart serveru.",
-  "stops_databases": "Jedna z nich potřebuje MariaDB, kterou ta druhá může zastavit.",
+  "stops_databases": "Jedna z nich potřebuje databázi, kterou ta druhá může zastavit.",
   "one_package_job": "Balíčky může měnit vždy jen jedna operace a žádná služba se mezitím nerestartuje.",
   "php_is_updated": "Balíčky PHP se právě aktualizují.",
   "one_change": "Server provádí vždy jen jednu změnu.",
@@ -33,6 +33,7 @@
   "go_to_page": "Přejít na stránku {page}",
   "go_to_site": "Přejít na web {domain}",
   "go_to_tab": "Karta {tab} webu {domain}",
+  "create_database": "Vytvořit databázi {name}",
   "go_to_backups": "Zálohy webu {domain}",
   "go_to_program": "Přejít na program {name}",
   "show_output": "Zobrazit výstup"
