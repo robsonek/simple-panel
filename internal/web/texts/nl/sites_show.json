@@ -85,7 +85,7 @@
   "any_certificate": "`{target}`, met elk certificaat",
   "public_dir": "Openbare map",
   "more": "Map, logs en systeemgebruiker",
-  "first_name": "Binnen de server houdt de website haar eerste naam, zodat er niets in ophoudt te werken.",
+  "first_name": "Binnen de server houdt de website zijn eerste naam, zodat er niets in ophoudt te werken.",
   "dir": "Map",
   "logs": "Logs",
   "user": "Systeemgebruiker"

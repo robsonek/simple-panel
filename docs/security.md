@@ -43,7 +43,13 @@ A [program that runs all the time](programs.md) can do what a cron job of the si
 
 ### Its Redis
 
-Only the site itself reaches its [Redis](redis.md), and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.
+Only the site itself reaches its [Redis](redis.md), and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs, Redis and PostgreSQL together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.
+
+### Its databases
+
+In **PostgreSQL**, each site with a database has a server of its own. It runs as the user of the site in a sandbox that is stricter than that of PHP: it sees no files but its own data, and starts no other programs. No other site reaches it. Somebody who has taken over the site can do everything in it, also as its administrator `postgres`, and stop it. But he gets no further with it than with the site, and if he uses up its connections, its locks or its memory, only this site has to wait.
+
+**MariaDB** is there once for all sites. The user of a database reaches only that one, and never those of other sites. But a site that was taken over can keep MariaDB busy, and then the others wait for their databases as well.
 
 ## What remains
 
@@ -57,7 +63,7 @@ Without any exception, a site still reaches this:
 - **A private network behind a NAT64 prefix of your provider.** The panel knows only the usual prefixes, `64:ff9b::/96` and `64:ff9b:1::/48`.
 - **What MariaDB reaches,** if you have turned on an engine such as FEDERATED, see [Other databases](databases.md#other-databases).
 
-A database with [direct access](databases.md#direct-access) is only protected by the firewall and its password. All such databases on MariaDB share their addresses: whoever is let in for one of them reaches the sign-in of each other one. On PostgreSQL, each has its own, but whoever breaks into the site can let in others from these addresses without a password. Turn the access off once nobody needs it any more.
+A database with [direct access](databases.md#direct-access) is only protected by the firewall and its password. All such databases in MariaDB share their addresses: whoever is let in for one of them reaches the sign-in of each other one. In PostgreSQL, each has its own, but whoever breaks into the site can let in others from these addresses without a password. Turn the access off once nobody needs it any more.
 
 The kernel keeps one list of the connections of all programs together. A site can fill it, and then new connections fail for everybody until there is room again. `sudo journalctl -k` has "nf_conntrack: table full, dropping packet" then.
 
@@ -73,13 +79,13 @@ The project is young. Many reviews and tests on real Debian machines have gone i
 
 ## If somebody has broken into a site
 
-1. [Turn the site off](sites.md#turning-a-site-off), and delete its SSH keys. That stops its PHP, its cron jobs and its programs, and ends its SSH sessions.
+1. [Turn the site off](sites.md#turning-a-site-off), and delete its SSH keys. That stops its PHP, its cron jobs and its programs, and ends its SSH sessions. If one of its databases has [direct access](databases.md#direct-access), turn that off as well.
 2. Look at the tabs **Cron** and **Programs**, and delete what you do not know.
 3. Restore the files and databases from a backup of before the break-in, see [One site is broken](recovery.md#one-site-is-broken).
 4. Give each database a [new password](databases.md#a-lost-password), and change all other passwords that were in the files of the site.
 5. Update the application and its plugins before you turn the site on again. Otherwise it happens again.
 
-If the site has Redis, restore the databases as well and not only the files: only a restore of the databases empties Redis. Sessions of the time before the break-in end with that.
+If the site has Redis or a database in PostgreSQL, restore the databases as well and not only the files. Only that empties Redis, so that the sessions of the time before the break-in end, and only that gives the site a new PostgreSQL, in which nothing is left of what somebody has added, such as a user of his own.
 
 Other sites cannot be read from there. But if one of them has the same hole or the same passwords, look at it as well.
 

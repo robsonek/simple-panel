@@ -26,6 +26,8 @@ sudo apt update && sudo apt install -y curl && curl -fsSL https://robsonek.githu
 
 It asks whether this is a fresh Debian 13, then for the domain, which you can leave empty, and for your public SSH key if you have none on the server yet. Whoever starts it is the administrator of the server from then on.
 
+A database server is not installed yet. MariaDB or PostgreSQL comes with the [first database](databases.md) that needs it, and the panel asks before that.
+
 **If it is interrupted, run the same command again.** It goes on where it was. If the server went off while packages were being installed, apt stops and names the command that repairs them: run `sudo dpkg --configure -a` first.
 
 ## What to save at the end

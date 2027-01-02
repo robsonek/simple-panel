@@ -58,6 +58,17 @@ Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z 
    DB_PASSWORD="its password"
    ```
 
+   Jeśli projekt potrzebuje PostgreSQL, wybierz go jako **Rodzaj** bazy danych. PHP potrzebuje do niego rozszerzenia **pgsql**: jeśli go brakuje, zakładka o tym mówi i prowadzi na stronę, na której je dodasz. Wiersze są wtedy takie:
+
+   ```ini
+   DB_CONNECTION=pgsql
+   DB_HOST=127.0.0.1
+   DB_PORT=5432
+   DB_DATABASE=the name of the database
+   DB_USERNAME=its user
+   DB_PASSWORD="its password"
+   ```
+
    Potem utwórz tabele, a jeśli projekt ma katalog na przesyłane pliki, udostępnij go publicznie:
 
    ```sh
@@ -239,10 +250,10 @@ simple-panel site reload
 
 - **500 albo pusta strona.** Zajrzyj do `storage/logs/laravel.log` w projekcie i na zakładkę **Logi**.
 - **404 albo 403 od nginx.** Katalog publiczny witryny jest pusty albo projekt jest w innym. Który to jest, mówi zakładka **Przegląd**.
-- **„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.** Nowa witryna nie ma tam dostępu do innych usług. Zakładka **Sieć** wymienia takie połączenie w części **Ostatnio odrzucone** i tam możesz na nie zezwolić, zobacz [Gdy coś jest odrzucane](sites.md#if-something-is-refused). O serwerze poczty na tym serwerze mówi część [Maile](#mails). Dla PostgreSQL na tym serwerze zezwól na port 5432 na zakładce **Sieć**. MariaDB, Redis z zakładki **Redis** i wszystko w internecie nie wymagają niczego.
+- **„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.** Nowa witryna nie ma tam dostępu do innych usług. Zakładka **Sieć** wymienia takie połączenie w części **Ostatnio odrzucone** i tam możesz na nie zezwolić, zobacz [Gdy coś jest odrzucane](sites.md#if-something-is-refused). O serwerze poczty na tym serwerze mówi część [Maile](#mails). Bazy z zakładki **Bazy danych**, Redis z zakładki **Redis** i wszystko w internecie nie wymagają niczego. O bazie danych, którą instalujesz bez pomocy panelu, mówi część [Inne bazy danych](databases.md#other-databases).
 - **Nikt nie dostaje maili, a błędu nie ma.** Zobacz [Maile](#mails).
 - **Przesyłany plik jest za duży.** Limit to **Największy przesyłany plik (MB)** na zakładce **PHP**.
-- **Polecenie mówi, że brakuje rozszerzenia PHP.** Zobacz [Rozszerzenia](php.md#extensions).
+- **Polecenie mówi, że brakuje rozszerzenia PHP, albo „could not find driver”.** Zobacz [Rozszerzenia](php.md#extensions). Dla PostgreSQL jest to **pgsql**.
 - **Ustawienie w `.env` nie działa.** Wykonaj `php current/artisan config:clear`.
 - **Zadania czekają w kolejce i nikt ich nie wykonuje.** Zajrzyj na zakładkę **Programy**: worker kolejki albo Horizon musi tam mieć stan „Działa”. „Wstrzymany” oznacza, że wdrożenie go zatrzymało i nie uruchomiło znowu. Robi to `simple-panel program start` z jego nazwą. Jeśli kolejka jest w Redisie, worker innego połączenia nie widzi jej zadań, więc po każdej zmianie w `.env` wykonaj `simple-panel site reload`.
 - **`/horizon` pokazuje 403.** Zobacz [Horizon](#horizon): nikt nie dostał jeszcze pozwolenia, żeby tę stronę otworzyć.

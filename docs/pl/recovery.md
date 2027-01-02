@@ -35,7 +35,7 @@ Potrzebujesz klucza odzyskiwania utraconego serwera i danych swojego magazynu: d
    sudo simple-panel backup restore --all
    ```
 
-   Jeśli jednej witryny nie uda się przywrócić, polecenie przechodzi do pozostałych. Ostatnie wiersze mówią, której to dotyczy i dlaczego. Usuń przyczynę i wykonaj polecenie ponownie.
+   Pierwsza witryna z bazą danych instaluje też MariaDB albo PostgreSQL, zależnie od potrzeby, co trwa minutę lub dwie. Jeśli jednej witryny nie uda się przywrócić, polecenie przechodzi do pozostałych. Ostatnie wiersze mówią, której to dotyczy i dlaczego. Usuń przyczynę i wykonaj polecenie ponownie.
 
 5. Przejdź do części [Po odzyskaniu](#after-a-recovery).
 
@@ -116,7 +116,7 @@ Najpierw zapisywany jest obecny stan, więc możesz do niego wrócić. Jeśli to
 
 2. Skieruj DNS domen na nowy serwer. Certyfikaty z kopii działają, dopóki nie wygasną. Panel sam zamawia nowe, gdy tylko domeny prowadzą na ten serwer.
 
-3. Otwórz ponownie swoje porty na stronie **Zapora**. Jeśli w `/etc/nginx/simple-panel.d` były Twoje własne dyrektywy nginx, weź je z kopii samego panelu, zobacz [niżej](#reading-a-backup-without-the-panel). Wybierz po dacie kopię utraconego serwera: najnowsza może pochodzić z nowego, który ich nie ma. Jeśli z panelem mogły połączyć się tylko niektóre adresy albo miał on przed sobą hasło, [ustaw to](access.md#a-password-in-front-of-the-panel) ponownie: nowy serwer nie ma ani jednego, ani drugiego.
+3. Otwórz ponownie swoje porty na stronie **Zapora**. Jeśli programy z innych miejsc miały [bezpośredni dostęp](databases.md#direct-access) do bazy danych, włącz go ponownie: potrzebują wtedy nowego hasła, a w przypadku PostgreSQL także nowego portu. Nowego portu potrzebuje też aplikacja za [odwrotnym proxy](sites.md#a-reverse-proxy), która używa PostgreSQL: pokazuje go zakładka **Bazy danych** jej witryny. Jeśli w `/etc/nginx/simple-panel.d` były Twoje własne dyrektywy nginx, weź je z kopii samego panelu, zobacz [niżej](#reading-a-backup-without-the-panel). Wybierz po dacie kopię utraconego serwera: najnowsza może pochodzić z nowego, który ich nie ma. Jeśli z panelem mogły połączyć się tylko niektóre adresy albo miał on przed sobą hasło, [ustaw to](access.md#a-password-in-front-of-the-panel) ponownie: nowy serwer nie ma ani jednego, ani drugiego.
 
 4. **Zachowaj stary klucz odzyskiwania.** Podłączone miejsce używa go nadal, na stałe. Jeśli dane pochodzą ze zdalnego magazynu, masz teraz dwa klucze: stary do zdalnego miejsca i nowy do kopii na serwerze.
 
@@ -132,7 +132,7 @@ Najpierw zapisywany jest obecny stan, więc możesz do niego wrócić. Jeśli to
 
 ## Warto wiedzieć
 
-- Przywracanie tworzy każdą witrynę z jej użytkownikiem, wersją PHP (jeśli jej brakuje, zostaje zainstalowana), certyfikatem, plikami, bazami danych, zadaniami crona, programami i kluczami SSH. Witryna, która miała [Redisa](redis.md#backups-and-restores), znów go ma, ale pustego, a pierwsza taka witryna go instaluje. Jeśli to niemożliwe, witryna wraca bez niego, a polecenie o tym informuje. Jeśli żadna inna witryna nie używa jeszcze tej wersji PHP, dodawane są też rozszerzenia ze strony **PHP**, które miała w chwili tworzenia kopii. W innym razie, a także gdy rozszerzenia były zainstalowane bezpośrednio na serwerze, polecenie wymienia te, których brakuje.
+- Przywracanie tworzy każdą witrynę z jej użytkownikiem, wersją PHP (jeśli jej brakuje, zostaje zainstalowana), certyfikatem, plikami, bazami danych w MariaDB i PostgreSQL, zadaniami crona, programami i kluczami SSH. Witryna, która miała [Redisa](redis.md#backups-and-restores), znów go ma, ale pustego, a pierwsza taka witryna go instaluje. Jeśli to niemożliwe, witryna wraca bez niego, a polecenie o tym informuje. Jeśli żadna inna witryna nie używa jeszcze tej wersji PHP, dodawane są też rozszerzenia ze strony **PHP**, które miała w chwili tworzenia kopii. W innym razie, a także gdy rozszerzenia były zainstalowane bezpośrednio na serwerze, polecenie wymienia te, których brakuje.
 - Witryny usunięte celowo są pomijane, o ile ich ostatnia kopia jest w tym miejscu. Jeśli była tylko na utraconym serwerze albo jeśli witryna została usunięta z opcją `--without-backup`, wraca, a Ty możesz ją usunąć jeszcze raz. Dla pojedynczej witryny użyj `--site DOMAIN` zamiast `--all` albo strony **Kopie zapasowe** w panelu.
 - Możesz bezpiecznie poczekać: kopie witryny, która nie została jeszcze przywrócona, zostają. Gdy podasz, jak długo przechowywać kopie, znikają tylko te, które są starsze niż podana liczba dni przed jej ostatnią kopią, chyba że zostają jako tygodniowe lub miesięczne, oraz kopie witryny, która była usunięta. Nie twórz jednak najpierw pustej witryny ręcznie i nie zostawiaj jej tak: panel robi wtedy kopie pustej witryny i po około dwóch tygodniach zajmują one miejsce prawdziwych, z wyjątkiem tygodniowych i miesięcznych, jeśli takie przechowujesz. Panel pyta, zanim utworzy witrynę, której kopie już istnieją.
 - **Jeśli witryna została już utworzona ręcznie**, usuń ją i przywróć prawdziwą ze starszej kopii, bo najnowsze to kopie pustej witryny. W panelu strona **Kopie zapasowe** pokazuje ją potem na liście **Nie ma na tym serwerze**, a kopię wybierasz po dacie. Na serwerze `sudo simple-panel backup list --site DOMAIN` pokazuje wszystkie z datami i rozmiarami, a `sudo simple-panel backup restore --site DOMAIN --snapshot ID` przywraca jedną, z jej ustawieniami, zadaniami crona i kluczami SSH. Nie zwlekaj z tym. Jeśli pusta witryna została usunięta w panelu, powstała przy tym jej ostatnia kopia, a 14 dni później, albo po innej podanej przez Ciebie liczbie dni, znikają wszystkie kopie pod tą nazwą, także te z utraconego serwera. `backup restore --all` też nie przywraca prawdziwej: pomija usuniętą witrynę albo bierze najnowszą kopię.
@@ -159,7 +159,7 @@ Wpisz klucz dokładnie tak, jak pokazał go instalator: wielkimi literami i z my
 restic -r sftp:USER@HOST:DIRECTORY snapshots
 ```
 
-Host snapshotu to domena witryny albo `simple-panel` w przypadku samego panelu. Witryna ma `/files`, `/databases/NAME.sql` i `/site.json`, a panel `/panel`, `/config` i `/nginx`. W `site.json` i `/config` są klucze prywatne, więc uważaj, gdzie je umieszczasz.
+Host snapshotu to domena witryny albo `simple-panel` w przypadku samego panelu. Witryna ma `/files`, `/site.json` i każdą bazę danych jako `/databases/NAME.sql` z MariaDB albo `/databases/NAME.pgdump` z PostgreSQL, a panel `/panel`, `/config` i `/nginx`. W `site.json` i `/config` są klucze prywatne, więc uważaj, gdzie je umieszczasz.
 
 Snapshot, w którym brakuje plików, bo nie dało się ich odczytać, jest oznaczony przez inny, z hostem `simple-panel-incomplete` i z ID tego wadliwego w tagu. Panel nigdy nie używa takiego wadliwego snapshotu. Jeśli przywracasz ręcznie, najpierw sprawdź tagi.
 
@@ -168,6 +168,14 @@ W plikach `/databases/NAME.sql` jest to, co zapisała witryna. **Wczytuj taki pl
 ```sh
 sudo cat /tmp/shop/databases/shop.sql | mariadb --sandbox --binary-mode --skip-local-infile --user=shop --password shop
 ```
+
+Pliki `/databases/NAME.pgdump` tworzy `pg_dump` w swoim formacie „custom”, który czyta `pg_restore` z PostgreSQL 19 lub nowszego. Taki plik też wczytuj tylko jako użytkownik jej własnej bazy danych, a nigdy jako `postgres`. Najpierw potrzebna jest pusta baza danych z tym użytkownikiem: na serwerze z panelem utwórz ją na zakładce **Bazy danych** witryny. Każda witryna ma dostęp tylko do swojego PostgreSQL, więc skopiuj tam plik i wykonaj to polecenie jako użytkownik witryny, na przykład przez SSH. Pyta ono o hasło bazy danych:
+
+```sh
+/usr/lib/postgresql/19/bin/pg_restore --no-owner --no-privileges --exit-on-error --host=127.0.0.1 --username=shop --dbname=shop shop.pgdump
+```
+
+Jeśli zatrzyma się z błędem, w bazie jest tylko część danych. Usuń ją i zacznij od nowa z pustą. Jeśli ktoś ustawił coś na stałe przez `ALTER ROLE` albo `ALTER DATABASE`, na przykład `search_path`, nie ma tego w tym pliku, tylko w `site.json`, jako `Settings` tej bazy danych.
 
 Dopóki serwer działa, możesz sprawdzić na nim klucz: `sudo cat /etc/simple-panel/backup/local.key` dla kopii na serwerze i `/etc/simple-panel/backup/remote.key` dla zdalnych. Różnią się tylko na serwerze, który przejął starsze repozytorium.
 

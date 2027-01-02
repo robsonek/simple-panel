@@ -12,7 +12,7 @@ Zaraz po instalacji warto zrobić dwie rzeczy:
 Każda witryna ma własne kopie, więc możesz przywrócić jedną, nie ruszając pozostałych. W kopii są:
 
 - wszystkie pliki z `/var/www/DOMAIN`, także ukryte, oraz dowiązania;
-- każda baza danych witryny z tabelami, widokami, wyzwalaczami, procedurami, funkcjami i zdarzeniami, w stanie z jednej chwili;
+- każda baza danych witryny w MariaDB i PostgreSQL, którą panel ma na liście, z tabelami, widokami, wyzwalaczami, procedurami, funkcjami i zdarzeniami, w stanie z jednej chwili;
 - ustawienia witryny: domena, inne nazwy, to, czy odwiedzający są przekierowywani na główną domenę, wersja i limity PHP, adres docelowy proxy i to, czy jego certyfikat jest sprawdzany, przekierowania, hasła dla odwiedzających (jako skróty, czyli hashe), zablokowane adresy, to, czy może się łączyć tylko Cloudflare, HTTP/3, nazwy rozszerzeń dodanych do jej wersji PHP, ustawienia jej Redisa, zadania crona, programy i klucze SSH;
 - certyfikat wgrany przez Ciebie albo wydany przez Let's Encrypt, razem z kluczem;
 - skróty haseł do baz danych, dzięki czemu hasło z konfiguracji Twojej aplikacji działa także po przywróceniu.
@@ -23,14 +23,15 @@ Przy każdej kopii całości panel zapisuje też sam siebie: swoją bazę danych
 
 - Katalog `.sp` witryny, który należy do panelu: są w nim sesje PHP, niedokończone przesyłanie plików i wyniki zadań crona. Tego, co wypisały [programy](programs.md), też nie ma w żadnej kopii. Po przywróceniu odwiedzający muszą zalogować się ponownie.
 - Dane w [Redisie](redis.md#backups-and-restores) witryny: jej pamięć podręczna, a także kolejki zadań i sesje, jeśli je tam trzyma.
+- To, co witryna zmieniła w swoim PostgreSQL poza bazami z listy panelu: baza, którą utworzyła tam sama, inny użytkownik albo ustawienie przez `ALTER SYSTEM`.
 - Logi.
-- Konta w panelu i reguły zapory nie są przywracane. Na nowym serwerze zakładasz konto i otwierasz swoje porty od nowa.
+- Konta w panelu, reguły zapory i [bezpośredni dostęp](databases.md#direct-access) do baz danych nie są przywracane. Na nowym serwerze zakładasz konto, otwierasz swoje porty i włączasz bezpośredni dostęp od nowa.
 - Klucze SSH dopisane ręcznie do pliku witryny, których panel nie potrafi zapisać, na przykład z opcjami takimi jak `from=`. Pokazuje je zakładka SSH witryny.
 - Pliki, których nikt nie mógł otworzyć, bo ich ścieżki mają ponad 4096 znaków. Panel podaje, ile ich było.
 - Widoki, które korzystają z czegoś, czego już nie ma, oraz historia tabel wersjonowanych przez system (system-versioned).
 - Atrybuty rozszerzone i listy kontroli dostępu (ACL). Po przywróceniu wszystko należy do użytkownika witryny. Plik, który miał dwie nazwy (twarde dowiązanie), staje się dwoma plikami, a plik z dziurami (sparse) zajmuje na dysku cały swój rozmiar.
 
-To, co zmienia się w trakcie tworzenia kopii, trafia do niej w stanie z chwili, w której przyszła na to kolej. Pliki i baza danych witryny pochodzą więc z nieco różnych momentów.
+To, co zmienia się w trakcie tworzenia kopii, trafia do niej w stanie z chwili, w której przyszła na to kolej. Pliki i każda baza danych witryny pochodzą więc z nieco różnych momentów.
 
 ## Gdzie są kopie i jak długo
 
@@ -64,7 +65,7 @@ Zakładka **Kopie zapasowe** witryny mówi to samo o tej jednej witrynie: **Zapi
 **Pulpit** odróżnia awarię całego miejsca od kłopotów z pojedynczymi witrynami, tak samo jak [maile](notifications.md):
 
 - **Miejsce:** nie da się z nim połączyć, nie udało się tam zapisać żadnej z kilku witryn, zabrakło miejsca, choćby tylko dla jednej witryny, albo nie zapisało się coś z samego panelu. To jest pilne.
-- **Pojedyncze witryny:** jedno ostrzeżenie wymienia je wszystkie, z miejscem i powodem, na przykład tabelą, której nie da się odczytać, albo bazą danych, której nie ma już w MariaDB. Ich wcześniejsze kopie zostają, a następna kopia całości próbuje ponownie. Aby spróbować od razu, wybierz **Zrób kopię teraz** na zakładce **Kopie zapasowe** witryny.
+- **Pojedyncze witryny:** jedno ostrzeżenie wymienia je wszystkie, z miejscem i powodem, na przykład tabelą, której nie da się odczytać, albo bazą danych, której nie ma już na serwerze. Ich wcześniejsze kopie zostają, a następna kopia całości próbuje ponownie. Aby spróbować od razu, wybierz **Zrób kopię teraz** na zakładce **Kopie zapasowe** witryny.
 - **Witryny, które nigdzie nie mają aktualnej kopii:** to też jest pilne. To, jaka kopia jest aktualna, zależy od tego, jak często powstają kopie, zobacz niżej.
 
 Nowa witryna, która nie ma jeszcze kopii, to nie problem: obejmie ją następna kopia całości. Ostrzeżenie znika, gdy w tym samym miejscu uda się następna kopia witryny, bez względu na to, kto ją zaczął.
@@ -231,7 +232,14 @@ Gdy pliki są przywracane ze zdalnego miejsca, najpierw cała kopia witryny jest
 
 Zakładka pokazuje też, jak zakończyło się ostatnie przywracanie witryny. Przydaje się to, gdy w międzyczasie panel lub jego agent uruchomi się ponownie: przywracanie, które się zaczęło, trwa dalej samo, choć jego operacja się zakończyła. To, które dopiero czekało na koniec tworzenia kopii witryny, już się nie zacznie, więc rozpocznij je ponownie.
 
-Jeśli przywracasz bazy danych, wszystkie tabele w nich są takie jak w kopii. Baza usunięta od tamtej pory wraca, a baza, której nie ma w kopii, zostaje bez zmian. Jeśli witryna ma Redisa, jest on opróżniany, bo zadania i sesje, które w nim są, nie pasowałyby do pozostałych baz.
+Jeśli przywracasz bazy danych, wszystkie tabele w nich są takie jak w kopii. Baza usunięta od tamtej pory wraca, a baza, której nie ma w kopii, zostaje. Jeśli witryna ma Redisa, jest on opróżniany, bo zadania i sesje, które w nim są, nie pasowałyby do baz danych.
+
+Jeśli jest wśród nich baza w PostgreSQL albo witryna ma ją tam teraz, przywrócenie baz danych daje witrynie nowy PostgreSQL:
+
+- **Znika to, czego panel nie ma na liście,** niezależnie od tego, kto to dodał, także gdy był to ktoś, kto włamał się do witryny: inna baza, inny użytkownik, prawo użytkownika jednej bazy do drugiej albo ustawienie całego PostgreSQL.
+- **Baza, której nie ma w kopii, jest przejmowana** w takim stanie, w jakim zastanie ją przywracanie. To, co zostanie w niej zapisane od tej chwili do zatrzymania witryny, przepada.
+
+Dopóki przywracanie trwa, nikt nie może utworzyć ani usunąć bazy danych tej witryny ani nadać jej nowego hasła.
 
 Jeśli witryna ma [programy](programs.md), przywracanie daje im 30 sekund na dokończenie tego, co robią, a potem to przerywa. Na końcu uruchamiają się ponownie, z plikami i bazami danych z kopii. Program, który witryna [wstrzymała](programs.md#pausing-a-program-from-the-site), pozostaje wstrzymany. Jeśli jakiegoś zadania nie wolno przerwać, wyłącz wcześniej ten program i zacznij dopiero wtedy, gdy ma stan „Wyłączony”.
 
@@ -352,14 +360,16 @@ Komunikaty serwera są po angielsku, więc podajemy je tu tak, jak je zobaczysz.
 - **„There is another one now than the one that was set up”**: ktoś podstawił inne kopie w miejsce tych, które zna panel, na przykład ze starego dysku. Komunikat zawiera polecenie, po którym panel będzie ich używać.
 - **„A restore of ... needs the database ...”**: przywracanie rezerwuje nazwy swoich baz danych i ich użytkowników, dopóki się nie zakończy. Poczekaj na to albo wybierz inną nazwę.
 - **Kopia jednej witryny się nie udaje, a pozostałych tak**: **Pulpit** i strona **Kopie zapasowe** podają, której to dotyczy i dlaczego. Jej wcześniejsze kopie zostają, zobacz [Gdy kopia się nie uda](#when-a-backup-fails).
-- **„MariaDB does not have the database ... any more”**: tej bazy danych już nie ma, bo usunęła ją sama witryna. Jej użytkownik bazy danych może to zrobić. Nowe kopie zawierają wszystko inne. Ostatnia, w której ta baza jest, zostaje, dopóki nie zdecydujesz: przywróć z niej bazy danych witryny albo usuń tę bazę w panelu, jeśli nie jest potrzebna.
+- **„MariaDB does not have the database ... any more”** albo to samo o PostgreSQL: tej bazy danych już nie ma, bo usunęła ją sama witryna. Jej użytkownik bazy danych może to zrobić. Nowe kopie zawierają wszystko inne. Ostatnia, w której ta baza jest, zostaje, dopóki nie zdecydujesz: przywróć z niej bazy danych witryny albo usuń tę bazę w panelu, jeśli nie jest potrzebna.
+- **„... it has more tables than PostgreSQL can lock at once”**: kopia potrzebuje blokady na każdą tabelę i każdy indeks bazy danych, a miejsca jest na około 15000 tabel. Komunikat podaje wiersz, który daje więcej miejsca, i mówi, gdzie go wpisać. Obowiązuje on dla PostgreSQL każdej witryny i w każdym zajmuje 10 MB pamięci, dlatego nie ma go tam od początku.
 - **Wyłączony harmonogram albo brak repozytorium**: `sudo simple-panel setup` możesz uruchomić w każdej chwili. Włącza kopie z powrotem, chyba że ktoś je wyłączył, tworzy nowe repozytorium, jeśli go nie ma, i o tym informuje.
 - **Sprawdzenie wykryło błąd**: coś w repozytorium jest uszkodzone. Przenieś katalog `/var/backups/simple-panel` w inne miejsce i uruchom `sudo simple-panel setup`, a w przypadku zdalnego miejsca użyj innego katalogu, żeby nowe kopie były dobre. Zachowaj stare repozytorium: większość nadal da się odczytać.
 - **Tworzenie kopii zostało przerwane**, na przykład przez ponowne uruchomienie serwera: to, czego nie udało się już zapisać, ma tylko wcześniejsze kopie. Nadrobi to następna kopia całości. Aby zrobić ją od razu, wybierz **Zrób teraz kopię całości** na stronie **Kopie zapasowe**.
 - **Przywracanie zostało przerwane**, na przykład przez ponowne uruchomienie serwera: w ciągu minuty od startu panel przywraca witrynę do poprzedniego stanu.
 - **„... could not all be created again”** po nieudanym przywracaniu: tabele i pliki są takie jak przedtem, ale MariaDB odrzuciła któryś z widoków, wyzwalaczy, procedur lub funkcji, zwykle dlatego, że utworzył go root, a użytkownikowi witryny tego nie wolno. Komunikat podaje nazwę pliku, w którym są wszystkie, i polecenie, które wczytuje go jako użytkownik bazy danych, na przykład `sudo cat /var/lib/simple-panel/backup/kept/shop-20261223-100000.sql | mariadb --sandbox --binary-mode --skip-local-infile --force --user=shop --password shop`. Pyta ono o hasło tego użytkownika, które jest w konfiguracji witryny, i tworzy wszystko, co wolno mu utworzyć. **Nigdy nie wczytuj tego pliku jako root MariaDB**, także przez `sudo mariadb`: jego zawartość napisała witryna, a ktoś, kto się do niej włamał, może ukryć tam instrukcje, które wykonałyby się wtedy z pełnymi uprawnieniami. Przeczytaj plik i utwórz ręcznie to, co utworzył root. Potem zastosuj ponownie ustawienia witryny w panelu.
 - **„Something still holds a lock on the database ...”**: transakcja, która została przygotowana (`XA PREPARE`) i porzucona, trzyma swoje blokady bez żadnego połączenia, a przywracanie lub usuwanie czeka na nią na próżno. Zwykłe aplikacje takich nie używają, więc może to być dzieło kogoś, kto włamał się do witryny. Komunikat podaje, ile ich jest, i zawiera gotowe polecenie, które je kończy; MariaDB nie mówi, do której witryny należą. Użyj tylko tego polecenia. **Nie wklejaj do powłoki ID, które wypisuje `XA RECOVER`**: wybrała je witryna i może ono zawierać polecenie.
-- **Witryna pozostaje wyłączona po przerwanym przywracaniu**: jej tabele jeszcze nie wróciły, najpewniej dlatego, że MariaDB nie działa. Dopóki nie wrócą, nie działają jej PHP, zadania crona ani programy, bo jej pliki pracowałyby na tabelach z innego czasu. nginx nadal podaje jej pliki statyczne, strony PHP pokazują błąd, a panel mówi dlaczego. Uruchom MariaDB poleceniem `sudo systemctl start mariadb`; reszta dzieje się sama w ciągu minuty. Jeśli wolisz taką witrynę usunąć, `sudo simple-panel site delete DOMAIN --without-backup` najpierw mówi, w której bazie danych są jej tabele i jak je skopiować.
+- **„PostgreSQL refuses something in the dump”**: w kopii jest coś, czego użytkownikowi bazy danych nie wolno utworzyć, na przykład rozszerzenie, które może dodać tylko użytkownik `postgres`, albo kopia jest uszkodzona. Witryna jest taka jak przedtem. Słowa samego PostgreSQL są w logu przywracania, `sudo journalctl -u 'simple-panel-restore*'`, albo w wyniku polecenia, jeśli przywracanie zaczęło się na serwerze. Może pomóc inna kopia, a bazę danych można też wczytać [ręcznie](recovery.md#reading-a-backup-without-the-panel).
+- **Witryna pozostaje wyłączona po przerwanym przywracaniu**: jej tabele jeszcze nie wróciły, najpewniej dlatego, że MariaDB nie działa. Dopóki nie wrócą, nie działają jej PHP, zadania crona ani programy, bo jej pliki pracowałyby na tabelach z innego czasu. nginx nadal podaje jej pliki statyczne, strony PHP pokazują błąd, a panel mówi dlaczego. Uruchom MariaDB poleceniem `sudo systemctl start mariadb`; reszta dzieje się sama w ciągu minuty. Jeśli wolisz taką witrynę usunąć, `sudo simple-panel site delete DOMAIN --without-backup` najpierw mówi, gdzie są jej tabele i jak je skopiować.
 - **„A place did not answer, so a newer backup may be there”**: jedno z miejsc nie odpowiedziało i może w nim być nowsza kopia, a przywracanie trwa dalej z tą, którą znalazło. Jeśli chcesz nowszej, przerwij, rozwiąż problem i wykonaj polecenie ponownie.
 - **„This backup has settings that this version of the panel does not have”**: tę kopię zrobiła nowsza wersja panelu. Najpierw zaktualizuj panel. Inaczej witryna mogłaby wrócić bez czegoś, co ogranicza, kto może ją odwiedzać.
 - Szczegóły są w dzienniku systemowym: `sudo journalctl -u 'simple-panel-backup*' -u 'simple-panel-restore*'`.

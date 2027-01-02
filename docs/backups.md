@@ -12,7 +12,7 @@ Two things are worth doing right after the setup:
 A backup is made for each site by itself, so you can restore one site without touching the others. It has:
 
 - all files in `/var/www/DOMAIN`, including hidden ones and links;
-- each database of the site with its tables, views, triggers, routines and events, as it was at one moment. In PostgreSQL, these are the databases that the panel lists: one that the site has made there by itself is in no backup, and neither is what it has changed for all databases at once, such as another user or a setting by `ALTER SYSTEM`;
+- each database of the site in MariaDB and PostgreSQL that the panel lists, as it was at one moment, with its tables, views, triggers, routines and events;
 - the settings of the site: domain, aliases, whether visitors are sent to the main domain, PHP version and limits, the target of a proxy and whether its certificate is checked, redirects, passwords for visitors (as hashes), blocked addresses, whether only Cloudflare may connect, HTTP/3, the names of the extensions that were added to its PHP version, the settings of its Redis, cron jobs, programs and SSH keys;
 - the certificate that you have uploaded or that Let's Encrypt has issued, with its key;
 - the hashes of the database passwords, so that the password in the configuration of your application still works after a restore.
@@ -23,14 +23,15 @@ With every backup of everything, the panel saves itself as well: its database, `
 
 - The directory `.sp` in a site, which belongs to the panel: PHP sessions, unfinished uploads and the output of cron jobs. The output of [programs](programs.md) is in no backup either. After a restore, visitors have to log in again.
 - The data in the [Redis](redis.md#backups-and-restores) of a site: its cache, and jobs and sessions if it has them there.
+- What a site has changed in its PostgreSQL besides the databases that the panel lists: a database that it has made there by itself, another user, or a setting by `ALTER SYSTEM`.
 - Logs.
-- Accounts of the panel and rules of the firewall are not restored. On a new server, you create your account and open your ports again.
+- Accounts of the panel, rules of the firewall and [direct access](databases.md#direct-access) to databases are not restored. On a new server, you create your account, open your ports and turn on direct access again.
 - SSH keys that you have written into the file of a site by hand and that the panel cannot store, for example with options such as `from=`. The SSH tab of the site shows them.
 - Files that nobody could open, because their paths have more than 4096 characters. The panel says how many there were.
 - Views that use something which does not exist any more, and the history of system-versioned tables.
 - Extended attributes and access control lists. Everything belongs to the user of the site after a restore. A file that had two names (a hard link) becomes two files, and a file with holes needs its whole size on the disk.
 
-What changes while a backup runs is in it as it was when its turn came. The files and the database of a site are therefore from slightly different moments.
+What changes while a backup runs is in it as it was when its turn came. The files and each database of a site are therefore from slightly different moments.
 
 ## Where backups are, and for how long
 
@@ -64,7 +65,7 @@ The tab **Backups** of a site says the same for that site alone: **Saved** means
 The **Dashboard** tells apart whether a place has failed or single sites, and [the mails](notifications.md) do as well:
 
 - **A place:** nobody can reach it, none of several sites could be saved there, there was no room, even if only for one site, or something of the panel itself was not saved. This is urgent.
-- **Single sites:** one warning names all of them, with the place and the reason, for example a table that cannot be read or a database that MariaDB does not have any more. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose **Back up now** on the tab **Backups** of the site.
+- **Single sites:** one warning names all of them, with the place and the reason, for example a table that cannot be read or a database that the server does not have any more. Their earlier backups stay, and the next backup of everything tries it again. To do that at once, choose **Back up now** on the tab **Backups** of the site.
 - **Sites that have no recent backup anywhere:** this is urgent as well. What is recent depends on how often you back up, see below.
 
 A site that is new and was not saved yet is no problem: the next backup of everything has it. The warning goes away with the next backup of the site that succeeds in the same place, whoever has started it.
@@ -231,7 +232,14 @@ When files are restored from the remote place, the whole backup of the site is f
 
 The tab also shows how the last restore of the site went. That matters if the panel or its agent is restarted meanwhile: a restore that has begun goes on by itself, although its job has ended. One that was still waiting for a backup of the site to end does not begin any more, so start it again.
 
-If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays as it is. For databases in PostgreSQL, the site gets a new PostgreSQL, which has only what the panel lists: whatever somebody has added there by hand is gone, such as another user, another database, a right that the user of one database had in another one, or a setting of the whole PostgreSQL, also if it was somebody who has broken into the site. A database there that is not in the backup is taken over as it was when the restore came to it. If the site has Redis, it is emptied, because jobs and sessions in it would not go together with the other databases.
+If you restore the databases, all tables in them are those of the backup. A database that was deleted since then comes back, and one that is not in the backup stays. If the site has Redis, it is emptied, because jobs and sessions in it would not go together with the databases.
+
+If a database in PostgreSQL is among them, or the site has one there now, a restore of the databases gives the site a new PostgreSQL:
+
+- **What the panel does not list is gone,** whoever has added it, also somebody who has broken into the site: another database, another user, a right that the user of one database had in another one, or a setting of the whole PostgreSQL.
+- **A database that is not in the backup is taken over** as it is when the restore comes to it. What is written into it from then on until the site is stopped is lost.
+
+As long as the restore goes on, nobody can create or delete a database of the site, or give one a new password.
 
 If the site has [programs](programs.md), a restore gives them 30 seconds to finish what they are doing, and then cuts it off. They start again at the end, with the files and databases of the backup. One that the site has [paused](programs.md#pausing-a-program-from-the-site) stays so. If a job must not be cut off, switch the program off before, and begin once it is "Off".
 
@@ -350,7 +358,7 @@ This needs a login that may delete there. If your storage keeps deleted objects,
 - **"There is another one now than the one that was set up"**: somebody has put other backups in the place of those that the panel knows, for example from an old disk. The message has the command that makes the panel use them.
 - **"A restore of ... needs the database ..."**: a restore keeps the names of its databases and of their users for itself until it has ended. Wait for that, or choose another name.
 - **One site fails, the others do not**: the **Dashboard** and the page **Backups** name it with the reason. Its earlier backups stay, see [When a backup fails](#when-a-backup-fails).
-- **"MariaDB does not have the database ... any more"**, or PostgreSQL: the site itself has deleted it, which its database user may do. New backups have everything else. The last one that has the database stays until you decide: restore the databases of the site from it, or delete the database in the panel if it can go.
+- **"MariaDB does not have the database ... any more"**, or the same about PostgreSQL: the site itself has deleted it, which its database user may do. New backups have everything else. The last one that has the database stays until you decide: restore the databases of the site from it, or delete the database in the panel if it can go.
 - **"... it has more tables than PostgreSQL can lock at once"**: a backup needs a lock for each table and index of a database, and there is room for about 15000 tables. The message has the line that makes more room, and where it goes. It counts for the PostgreSQL of every site and takes 10 MB of memory for each, so it is not there from the start.
 - **A timer that is off, or a repository that is gone**: `sudo simple-panel setup` can run at any time. It starts the backups again unless you have turned them off, makes a new repository if there is none, and says so.
 - **A check has failed**: something in the repository is damaged. Move the directory `/var/backups/simple-panel` away and run `sudo simple-panel setup`, or use another directory for the remote place, so that new backups are good. Keep the old repository: most of it can still be read.

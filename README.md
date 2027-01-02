@@ -21,7 +21,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **PHP:** versions 7.4 and 8.0 to 8.6 side by side, one chosen for each site, with its own limits. The panel says until when PHP itself supports each of them.
 - **Deployments** without an interruption, for example with Deployer: a site reloads its own PHP, and lets running requests end.
 - **Certificates:** from Let's Encrypt, ordered and renewed automatically, or your own.
-- **Databases:** MariaDB, with databases and users that belong to a site. You reach them from elsewhere through SSH, or directly from the addresses that you choose.
+- **Databases:** in MariaDB and in PostgreSQL, each with a user of its own. Both are installed only once a site needs them, and each site has a PostgreSQL of its own, apart from all others. You reach the databases from elsewhere through SSH, or directly from the addresses that you choose.
 - **Redis:** one or two for each site, for its cache and for its queue and sessions, which no other site reaches.
 - **Programs that run all the time,** such as Laravel Horizon or a queue worker: they survive crashes and restarts, get the new code after a deployment, which can also pause them, and finish their job first.
 - **Cron jobs** with their last output, **SSH and SFTP** for each site, with keys and never with a password, and **logs** of nginx, PHP and cron.
@@ -32,7 +32,7 @@ A small hosting control panel for **Debian 13**. It turns a clean server into on
 - **Firewall:** you open a port to everybody or only to the addresses that you choose, and choose who reaches SSH in the same way.
 - **The server:** services, pending updates, a restart, and an audit log of who has done what.
 
-Packages come from the projects themselves: PHP from [packages.sury.org](https://packages.sury.org/php/), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org) and Redis from [packages.redis.io](https://packages.redis.io) once a site wants them, the rest from Debian. Updates are installed by themselves every day, also those of the panel, and a security update of the others does not wait for a new version of it.
+Packages come from the projects themselves: PHP from [packages.sury.org](https://packages.sury.org/php/), nginx from [nginx.org](https://nginx.org), MariaDB from [mariadb.org](https://mariadb.org), PostgreSQL from [postgresql.org](https://www.postgresql.org) and Redis from [packages.redis.io](https://packages.redis.io) once a site wants them, the rest from Debian. Updates are installed by themselves every day, also those of the panel, and a security update of the others does not wait for a new version of it.
 
 It does **not** do mail, DNS, a file manager, phpMyAdmin or accounts for customers. Everybody who can sign in to the panel is an administrator of the whole panel. The panel is in English, Brazilian and European Portuguese, Czech, Dutch, French, German, Italian, Polish, Spanish, Turkish and Ukrainian, and its documentation in English and Polish.
 

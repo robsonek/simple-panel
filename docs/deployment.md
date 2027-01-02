@@ -60,7 +60,7 @@ What has to survive a deployment, such as the settings and the uploads, is in `s
    DB_PASSWORD="its password"
    ```
 
-   Use MariaDB and not SQLite: a database in the directory of a release stays behind with it. If the site has [Redis](laravel.md#a-cache-a-queue-and-sessions-in-redis), its lines belong into this file as well, and it goes on with every release. So do its [programs](programs.md), such as Horizon or a queue worker, which start again with the new code after each deployment.
+   Do not use SQLite: a database in the directory of a release stays behind with it. For PostgreSQL, take the [lines for that](laravel.md#from-an-empty-site-to-laravel) in place of those that begin with `DB_`. If the site has [Redis](laravel.md#a-cache-a-queue-and-sessions-in-redis), its lines belong into this file as well, and it goes on with every release. So do its [programs](programs.md), such as Horizon or a queue worker, which start again with the new code after each deployment.
 
 ### If the site is in use already
 

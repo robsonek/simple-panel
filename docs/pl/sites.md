@@ -10,9 +10,9 @@ Witryna to domena z własnym katalogiem na serwerze. Każda witryna ma własnego
 4. Wybierz, czym jest witryna (zobacz niżej), a potem **Utwórz witrynę**. Wiersz pod rodzajami mówi, którą wersję PHP dostanie witryna i który katalog zobaczą odwiedzający. Rozwiń go, aby to zmienić.
 5. Zakładka **Przegląd** witryny mówi, co zrobić dalej: dodać swój klucz SSH, skopiować pliki i utworzyć bazę danych, jeśli witryna jej potrzebuje.
 
-Nowa witryna ma dostęp do internetu, swoich baz danych i witryn na tym serwerze, a tutaj do niczego więcej. Jeśli jej aplikacja korzysta z czegoś jeszcze na tym serwerze albo w sieci prywatnej, na przykład z serwera poczty lub PostgreSQL, [zezwól na to](#an-application-that-needs-more), zanim ją wypróbujesz.
+Nowa witryna ma dostęp do internetu, swoich baz danych i witryn na tym serwerze, a tutaj do niczego więcej. Jeśli jej aplikacja korzysta z czegoś jeszcze na tym serwerze albo w sieci prywatnej, na przykład z serwera poczty, [zezwól na to](#an-application-that-needs-more), zanim ją wypróbujesz.
 
-Domeny witryny nie można zmienić, bo od niej pochodzą nazwy jej użytkownika i katalogu. Jeśli potrzebujesz innej, dodaj nową witrynę i skopiuj do niej pliki i bazę danych.
+Od tej domeny pochodzą nazwy użytkownika i katalogu witryny, i to się nie zmienia. Sama witryna może później dostać [inną nazwę](#another-name-for-a-site).
 
 ### Rodzaje witryn
 
@@ -89,7 +89,7 @@ Jeśli któreś z Twoich [własnych przekierowań](#redirects) prowadzi do stare
 
 ### Wyłączanie witryny
 
-Usuń zaznaczenie pola **Witryna jest włączona** i wybierz **Zapisz i zastosuj**. Jeśli nic więcej nie zmieniasz, dzieje się to od razu, bez pytania i bez kodu, także gdy agent serwera akurat nie odpowiada: wtedy stanie się to, gdy tylko znów odpowie. Jeśli zmieniasz też coś innego, następna strona pyta o wszystko razem. Witryna zachowuje pliki, ale każdy odwiedzający dostaje błąd (status 503), a jej PHP i zadania crona się zatrzymują. Jej [programy](programs.md) mają 30 sekund na dokończenie tego, co robią, a potem są przerywane. Jej Redis, jeśli go ma, działa dalej i zachowuje dane.
+Usuń zaznaczenie pola **Witryna jest włączona** i wybierz **Zapisz i zastosuj**. Jeśli nic więcej nie zmieniasz, dzieje się to od razu, bez pytania i bez kodu, także gdy agent serwera akurat nie odpowiada: wtedy stanie się to, gdy tylko znów odpowie. Jeśli zmieniasz też coś innego, następna strona pyta o wszystko razem. Witryna zachowuje pliki, ale każdy odwiedzający dostaje błąd (status 503), a jej PHP i zadania crona się zatrzymują. Jej [programy](programs.md) mają 30 sekund na dokończenie tego, co robią, a potem są przerywane. Jej bazy danych zostają, a Redis, jeśli go ma, też zachowuje dane.
 
 Klucze SSH witryny nadal pozwalają się zalogować. Jeśli ktoś się do niej włamał, usuń także klucze na zakładce **SSH**.
 
@@ -164,13 +164,13 @@ Sieć każdej witryny jest zamknięta: jej programy mają dostęp do tego, czego
 Bez tego witryna ma dostęp tylko do:
 
 - internetu
-- swoich baz danych, pod adresem `127.0.0.1`
+- swoich baz danych z panelu, pod adresem `127.0.0.1`
 - witryn na tym serwerze, w tym siebie samej, przez TCP, a więc nie przez HTTP/3
 - serwerów nazw, także tych w sieci prywatnej
 - tego, co jej własne programy otwierają dla siebie nawzajem na porcie wybranym przez system, jak robi to przeglądarka tworząca pliki PDF
 - w przypadku odwrotnego proxy: aplikacji za nim, jeśli w polu **Przekazuj żądania do** jest adres albo `localhost`, a nie nazwa
 
-Wszystko inne na tym serwerze jest odrzucane, na przykład serwer poczty, SSH, panel, kontenery, Redis uruchomiony przez Ciebie i aplikacje za innymi witrynami. Tak samo wszystko w sieciach prywatnych: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, z którego korzysta Tailscale, i ich odpowiedniki dla IPv6. Dotyczy to PHP, zadań crona, programów i sesji SSH witryny, także gdy witryna jest wyłączona. Gniazdo, które jest plikiem, takie jak gniazdo PostgreSQL w `/run/postgresql`, nie należy do sieci: o tym, kto może je otworzyć, decydują jego uprawnienia.
+Wszystko inne na tym serwerze jest odrzucane, na przykład serwer poczty, SSH, panel, kontenery, Redis uruchomiony przez Ciebie i aplikacje za innymi witrynami. Tak samo wszystko w sieciach prywatnych: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, z którego korzysta Tailscale, i ich odpowiedniki dla IPv6. Dotyczy to PHP, zadań crona, programów i sesji SSH witryny, także gdy witryna jest wyłączona. Gniazdo, które jest plikiem, takie jak gniazdo Twojego własnego programu w `/run`, nie należy do sieci: o tym, kto może je otworzyć, decydują jego uprawnienia.
 
 **Aplikacja za odwrotnym proxy nie ma ograniczeń.** Nie jest częścią witryny: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięta sieć dotyczy tylko sesji SSH i zadań crona. Jeśli ktoś włamie się do aplikacji, zamknięta sieć witryny go nie powstrzyma. Jeśli tego potrzebujesz, ogranicz usługę aplikacji samodzielnie.
 
@@ -183,7 +183,7 @@ Aplikacja, którą tu przenosisz, może korzystać z usługi uruchomionej przez 
 | Z czego korzysta | Na co zezwolić |
 |---|---|
 | Serwer poczty na tym serwerze, jako `localhost` albo `127.0.0.1` | Port 25 tego serwera albo 587, jeśli taki jest w ustawieniach aplikacji. Aplikacja musi sama wysyłać przez SMTP. `mail()` w PHP uruchamia program `sendmail`, a ten z serwera poczty takiego jak Postfix nie działa w witrynie. Zobacz [Maile](php.md#mails), [WordPress](wordpress.md#mails) i [Laravel](laravel.md#mails) |
-| PostgreSQL na tym serwerze | Port 5432 |
+| PostgreSQL zainstalowany przez Ciebie | Jego port, zwykle 5432. Baza z zakładki [Bazy danych](databases.md) niczego nie wymaga. Witryna, która ma tam bazę w PostgreSQL, nie może mieć wyjątku dla portu 5432, zobacz [Własny PostgreSQL albo MariaDB](databases.md#a-postgresql-or-mariadb-of-your-own-on-this-server) |
 | Redis uruchomiony przez Ciebie | Port 6379. [Redis z panelu](redis.md) niczego nie potrzebuje |
 | Kontener na tym serwerze | Port, który publikuje |
 | Baza danych z panelu, pod innym hostem niż `127.0.0.1` | Nic: wpisz `127.0.0.1` jako host w ustawieniach aplikacji |
@@ -225,7 +225,7 @@ Aplikacja za inną witryną nie potrzebuje wyjątku, jeśli łączysz się z ni�
 
 Witryna może mieć 20 wyjątków. Zanim panel na coś zezwoli, prosi o kod, bo pomaga to także komuś, kto włamał się do witryny. **Usuń** zabiera wyjątek bez kodu. Nie można zezwolić na port z tych, które system przydziela każdemu programowi, który o jakiś poprosi, zwykle od 32768 w górę: ustaw w aplikacji niższy.
 
-Do portów 53, 80, 443 i 3306 tego serwera witryna ma dostęp bez wyjątku, więc nie można na nie zezwolić.
+Na porty 53, 80, 443 i 3306 tego serwera nie można zezwolić, bo do tego, co panel ma na nich, witryna ma dostęp bez wyjątku. Na porcie 3306 jest to MariaDB, gdy jest już zainstalowana.
 
 ### Co mówi zakładka
 

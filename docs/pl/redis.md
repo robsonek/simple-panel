@@ -28,7 +28,7 @@ Ilość pamięci i ten wybór możesz zmienić w każdej chwili: rozwiń ustawie
 
 ## Ile pamięci
 
-Proponowane 256 MB to dobry początek dla pamięci podręcznej. Redis zajmuje tylko tyle, ile potrzebują jego dane. Każdemu możesz dać najwyżej połowę pamięci serwera. Redis, PHP, zadania crona i programy jednej witryny mogą razem zająć 75% pamięci, zobacz [Limity witryny](php.md#limits-of-a-site).
+Proponowane 256 MB to dobry początek dla pamięci podręcznej. Redis zajmuje tylko tyle, ile potrzebują jego dane. Każdemu możesz dać najwyżej połowę pamięci serwera. Redis, PHP, zadania crona, programy i PostgreSQL jednej witryny mogą razem zająć 75% pamięci, zobacz [Limity witryny](php.md#limits-of-a-site).
 
 Pełna pamięć podręczna to nic złego: zakładka mówi wtedy, ile wpisów zostało usuniętych. Jeśli ta liczba szybko rośnie, więcej pamięci przyspieszy witrynę. Gdy Redis odrzuca nowe dane, panel ostrzega od 85%: na zakładce słowami „Prawie pełny”, na zakładce Przegląd i na pulpicie. Daj mu wtedy więcej pamięci albo sprawdź, dlaczego czeka tak dużo zadań.
 

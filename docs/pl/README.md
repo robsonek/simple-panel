@@ -8,7 +8,7 @@ Te strony mówią, jak to robić. Na końcu każdej strony panelu są: **Dokumen
 
 1. [Zainstaluj panel](installation.md) i utwórz swoje konto.
 2. Wykonaj [dwa kroki, które zabezpieczają serwer](installation.md#two-steps-that-make-the-server-safe).
-3. [Dodaj witrynę](sites.md#adding-a-site). [WordPress](wordpress.md) i [Laravel](laravel.md) mają strony, które opisują każdy krok, a [Wdrożenia](deployment.md) mówią, jak jednym poleceniem przenieść na serwer nową wersję projektu. Witryna, która potrzebuje pamięci podręcznej albo kolejki, może mieć własnego [Redisa](redis.md) i [programy, które działają cały czas](programs.md), na przykład workera kolejki.
+3. [Dodaj witrynę](sites.md#adding-a-site). [WordPress](wordpress.md) i [Laravel](laravel.md) mają strony, które opisują każdy krok, a [Wdrożenia](deployment.md) mówią, jak jednym poleceniem przenieść na serwer nową wersję projektu. [Bazę danych](databases.md) w MariaDB albo PostgreSQL tworzysz na zakładce witryny. Witryna, która potrzebuje pamięci podręcznej albo kolejki, może mieć własnego [Redisa](redis.md) i [programy, które działają cały czas](programs.md), na przykład workera kolejki.
 4. Zajrzyj do [kopii zapasowych](backups.md), żeby wiedzieć, co masz, gdy będą potrzebne.
 5. Ustaw, żeby serwer [wysyłał Ci maila](notifications.md), gdy coś wymaga Twojej uwagi.
 

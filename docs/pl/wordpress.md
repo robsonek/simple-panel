@@ -12,7 +12,7 @@ Jeśli witryna ma inny katalog publiczny niż `public`, użyj go w poleceniach.
 
 2. **Twój klucz.** Na zakładce **SSH** tej witryny dodaj swój publiczny klucz SSH. Strona pokaże potem polecenie, którym się logujesz.
 
-3. **Baza danych.** Utwórz ją na zakładce **Bazy danych**. Zanotuj jej nazwę, użytkownika i hasło, które jest pokazywane tylko raz.
+3. **Baza danych.** Utwórz ją na zakładce **Bazy danych**, jako rodzaj wybierz **MariaDB**. Zanotuj jej nazwę, użytkownika i hasło, które jest pokazywane tylko raz.
 
 4. **Pliki.** Zaloguj się poleceniem z zakładki **SSH**. Jesteś w katalogu witryny. To polecenie pobiera WordPressa do jej katalogu publicznego:
 

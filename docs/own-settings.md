@@ -10,7 +10,7 @@ The files of the panel itself are no place for them: it writes these again withi
 | nginx as a whole | `/etc/nginx/simple-panel.d/all/own.conf` | `sudo simple-panel nginx reload` |
 | PHP, for all sites with one version | `/etc/php/VERSION/fpm/conf.d/99-own.ini` for websites, and `/etc/php/VERSION/cli/conf.d/99-own.ini` for cron jobs, programs and SSH | Restart the PHP of the sites on the page **Server**, and programs on the tab **Programs** of their site |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Restart MariaDB on the page **Server** |
-| PostgreSQL, for all sites that have one | `/etc/simple-panel/postgresql/own.conf` | Restart the PostgreSQL of the sites on the page **Server** |
+| PostgreSQL, for all sites together | `/etc/simple-panel/postgresql/own.conf` | Restart the PostgreSQL of the sites on the page **Server** |
 | fail2ban | `/etc/fail2ban/jail.local` | Restart fail2ban on the page **Server** |
 | The SSH server | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
 | The kernel | `/etc/sysctl.d/99-own.conf` | `sudo sysctl --system` |
@@ -19,7 +19,7 @@ The files of the panel itself are no place for them: it writes these again withi
 | Logs of other programs | `/etc/logrotate.d/own` | With the next rotation |
 | Updates | `/etc/apt/apt.conf.d/99-own` | With the next run |
 
-If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, PostgreSQL, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB and `listen_addresses` of PostgreSQL alone: the panel looks after them itself. They keep the databases from being reached from outside, or, once one has [direct access](databases.md#direct-access), the firewall does. Settings of the kernel that keep sites apart are turned on again.
+If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, PostgreSQL, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB and `listen_addresses` and `port` of PostgreSQL alone: the panel looks after them itself. They keep the databases from being reached from outside, or, once one has [direct access](databases.md#direct-access), the firewall does. Settings of the kernel that keep sites apart are turned on again.
 
 ## Directives for nginx
 
@@ -78,6 +78,24 @@ A site that has [Only https](certificates.md#only-https) turned on sends the hea
 
 Backups have the files of both kinds, but no command brings them back, see [After a recovery](recovery.md#after-a-recovery).
 
+## Settings for PostgreSQL
+
+Each site with a database there has a [PostgreSQL of its own](databases.md#mariadb-or-postgresql), but there is one file for all of them. What you write into it counts for each one by itself. Once a site has such a database, this for example gives each PostgreSQL up to 256 MB of memory for its data:
+
+```sh
+echo 'shared_buffers = 256MB' | sudo tee /etc/simple-panel/postgresql/own.conf
+```
+
+Then restart the PostgreSQL of the sites on the page **Server**, under **Services**. That tests the file first. If something in it is wrong, PostgreSQL goes on with what it has read before. Correct it soon, because it would not start again after a restart of the server.
+
+To set something for a single database only, log in to the site, connect as the user of the database, and use `ALTER DATABASE`:
+
+```sh
+psql -h 127.0.0.1 -U USER -c "ALTER DATABASE NAME SET work_mem = '32MB'" NAME
+```
+
+It counts from the next connection on, and is in the backups.
+
 ## How long wrong passwords block an address
 
 An address cannot reach SSH for an hour after five wrong passwords within ten minutes. This file changes that:
@@ -110,7 +128,7 @@ You can install other packages with `apt`, and run services of your own. Give ea
 
 A new site does not reach such a service directly. If its application needs that, such as a search engine or a mail server, [allow its port](sites.md#an-application-that-needs-more) for this one site.
 
-Do not install another web server, another database or another panel. A Redis that you have installed yourself goes on, but then no site can have [one of its own](redis.md).
+Do not install another web server or another panel. A MariaDB, MySQL or PostgreSQL of your own belongs into a container, see [A PostgreSQL or MariaDB of your own](databases.md#a-postgresql-or-mariadb-of-your-own-on-this-server). A Redis that you have installed yourself goes on, but then no site can have [one of its own](redis.md).
 
 ## Accounts for people
 

@@ -347,6 +347,22 @@ func TestDeploymentAsDocumented(t *testing.T) {
 		t.Fatalf("a new project: %.500s", got)
 	}
 
+	// The same with PostgreSQL. A new project has its sessions in the database, so a page needs it.
+	if _, err := call[struct{}](t, api.OpPHPExtensionAdd, api.PHPExtensionRef{Version: spec.PHP.Version, Extension: parse(t, ident.ParsePHPExtension, "pgsql")}); err != nil {
+		t.Fatal(err)
+	}
+	installPostgres(t)
+	inOther := strings.NewReplacer("the name of the database", "shop_pg", "its user", "shop_pg", "its password", createPG(t, spec, "shop_pg", "shop_pg"))
+	put(t, spec, "current/.env", pastedInto(env, inOther.Replace(docBlock(t, "laravel.md", "ini", "DB_CONNECTION=pgsql"))))
+	site(docBlock(t, "laravel.md", "sh", "artisan migrate"))
+	if got := page("/"); !strings.HasPrefix(got, "200 ") || !strings.Contains(got, "Laravel") {
+		t.Fatalf("a new project with PostgreSQL: %.500s", got)
+	}
+	if got := asUser(credential(t, spec.User.String()), strings.ReplaceAll(overSocket(t, spec, "SELECT count(*) > 0 FROM sessions"), "-d postgres", "-d shop_pg")); strings.TrimSpace(got) != "t" {
+		t.Errorf("the sessions in PostgreSQL: %q", got)
+	}
+	put(t, spec, "current/.env", env)
+
 	dev, server, here := atAComputer(t, spec, ola, site)
 
 	visitors := startTraffic("example.com", func(int) string { return "/" }, func(body string) bool { return strings.Contains(body, "Laravel") })

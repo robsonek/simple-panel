@@ -44,7 +44,7 @@
   "name_let_go": "Loopt er geen bewerking van {site}, pas de instellingen van {site} dan opnieuw toe. Laad deze pagina opnieuw zodra dat is geslaagd.",
   "name_wait": "Laad deze pagina opnieuw zodra dat is afgelopen.",
   "name_taken": "{name} hoort al bij de website {site}",
-  "name_first": "De website {site} is aangemaakt met de naam {name}, en de server kent haar nog steeds zo. Maak de nieuwe aan met een andere naam en wijzig die daarna in {name}",
+  "name_first": "De website {site} is aangemaakt met de naam {name}, en de server kent hem nog steeds zo. Maak de nieuwe aan met een andere naam en wijzig die daarna in {name}",
   "name_given_up": "{name} hoort nog bij de website {site}, totdat een wijziging is geslaagd die de naam daar weghaalt",
   "name_being_restored": "{name} wordt uit een back-up teruggezet, dus geen andere website kan deze naam krijgen totdat dat is afgelopen",
   "what_is_it": "Wat voor website is het?",

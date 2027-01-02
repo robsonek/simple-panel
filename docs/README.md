@@ -8,7 +8,7 @@ These pages say how to do that. At the end of each page of the panel are **Docum
 
 1. [Install the panel](installation.md) and create your account.
 2. Do the [two steps that make the server safe](installation.md#two-steps-that-make-the-server-safe).
-3. [Add a site](sites.md#adding-a-site). For [WordPress](wordpress.md) and [Laravel](laravel.md), there are pages with every step, and [Deployments](deployment.md) says how to bring a new version of a project to the server with one command. A site that needs a cache or a queue can have a [Redis](redis.md) of its own, and [programs that run all the time](programs.md), such as a worker of the queue.
+3. [Add a site](sites.md#adding-a-site). For [WordPress](wordpress.md) and [Laravel](laravel.md), there are pages with every step, and [Deployments](deployment.md) says how to bring a new version of a project to the server with one command. A [database](databases.md) is made on the tab of the site, in MariaDB or PostgreSQL. A site that needs a cache or a queue can have a [Redis](redis.md) of its own, and [programs that run all the time](programs.md), such as a worker of the queue.
 4. Look at [Backups](backups.md), so that you know what you have when you need it.
 5. Have the server [send you a mail](notifications.md) when something needs you.
 

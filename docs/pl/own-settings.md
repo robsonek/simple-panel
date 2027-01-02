@@ -10,6 +10,7 @@ Pliki samego panelu się do tego nie nadają: panel zapisuje je od nowa w ciągu
 | nginx jako całość | `/etc/nginx/simple-panel.d/all/own.conf` | `sudo simple-panel nginx reload` |
 | PHP, dla wszystkich witryn z jedną wersją | `/etc/php/VERSION/fpm/conf.d/99-own.ini` dla stron WWW, a `/etc/php/VERSION/cli/conf.d/99-own.ini` dla zadań crona, programów i SSH | Uruchom ponownie PHP witryn na stronie **Serwer**, a programy na zakładce **Programy** ich witryny |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Uruchom ponownie MariaDB na stronie **Serwer** |
+| PostgreSQL, wspólnie dla wszystkich witryn | `/etc/simple-panel/postgresql/own.conf` | Uruchom ponownie PostgreSQL witryn na stronie **Serwer** |
 | fail2ban | `/etc/fail2ban/jail.local` | Uruchom ponownie fail2ban na stronie **Serwer** |
 | Serwer SSH | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
 | Jądro systemu | `/etc/sysctl.d/99-own.conf` | `sudo sysctl --system` |
@@ -18,7 +19,7 @@ Pliki samego panelu się do tego nie nadają: panel zapisuje je od nowa w ciągu
 | Logi innych programów | `/etc/logrotate.d/own` | Przy następnej rotacji |
 | Aktualizacje | `/etc/apt/apt.conf.d/99-own` | Przy następnym uruchomieniu |
 
-Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB: panel ustawia go sam. Dzięki niemu z bazami danych nie można połączyć się z zewnątrz, a gdy któraś ma [bezpośredni dostęp](databases.md#direct-access), dba o to zapora. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
+Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce **PHP** witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, PostgreSQL, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc `bind-address` w MariaDB ani `listen_addresses` i `port` w PostgreSQL: panel dba o nie sam. Dzięki nim z bazami danych nie można połączyć się z zewnątrz, a gdy któraś ma [bezpośredni dostęp](databases.md#direct-access), dba o to zapora. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.
 
 ## Dyrektywy dla nginx
 
@@ -77,6 +78,24 @@ Witryna z włączoną opcją [Tylko https](certificates.md#only-https) wysyła n
 
 Kopie zapasowe zawierają pliki obu rodzajów, ale żadne polecenie ich nie przywraca, zobacz [Po odzyskaniu](recovery.md#after-a-recovery).
 
+## Ustawienia PostgreSQL
+
+Każda witryna, która ma w nim bazę, ma [własny PostgreSQL](databases.md#mariadb-or-postgresql), ale plik jest jeden dla wszystkich. To, co w nim wpiszesz, obowiązuje w każdym z osobna. Gdy jakaś witryna ma już taką bazę, to na przykład daje każdemu PostgreSQL do 256 MB pamięci na jego dane:
+
+```sh
+echo 'shared_buffers = 256MB' | sudo tee /etc/simple-panel/postgresql/own.conf
+```
+
+Potem uruchom ponownie PostgreSQL witryn na stronie **Serwer**, w części **Usługi**. Plik jest przy tym najpierw sprawdzany. Jeśli jest w nim błąd, PostgreSQL działa dalej z tym, co wczytał wcześniej. Popraw go szybko, bo po ponownym uruchomieniu serwera PostgreSQL już by nie wystartował.
+
+Aby ustawić coś tylko dla jednej bazy danych, zaloguj się do witryny, połącz się jako użytkownik tej bazy i użyj `ALTER DATABASE`:
+
+```sh
+psql -h 127.0.0.1 -U USER -c "ALTER DATABASE NAME SET work_mem = '32MB'" NAME
+```
+
+Obowiązuje to od następnego połączenia i jest w kopiach zapasowych.
+
 ## Jak długo błędne hasła blokują adres
 
 Po pięciu błędnych hasłach w ciągu dziesięciu minut adres przez godzinę nie może połączyć się z SSH. Zmienia to ten plik:
@@ -109,7 +128,7 @@ Możesz instalować inne pakiety przez `apt` i uruchamiać własne usługi. Daj 
 
 Nowa witryna nie może połączyć się z taką usługą bezpośrednio. Jeśli jej aplikacja tego potrzebuje, na przykład wyszukiwarki albo serwera poczty, [zezwól na port tej usługi](sites.md#an-application-that-needs-more) dla tej jednej witryny.
 
-Nie instaluj drugiego serwera WWW, drugiej bazy danych ani drugiego panelu. Redis zainstalowany przez Ciebie działa dalej, ale wtedy żadna witryna nie może mieć [własnego](redis.md).
+Nie instaluj drugiego serwera WWW ani drugiego panelu. Własna MariaDB, MySQL albo PostgreSQL powinny być w kontenerze, zobacz [Własny PostgreSQL albo MariaDB](databases.md#a-postgresql-or-mariadb-of-your-own-on-this-server). Redis zainstalowany przez Ciebie działa dalej, ale wtedy żadna witryna nie może mieć [własnego](redis.md).
 
 ## Konta dla ludzi
 
