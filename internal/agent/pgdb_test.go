@@ -131,6 +131,54 @@ func TestWhatSomebodyHasMadeInPostgresStays(t *testing.T) {
 	s.wantInstance("with databases of somebody else", phpSite(t, "a.test"))
 }
 
+// The last entry goes, and with it everything only if all of it is from the panel. An entry that was never complete can have the name of a
+// database that somebody has made meanwhile, and the message of the panel has promised to leave that alone.
+func TestTheLastEntryTakesOnlyWhatIsOfThePanel(t *testing.T) {
+	for name, tt := range map[string]struct {
+		change func(p *pgServer) // while the entry is not complete
+		keeps  bool
+	}{
+		"nothing is there yet":              {func(*pgServer) {}, false},
+		"its own one, which was cut off":    {func(p *pgServer) { p.roles["clerk"] = &pgRole{}; p.databases["shop"] = &pgDatabase{owner: "clerk"} }, false},
+		"one of somebody else":              {func(p *pgServer) { p.databases["shop"] = &pgDatabase{owner: "admin"} }, true},
+		"another one of somebody else":      {func(p *pgServer) { p.databases["manual"] = &pgDatabase{owner: "admin"} }, true},
+		"tables in the one that is a given": {func(p *pgServer) { p.byHand = 1 }, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, p := pgSites(t)
+			s.before = func(line string) {
+				if strings.Contains(line, "/bin/psql") { // by now its data are made
+					p().before = func(statement string) error {
+						if strings.HasPrefix(statement, `CREATE ROLE "clerk"`) {
+							return errors.New("gone")
+						}
+						return nil
+					}
+				}
+			}
+			if _, err := s.createPG("a.test", "shop", "clerk"); err == nil {
+				t.Fatal("no error")
+			}
+			s.before, p().before = nil, nil
+			tt.change(p())
+			there := maps.Clone(p().databases)
+			if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {
+				t.Fatal(err)
+			}
+			user := phpSite(t, "a.test").User.String()
+			if left := len(s.leftOfPostgres(user)) > 0; left != tt.keeps {
+				t.Errorf("PostgreSQL is there: %t", left)
+			}
+			if tt.keeps && !maps.Equal(p().databases, there) {
+				t.Errorf("there is %v, and before %v", p().databases, there)
+			}
+			if strings.Contains(s.read(databasesPath), `"shop"`) {
+				t.Errorf("the entry is still there: %s", s.read(databasesPath))
+			}
+		})
+	}
+}
+
 func TestPostgresThatDoesNotAnswer(t *testing.T) {
 	s, p := pgSites(t)
 	unit := postgresUnit(phpSite(t, "a.test").User.String())
