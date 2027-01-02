@@ -964,7 +964,7 @@ func TestEveryMessageOfTheAgentHasAText(t *testing.T) {
 // takes all words that stand in the source, also those that no page has a sentence for, each sentence and each clause of them alone. Those
 // that would be a sentence of agent.json if their first or last word were a name also stand next to each sentence that has a value there.
 func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
-	t.Parallel() // it takes long with the race detector
+	t.Parallel()          // it takes long with the race detector
 	const name = "/a/b.1" // in each gap
 	polish := finished(t, "pl")
 	found := map[string]bool{}
