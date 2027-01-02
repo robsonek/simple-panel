@@ -76,7 +76,7 @@ What happens decides how much time there is:
 
 So if you want to delete a program that is at work, switch it off first, and delete it once it is "Off".
 
-The database can still go away under a job: an update of MariaDB restarts it, which takes some seconds. A job has to cope with that, for example by being tried again.
+The database can still go away under a job: an update of MariaDB or PostgreSQL restarts it, which takes some seconds. A job has to cope with that, for example by being tried again.
 
 ### Which commands can do that
 
@@ -152,7 +152,7 @@ sudo systemctl restart --no-block --job-mode=ignore-dependencies sp-program-USER
 - **"Broken", and "exit code 127":** the command was not found. Look at how it is written.
 - **"Broken", and the output names a file that is not there:** the command runs in the directory of the site, and not in the one of the project. With Laravel, `artisan` is in `current`.
 - **"Broken", and the server cannot start it:** the site has used up its processes, or its memory. It runs again once there is room.
-- **"by SIGKILL":** it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.
+- **"by SIGKILL":** it took too much memory. All programs, PHP, the cron jobs, Redis and PostgreSQL of the site share it.
 - **It still does what the old code did:** it has not started again yet. Its page says since when it runs. Run `simple-panel site reload`. If that does not name it, the tick at **Restart it for new code** is missing on its page.
 - **It does nothing, and the panel shows no error:** the site may have paused it. Its page says so, and `simple-panel program list` in an SSH session as well.
 - **A job is done twice, or is cut off after a minute:** that is a setting of the project, see [Jobs that take long](laravel.md#jobs-that-take-long).

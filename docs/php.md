@@ -31,7 +31,7 @@ The tab **PHP** of a site has these limits:
 | **Processes** | 5 | 1 to 200 | How many requests PHP handles at the same time, while others wait. |
 
 - **"Allowed memory size exhausted" in the log:** raise **Memory limit (MB)**.
-- **The site is slow when many people are there:** raise **Processes**. PHP, the cron jobs, the [programs](programs.md) and the [Redis](redis.md) of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.
+- **The site is slow when many people are there:** raise **Processes**. PHP, the cron jobs, the [programs](programs.md), the [Redis](redis.md) and the PostgreSQL of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.
 
 **On the server**, at the top of the tab, says whether this is what counts. If several things are so at once, the worst comes first:
 
@@ -45,7 +45,7 @@ After a change of the limits, requests that PHP is answering have up to 10 secon
 
 ## Extensions
 
-Each version has what WordPress and Laravel need. On the page **PHP**, the line below a version says how many extensions it has, and which of them were added. It unfolds: first what is installed, with what comes with each version, and then what can be added, with what each of them is for. Choose **Add** beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.
+Each version has what WordPress and Laravel need. On the page **PHP**, the line below a version says how many extensions it has, and which of them were added. It unfolds: first what is installed, with what comes with each version, and then what can be added, with what each of them is for. Choose **Add** beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. A site with a [database in PostgreSQL](databases.md#creating-a-database) needs **pgsql**. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.
 
 Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again. It is worse if Ghostscript is on the server, because ImageMagick runs it for PDF files. The line has an orange dot if a version has imagick and the server has Ghostscript, or if it is not known whether it has.
 

@@ -12,7 +12,7 @@ If the site has another public directory than `public`, use that one in the comm
 
 2. **Your key.** On the tab **SSH** of the site, add your public SSH key. The page then shows the command with which you log in.
 
-3. **The database.** On the tab **Databases**, create one. Note its name, its user and the password, which is only shown once.
+3. **The database.** On the tab **Databases**, create one of the kind **MariaDB**. Note its name, its user and the password, which is only shown once.
 
 4. **The files.** Log in with the command from the tab **SSH**. You are in the directory of the site. This downloads WordPress into its public directory:
 

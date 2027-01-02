@@ -35,7 +35,7 @@ You need the recovery key of the lost server, and the data of your storage: for 
    sudo simple-panel backup restore --all
    ```
 
-   The first site with a database brings MariaDB or PostgreSQL, which takes some minutes. If one site fails, the others go on. The last lines say which and why. Solve that and run the command again.
+   The first site with a database also installs MariaDB or PostgreSQL, whichever it needs, which takes a minute or two. If one site fails, the others go on. The last lines say which and why. Solve that and run the command again.
 
 5. Go on with [After a recovery](#after-a-recovery).
 
@@ -116,7 +116,7 @@ The present state is saved first, so you can go back. If that fails because the 
 
 2. Point the DNS of the domains to the new server. The certificates from the backup work until they expire. The panel orders new ones by itself as soon as the domains lead there.
 
-3. Open your own ports under **Firewall** again. If you had nginx directives of your own in `/etc/nginx/simple-panel.d`, take them from a backup of the panel itself, see [below](#reading-a-backup-without-the-panel). Choose one of the lost server by its date: the newest one may be from the new server, which does not have them. If only some addresses could reach the panel, or if it had a password in front of it, [set that up](access.md#a-password-in-front-of-the-panel) again: the new server has neither.
+3. Open your own ports under **Firewall** again. If programs elsewhere have used [direct access](databases.md#direct-access) to a database, turn it on again: they then need the new password, and for PostgreSQL also the new port. An application behind a [reverse proxy](sites.md#a-reverse-proxy) that uses PostgreSQL needs the new port too: the tab **Databases** of its site shows it. If you had nginx directives of your own in `/etc/nginx/simple-panel.d`, take them from a backup of the panel itself, see [below](#reading-a-backup-without-the-panel). Choose one of the lost server by its date: the newest one may be from the new server, which does not have them. If only some addresses could reach the panel, or if it had a password in front of it, [set that up](access.md#a-password-in-front-of-the-panel) again: the new server has neither.
 
 4. **Keep the old recovery key.** The place that you have connected goes on with it, for good. If you came from the remote storage, you have two keys now: the old one for the remote place and the new one for the backups on the server.
 

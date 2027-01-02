@@ -33,7 +33,7 @@ From 90 % on, the panel warns, and from 95 % on in red. That goes for the number
 
 ## What takes space on the disk
 
-The page **Disk space** says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, if a site has wanted a database there, the backups on this server and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
+The page **Disk space** says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, if it is installed, the backups on this server and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
 
 Each time that you open or reload one of these pages, the sizes are measured anew, but not again within a minute. Until that is done, the last number stays there, and the new one takes its place by itself. The page says when everything was counted, and at a number only if that was earlier. That takes some seconds, and with hundreds of thousands of files some minutes, because the panel works slowly on purpose, so that visitors do not notice it. Once a night everything is measured without you. So a number also says how much it has changed: "+1.2 GB in 7 days".
 
@@ -70,11 +70,11 @@ Nobody can stop a job in the panel, also not one that waits. Without JavaScript,
 
 ## Restarting services
 
-The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. The PHP of all sites where it runs as usual is in one line, which unfolds, and so is their PostgreSQL: each site with a database there has one of its own.
+The page **Server** lists the web server, the PHP of each site and others under **Services**, and MariaDB once it is installed. The PHP of all sites where it runs as usual is in one line, which unfolds. So is the PostgreSQL of the sites, because each site with a [database](databases.md) there has one of its own.
 
 **Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once. If the service has come back by itself before the job begins, it is restarted.
 
-A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-the-reload-comes-last) for that. A restart of MariaDB takes the databases of all sites away for some seconds, and one of PostgreSQL those of its site alone. It does not wait for the programs of the sites, so a job that is at work has to cope with that.
+A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-the-reload-comes-last) for that. A restart of MariaDB takes its databases away from all sites for some seconds, and one of PostgreSQL only those of its own site. Neither waits for the programs of the sites, so a job that is at work has to cope with that.
 
 The [Redis](redis.md) and the [programs](programs.md) of a site are on their tabs of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.
 
@@ -123,17 +123,25 @@ It asks for a mailbox at any mail provider and for your address, and sends a tes
 ## What the setup sets
 
 - **The clock:** a program sets it by the time of the internet, because nobody can sign in once it is too far off. If the dashboard says that the clock is not synchronized, run `sudo simple-panel setup`, which turns that program on again. If it still says so after ten minutes, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.
-- **Swap:** the file `/swapfile` with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then [make room](backups.md#the-disk-is-full) and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
+- **Swap:** the file `/swapfile` with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then [make room](backups.md#the-disk-is-full) and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs, Redis and PostgreSQL together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.
 - **A site that wants too much memory:** the system ends its program rather than let all others wait. Without swap this happens earlier. It can then hit one that only needs much for a moment, such as a script that reads a large file as a whole: if nothing else runs on a server with 2 GB, there is room for about 600 MB, and for more than 1 GB with the swap above. It can also hit one that has had much memory for long, such as a large Redis, for example every night while the backup runs. Redis and programs start again by themselves. Then make room and run the setup again for the swap, or give the server more memory.
-- **The memory of MariaDB:** a quarter of the memory of the server is for its data. If the server gets more memory, restart MariaDB on the page **Server** afterwards.
 - **Memory for Redis:** when [Redis](redis.md) writes its data to the disk, a second process does that, which shares the memory of the first one. With `vm.overcommit_memory = 1`, Linux never refuses to start it.
 
-If MariaDB is to have more or less memory, write that into a file of your own, `/etc/mysql/mariadb.conf.d/99-own.cnf`, and restart MariaDB on the page **Server**. The panel never changes this file:
+## The memory of the databases
+
+The setup installs no database server: MariaDB and PostgreSQL come with the [first database](databases.md) that needs them. Each then keeps a part of its data in the memory, which makes it fast:
+
+- **MariaDB:** up to a quarter of the memory of the server. If the server gets more memory, restart MariaDB on the page **Server** afterwards.
+- **PostgreSQL:** much less, because each site with a database there has one of its own: from 32 MB to 128 MB for each, by the size of the server.
+
+For more or less than that, write it into a file of your own, which the panel never changes. For MariaDB, this is `/etc/mysql/mariadb.conf.d/99-own.cnf`. Restart MariaDB on the page **Server** afterwards:
 
 ```ini
 [mariadbd]
 innodb_buffer_pool_size = 2G
 ```
+
+For PostgreSQL, see [Settings for PostgreSQL](own-settings.md#settings-for-postgresql).
 
 ## The time zone
 
@@ -143,7 +151,7 @@ The schedules of [cron jobs](cron.md) are in the time zone of the server. The pa
 sudo timedatectl set-timezone Area/City && sudo systemctl restart cron
 ```
 
-`timedatectl list-timezones` lists all names. Without the restart, cron goes on in the previous zone. MariaDB takes the new one at its next restart.
+`timedatectl list-timezones` lists all names. Without the restart, cron goes on in the previous zone. MariaDB takes the new one at its next restart. PostgreSQL of the sites takes it within six hours, and restarts for that.
 
 The panel itself shows times in the time zone of your browser, except for those of cron jobs.
 
@@ -153,7 +161,7 @@ Updates are installed by themselves every day, also those of the panel. You do n
 
 During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.
 
-The server looks for updates every 6 hours, and before an installation. Under **Updates**, the page **Server** shows what waits, and **Install** installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, and PHP lets requests that it is answering end for up to 10 seconds. If a service cannot be restarted, its line under **Services** says why, and the server tries it again. How an installation went is on the page **Jobs**.
+The server looks for updates every 6 hours, and before an installation. Under **Updates**, the page **Server** shows what waits, and **Install** installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, PHP lets requests that it is answering end for up to 10 seconds, and PostgreSQL restarts for one site after the other. If a service cannot be restarted, its line under **Services** says why, and the server tries it again. How an installation went is on the page **Jobs**.
 
 A package that is held back is not installed: somebody holds it with `apt-mark hold`, or others would have to be removed for it. The page names it.
 
@@ -184,9 +192,9 @@ If the new version has a fault, leave it installed: the sites do not need the pa
 |---|---|
 | PHP | [packages.sury.org](https://packages.sury.org/php/) |
 | nginx | [nginx.org](https://nginx.org) |
-| MariaDB, once a site has a database | [mariadb.org](https://mariadb.org) |
-| PostgreSQL, once it is installed | [postgresql.org](https://www.postgresql.org) |
-| Redis, once a site has it | [packages.redis.io](https://packages.redis.io) |
+| MariaDB, once a site has wanted a database there | [mariadb.org](https://mariadb.org) |
+| PostgreSQL, once a site has wanted a database there | [postgresql.org](https://www.postgresql.org) |
+| Redis, once a site has wanted it | [packages.redis.io](https://packages.redis.io) |
 | The panel | its own repository, see [Checking what you install](installation.md#checking-what-you-install) |
 | Everything else | Debian |
 

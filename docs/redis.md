@@ -28,7 +28,7 @@ You can change the memory and this choice at any time: unfold the settings of th
 
 ## How much memory
 
-The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP, the cron jobs and the programs of a site together can have 75 % of it, see [Limits of a site](php.md#limits-of-a-site).
+The proposed 256 MB are a good start for a cache. Redis takes only what its data needs. You can give each one at most half of the memory of the server. Redis, PHP, the cron jobs, the programs and the PostgreSQL of a site together can have 75 % of it, see [Limits of a site](php.md#limits-of-a-site).
 
 A cache that is full is nothing bad: the tab then says how many entries were removed. If that number grows quickly, more memory makes the site faster. For one that refuses new data, the panel warns from 85 % on, on the tab with the words "Almost full", on the overview of the site and on the dashboard. Then give it more memory, or find out why so many jobs wait.
 

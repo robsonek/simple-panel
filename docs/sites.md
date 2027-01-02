@@ -12,7 +12,7 @@ A site is a domain with a directory of its own on the server. Each site has its 
 
 A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server, [allow that](#an-application-that-needs-more) before you try it.
 
-The domain of a site is fixed, because its user and directory are named after it. For another one, add a new site and copy the files and the database there.
+The user and the directory of a site are named after this domain, and stay so. The site itself can get [another name](#another-name-for-a-site) later.
 
 ### The kinds of sites
 
@@ -89,7 +89,7 @@ If one of your [own redirects](#redirects) leads to the old name, change it when
 
 ### Turning a site off
 
-Take away the tick at **The site is enabled** and choose **Save and apply**. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.
+Take away the tick at **The site is enabled** and choose **Save and apply**. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its [programs](programs.md) have 30 seconds to finish what they are doing, and are ended then. Its databases stay, and so does its Redis with its data, if it has any.
 
 Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab **SSH** as well.
 
@@ -164,13 +164,13 @@ The network of every site is closed: its programs reach what nearly every site n
 Without that, a site reaches only this:
 
 - the internet
-- its databases, at `127.0.0.1`
+- its databases of the panel, at `127.0.0.1`
 - the websites on this server, also its own, over TCP and so not over HTTP/3
 - name servers, also those in a private network
 - what its own programs open for each other at a port that the system has chosen, as a browser for PDF files does
 - for a reverse proxy, the application behind it, if **Forward requests to** has an address or `localhost` and no name
 
-Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of PostgreSQL below `/run/postgresql`: who may open it, its permissions say.
+Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of a program of your own below `/run`: who may open it, its permissions say.
 
 **The application behind a reverse proxy is not restricted.** It is no part of the site: on this server it is a service of its own, which reaches what it reached before. For such a site, the closed network only counts for its SSH sessions and cron jobs. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.
 
@@ -183,7 +183,7 @@ An application that you move here may use a service that you run on this server 
 | What it uses | What to allow |
 |---|---|
 | A mail server on this server, as `localhost` or `127.0.0.1` | The port 25 of this server, or 587 if its settings have that. The application has to send over SMTP itself. `mail()` of PHP starts the program `sendmail`, and that of a mail server such as Postfix does not work in a site. See [Mails](php.md#mails), [WordPress](wordpress.md#mails) and [Laravel](laravel.md#mails) |
-| A PostgreSQL that you have set up yourself | The port 5432. [PostgreSQL of the panel](databases.md) needs nothing. A site uses one of the two: with a database there, `127.0.0.1` with this port leads it to its own |
+| A PostgreSQL that you have set up yourself | Its port, mostly 5432. A database from the tab [Databases](databases.md) needs nothing. A site that has one in PostgreSQL there cannot have an exception for 5432, see [A PostgreSQL or MariaDB of your own](databases.md#a-postgresql-or-mariadb-of-your-own-on-this-server) |
 | A Redis that you have set up yourself | The port 6379. A [Redis of the panel](redis.md) needs nothing |
 | A container on this server | The port that it publishes |
 | A database of the panel, at another host than `127.0.0.1` | Nothing: enter `127.0.0.1` as the host in the settings of the application |
@@ -225,7 +225,7 @@ The application behind another site needs no exception if you call it by the dom
 
 A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. **Remove** takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.
 
-A site reaches the ports 53, 80, 443 and 3306 of this server without an exception, so they cannot be allowed.
+The ports 53, 80, 443 and 3306 of this server cannot be allowed, because a site reaches what the panel has there without an exception. At 3306, that is MariaDB, once it is installed.
 
 ### What the tab says
 
