@@ -75,7 +75,7 @@ func oldProgram(s api.ServiceState) texts.Text {
 	if s.OldSince.IsZero() {
 		return nil
 	}
-	return texts.Of("warnings.service_old_text", "time", s.OldSince, "reason", sentenceEnd(s.OldReason))
+	return texts.Of("warnings.service_old_text", "time", s.OldSince, "reason", texts.FromAgent(sentenceEnd(s.OldReason)))
 }
 
 // isDown reports whether a service does not run, so that starting it interrupts nothing.

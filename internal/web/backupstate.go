@@ -192,11 +192,12 @@ func fromTheFuture(now time.Time, times ...time.Time) bool {
 // oneReason is what the agent says, on one line and as sentences. A site can have chosen a part of it, such as the name
 // of a file.
 func oneReason(text string) texts.Text {
-	var sentences []string
+	var sentences []texts.Text
 	for line := range strings.SplitSeq(text, "\n") {
-		if line = sentenceEnd(status.Line(line)); line != "" {
-			sentences = append(sentences, line)
-		}
+		sentences = append(sentences, texts.FromAgent(sentenceEnd(status.Line(line))))
 	}
-	return texts.OnlyEnglish(strings.Join(sentences, " "))
+	if all := texts.Sentences(sentences...); all != nil {
+		return all
+	}
+	return texts.Verbatim("")
 }

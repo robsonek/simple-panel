@@ -49,7 +49,7 @@ Uruchomienie może trwać dowolnie długo. **Zatrzymaj** kończy takie, które s
 Gdy na godzinach, które pokazuje zakładka, nie można polegać, jest to na niej napisane:
 
 - **„Witryna jest nadal wyłączona na serwerze”:** włączono ją w panelu, ale to się nie udało albo jeszcze czeka. Dopóki to się nie wykona, nie uruchamia się żadne zadanie witryny. Na górze strony jest operacja, która tego dotyczy, a jeśli się nie udała, także **Spróbuj ponownie**. Odwrotnie też bywa: witryna wyłączona tylko w panelu może nadal uruchamiać swoje zadania i zakładka mówi także o tym.
-- **„The cron daemon is not running”:** cron nie działa, więc żadne zadanie żadnej witryny nie uruchamia się samo. Uruchom crona na stronie **Serwer** w części **Usługi**.
+- **„Usługa cron nie działa”:** cron nie działa, więc żadne zadanie żadnej witryny nie uruchamia się samo. Uruchom crona na stronie **Serwer** w części **Usługi**.
 - **„To nie jest już takie, jak zostawił to panel”:** ktoś zmienił albo usunął na serwerze pliki zadań, na przykład tabelę w `/etc/cron.d`. Zadania mogą się wtedy uruchamiać o innych porach albo wcale. Panel zapisuje te pliki od nowa w ciągu sześciu godzin, a **Zastosuj ponownie zadania crona** robi to od razu. Ręczne zmiany wtedy przepadają: wprowadź je zamiast tego do zadań na zakładce.
 - **„Niektóre zadania crona są na serwerze inne niż w panelu albo ich tam nie ma”:** jakaś zmiana tam nie dotarła. Wiersz zadania mówi, co ma serwer. **Zastosuj ponownie zadania crona** wprowadza listę na serwer.
 

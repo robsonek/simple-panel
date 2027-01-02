@@ -132,7 +132,7 @@ func (s *server) logOf(r *http.Request, site store.Site, form logForm) (logView,
 	tail, err := callAgent[api.LogTail](r.Context(), s, api.OpLogsTail,
 		api.LogQuery{Site: site.Spec.Domain, Kind: form.Kind, Contains: form.Contains, Lines: form.Lines})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok && reported.Code == rpc.CodeConflict {
-		view.Failed = texts.OnlyEnglish(sentence(errors.New(reported.Message)))
+		view.Failed = texts.FromAgent(sentence(errors.New(reported.Message)))
 		return view, nil
 	} else if err != nil {
 		view.Failed = texts.Of("sites_logs.not_read", "reason", aboutAgent(err))

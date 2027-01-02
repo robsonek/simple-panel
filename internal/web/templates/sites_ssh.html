@@ -11,10 +11,10 @@
   <div class="notice-text">
     {{with $tab.Failed -}}
     <p class="mb-0">{{if eq .Status "interrupted"}}{{text "sites_ssh.job_cut_off" "title" (jobTitle .NewJob)}}{{else}}{{text "sites_ssh.job_failed" "title" (jobTitle .NewJob)}}{{end}}</p>
-    {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
+    {{with .Message}}<p class="mb-0 multiline">{{say (fromAgent .)}}</p>{{end}}
     {{if $tab.Unknown}}<p class="mb-0">{{text "sites_ssh.maybe_earlier"}}</p>{{end}}
     {{- end}}
-    {{with $tab.Problem}}<p class="mb-0">{{.}}</p>{{end}}
+    {{with $tab.Problem}}<p class="mb-0">{{say (fromAgent .)}}</p>{{end}}
     {{if $tab.Missing}}<p class="mb-0">{{text "sites_ssh.missing"}}</p>{{end}}
   </div>
   {{if $tab.Reapply -}}

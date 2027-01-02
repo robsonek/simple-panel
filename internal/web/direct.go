@@ -119,7 +119,7 @@ func directTrouble(db api.Database) texts.Text {
 		if db.Remote.Reason == "" {
 			return texts.Of("sites_databases.direct_locked")
 		}
-		return texts.Of("sites_databases.direct_locked_why", "problem", texts.OnlyEnglish(sentenceEnd(capital(oneLine(db.Remote.Reason)))))
+		return texts.Of("sites_databases.direct_locked_why", "problem", agentSays(db.Remote.Reason))
 	}
 	return texts.Of("sites_databases.direct_unknown", "firewall", "/firewall")
 }

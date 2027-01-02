@@ -18,7 +18,7 @@
   <div class="notice-text">
     {{with $tab.Failed -}}
     <p class="mb-0">{{if eq .Status "interrupted"}}{{if $tab.HasAll}}{{text "sites_redis.job_cut_off_all" "title" (jobTitle .NewJob)}}{{else}}{{text "sites_redis.job_cut_off" "title" (jobTitle .NewJob)}}{{end}}{{else}}{{if $tab.HasAll}}{{text "sites_redis.job_failed_all" "title" (jobTitle .NewJob)}}{{else}}{{text "sites_redis.job_failed" "title" (jobTitle .NewJob)}}{{end}}{{end}}</p>
-    {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
+    {{with .Message}}<p class="mb-0 multiline">{{say (fromAgent .)}}</p>{{end}}
     {{- else -}}
     <p class="mb-0">{{text "sites_redis.not_as_listed"}}</p>
     {{- end}}

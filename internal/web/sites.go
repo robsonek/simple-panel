@@ -332,7 +332,7 @@ func troublesOf(check api.SiteCheck, sites []store.Site) (map[int64]*siteTrouble
 		case state.State == api.SiteDeletion:
 			trouble("site-unfinished", "danger", texts.Of("common.site_not_deleted"), texts.Of("warnings.site_deletion", "site", name), texts.Of("warnings.site_deletion_text"))
 		case state.State == api.SiteRestoring:
-			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), texts.Of("warnings.site_restoring", "site", name), texts.OnlyEnglish(state.Text))
+			trouble("site-unfinished", "danger", texts.Of("common.site_being_restored"), texts.Of("warnings.site_restoring", "site", name), texts.FromAgent(state.Text))
 		case state.State == api.SiteUnknown:
 			trouble("site-unknown", "warning", texts.Of("common.site_unknown"), texts.Of("warnings.site_unknown", "site", name), texts.Sentences(texts.Of("warnings.site_unknown_text"), inAgentLog))
 		}
@@ -528,7 +528,7 @@ func notClosable(server *api.ServerStatus) texts.Text {
 	if server == nil || networkBroken(*server) == "" {
 		return nil
 	}
-	return texts.Of("sites_network.cannot_close", "problem", sentenceEnd(networkBroken(*server)), "command", networkCommand)
+	return texts.Of("sites_network.cannot_close", "problem", texts.FromAgent(sentenceEnd(networkBroken(*server))), "command", networkCommand)
 }
 
 // belongings returns how many cron jobs and SSH keys a site has on the server, which can be
@@ -693,7 +693,7 @@ func (s *server) describeState(ctx context.Context, site store.Site, state api.S
 	case state.Busy:
 		is(texts.Of("common.site_working"), blue, texts.Of("sites_show.busy"))
 	case state.Attention != "":
-		is(texts.Of("common.site_attention"), orange, texts.OnlyEnglish(state.Attention))
+		is(texts.Of("common.site_attention"), orange, texts.FromAgent(state.Attention))
 		view.Repair = &site
 	case !state.Exists:
 		is(texts.Of("sites_show.missing"), orange, texts.Of("sites_show.not_there"))
@@ -1324,7 +1324,7 @@ func (s *server) acceptTarget(ctx context.Context, form *siteForm, spec api.Site
 	if err != nil || verdict.Refusal == "" {
 		return true
 	}
-	form.Errors["proxy"] = texts.OnlyEnglish(sentence(errors.New(verdict.Refusal)))
+	form.Errors["proxy"] = texts.FromAgent(sentence(errors.New(verdict.Refusal)))
 	return false
 }
 

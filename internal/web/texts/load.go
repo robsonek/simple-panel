@@ -238,7 +238,7 @@ func otherTags(files fs.FS) (tags []string, err error) {
 func loadEnglish(files fs.FS) (*Language, error) {
 	english, err := loadLanguage(files, source, "")
 	if err == nil {
-		err = english.checkOwn()
+		err = errors.Join(english.checkOwn(), english.readAgent())
 	}
 	if err != nil {
 		return nil, err
@@ -252,6 +252,7 @@ func loadOther(files fs.FS, tag string, english *Language) (*Language, error) {
 	if l == nil {
 		return nil, err
 	}
+	l.agent = english.agent
 	return l, errors.Join(err, l.checkOwn(), l.follow(english))
 }
 

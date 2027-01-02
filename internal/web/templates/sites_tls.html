@@ -31,7 +31,7 @@
 <section class="card form-card mb-3" aria-labelledby="order-title">
   <div class="card-body">
     <h2 id="order-title">{{text "sites_tls.lets_encrypt"}}</h2>
-    {{with $tab.State.Error}}<div class="alert alert-danger" role="alert">{{text "sites_tls.order_failed" "reason" (english .)}}</div>{{end}}
+    {{with $tab.State.Error}}<div class="alert alert-danger" role="alert">{{text "sites_tls.order_failed" "reason" (fromAgent .)}}</div>{{end}}
     {{with $tab.Names -}}
     <ul class="rows mb-3">
       {{range . -}}

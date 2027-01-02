@@ -29,7 +29,7 @@
   <div class="notice-text">
     {{with .Failed -}}
     <p class="mb-0">{{if eq .Status "interrupted"}}{{text "firewall.job_cut_off" "title" (jobTitle .NewJob)}}{{else}}{{text "firewall.job_failed" "title" (jobTitle .NewJob)}}{{end}}</p>
-    {{with .Message}}<p class="mb-0 multiline">{{say (english .)}}</p>{{end}}
+    {{with .Message}}<p class="mb-0 multiline">{{say (fromAgent .)}}</p>{{end}}
     {{- else -}}
     <p class="mb-0">{{text "firewall.ports_lacking"}}</p>
     {{- end}}

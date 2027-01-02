@@ -98,12 +98,17 @@ func onOneLine(text, stays string) string {
 	return strings.Join(words, " ")
 }
 
-// agentAnswer explains an error of an operation whose errors are for people. What the agent says is English in every language,
-// and what the panel says about it is not.
+// agentSays is a message of the agent as a sentence of its own, whoever has chosen a part of it. In another language its translation gets the
+// large letter and the full stop as well.
+func agentSays(message string) texts.Text {
+	return texts.FromAgent(sentenceEnd(capital(oneLine(message))))
+}
+
+// agentAnswer explains an error of an operation whose errors are for people.
 func agentAnswer(err error) texts.Text {
 	var reported *rpc.Error
 	if errors.As(err, &reported) && reported.Code != rpc.CodeUnknownOp && reported.Message != "" {
-		return texts.OnlyEnglish(sentenceEnd(capital(oneLine(reported.Message))))
+		return agentSays(reported.Message)
 	}
 	return aboutAgent(err)
 }

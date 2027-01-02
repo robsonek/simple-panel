@@ -145,8 +145,8 @@ func Of(key string, pairs ...any) Text { return &keyed{key, pairs} }
 // Verbatim is for what no file has, as it is the same in every language: a name, a version, an address.
 func Verbatim(words string) Text { return verbatim(words) }
 
-// OnlyEnglish is Verbatim for words that are English in every language, such as what the agent says. A page in
-// another language tells that to screen readers and to whatever translates pages.
+// OnlyEnglish is Verbatim for words that are English in every language, such as those of another program. A page in
+// another language tells that to screen readers and to whatever translates pages. For a message of the agent there is FromAgent.
 func OnlyEnglish(words string) Text {
 	if words == "" {
 		return verbatim("") // which is as good as none, see Sentences
@@ -304,6 +304,7 @@ type Language struct {
 	gone, outdated, unnoted []string
 	aside                   map[string]*entry // translations that no page shows, see Words
 	between                 map[separator]string
+	agent                   []*sentence // those of agent.json in English, the same for all languages
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.

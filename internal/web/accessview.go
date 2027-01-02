@@ -137,8 +137,8 @@ func accessDoubts(site store.Site, state api.SiteState, onOverview bool) (doubts
 	if state.Deleting {
 		doubts = append(doubts, texts.Of("sites_access.doubt_deleting"))
 	}
-	if reason := sentenceEnd(capital(oneLine(state.Attention))); reason != "" {
-		doubts = append(doubts, texts.Of("sites_access.doubt_attention", "reason", reason))
+	if state.Attention != "" {
+		doubts = append(doubts, texts.Of("sites_access.doubt_attention", "reason", agentSays(state.Attention)))
 	}
 	switch {
 	case len(state.Drift) == 0:

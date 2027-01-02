@@ -13,7 +13,7 @@
   <div class="notice-text">
     <p class="mb-0"><strong>{{if eq .Status "failed"}}{{text "backups_restore.job_failed" "job" (jobTitle .NewJob)}}{{else}}{{text "backups_restore.job_cut_off" "job" (jobTitle .NewJob)}}{{end}}</strong>{{if eq .Status "interrupted"}} {{text "backups_restore.contact_lost"}}{{end}}
     {{- if $.Data.Waits}} {{text "backups_restore.goes_on"}}{{else if $.Data.Restore}} {{text "backups_restore.restore_again"}}{{end}}</p>
-    {{with .Message}}<p class="message mb-0">{{say (english .)}}</p>{{end}}
+    {{with .Message}}<p class="message mb-0">{{say (fromAgent .)}}</p>{{end}}
   </div>
   <a class="btn" href="/jobs/{{.ID}}">{{text "backups_restore.show_job"}}</a>
 </div>

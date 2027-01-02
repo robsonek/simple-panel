@@ -378,7 +378,7 @@ func (h *health) aboutNginx() {
 	switch {
 	case h.Nginx == nil:
 	case h.Nginx.Unknown != "":
-		h.cannotCheck(texts.Of("unchecked.nginx"), texts.OnlyEnglish(h.Nginx.Unknown), "nginx-config")
+		h.cannotCheck(texts.Of("unchecked.nginx"), texts.FromAgent(h.Nginx.Unknown), "nginx-config")
 	case h.Nginx.Problem != "":
 		text := texts.Of("warnings.nginx_config_text")
 		if h.nginxIsDown() {
@@ -523,7 +523,7 @@ func (h *health) aboutServer() {
 	about := func(key, names string, title, text texts.Text, command string) {
 		h.warn(warning{Key: key, Names: strings.Split(names, ", "), Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
-	switch problem := texts.OnlyEnglish(sentenceEnd(capital(h.Server.NetworkProblem))); {
+	switch problem := texts.FromAgent(sentenceEnd(capital(h.Server.NetworkProblem))); {
 	case h.Server.NetworkProblem == "":
 	case h.Server.NetworkIdle != "":
 		about("network-idle", h.Server.NetworkIdle, texts.Of("warnings.network_idle"), texts.Of("warnings.network_idle_text", "sites", h.Server.NetworkIdle), "")
@@ -570,7 +570,7 @@ func (h *health) aboutGuards() {
 		h.warn(warning{Key: "kernel-guard", Names: names, Kind: "warning", Path: "/server", Section: stateSection, Title: title, Text: text, Command: command})
 	}
 	for _, one := range h.Server.Unguarded {
-		names, what := []string{one.What}, texts.OnlyEnglish(sentenceEnd(capital(one.What)))
+		names, what := []string{one.What}, texts.FromAgent(sentenceEnd(capital(one.What)))
 		switch one.About {
 		case api.UnguardedName:
 			add(names, texts.Of("warnings.guard_name"), texts.Sentences(what, texts.Of("warnings.guard_name_text")), "")
@@ -583,7 +583,7 @@ func (h *health) aboutGuards() {
 		}
 	}
 	if len(kernel) > 0 {
-		add(kernel, texts.Of("warnings.guard_kernel"), texts.Of("warnings.guard_kernel_text", "problems", sentenceEnd(strings.Join(kernel, "; "))), "sudo systemctl restart simple-panel-agent")
+		add(kernel, texts.Of("warnings.guard_kernel"), texts.Of("warnings.guard_kernel_text", "problems", texts.Semicolons(asOneSentence(kernel))), "sudo systemctl restart simple-panel-agent")
 	}
 }
 
@@ -659,7 +659,7 @@ func (h *health) aboutBackups(s *server) {
 			h.cannotCheck(texts.Of("unchecked.backups"), state.NotKnown, "backup-old", "backup-failed", "backup-damaged")
 		}
 		if p.ExpiryError != "" {
-			add("backup-not-expiring", "warning", texts.Of("warnings.backups_in", "place", placeTitle(p.Name)), texts.Of("warnings.not_expiring", "reason", sentenceEnd(p.ExpiryError)))
+			add("backup-not-expiring", "warning", texts.Of("warnings.backups_in", "place", placeTitle(p.Name)), texts.Of("warnings.not_expiring", "reason", texts.FromAgent(sentenceEnd(p.ExpiryError))))
 		}
 	}
 	if names = nil; !remote {
@@ -713,7 +713,7 @@ func (h *health) aboutFailedSites(now time.Time) {
 			}
 			reason := texts.Of("backups.site_too_old")
 			if one.Error != "" {
-				reason = texts.OnlyEnglish(sentenceEnd(notify.Cut(status.Line(one.Error), mostReason)))
+				reason = texts.FromAgent(sentenceEnd(notify.Cut(status.Line(one.Error), mostReason)))
 			}
 			failed[i].why = append(failed[i].why, texts.Of("warnings.site_failed_in", "site", name, "places", inPlaces[p.Name], "reason", reason))
 		}
@@ -775,13 +775,20 @@ func asTheyAre(names []string) []texts.Text {
 	return list
 }
 
-// fromTheServer has what the agent says, which is English in every language.
+// fromTheServer has several things that the agent says.
 func fromTheServer(sentences []string) []texts.Text {
 	list := make([]texts.Text, len(sentences))
 	for i, sentence := range sentences {
-		list[i] = texts.OnlyEnglish(sentence)
+		list[i] = texts.FromAgent(sentence)
 	}
 	return list
+}
+
+// asOneSentence is fromTheServer for a list with a full stop at its end.
+func asOneSentence(problems []string) []texts.Text {
+	problems = slices.Clone(problems)
+	problems[len(problems)-1] = sentenceEnd(problems[len(problems)-1])
+	return fromTheServer(problems)
 }
 
 // andOthers returns the first names, and how many others there are.
@@ -990,9 +997,9 @@ func (h *health) aboutUpdates(now time.Time) {
 	h.skipUpdates(u)
 	switch {
 	case u.Unknown != "" && u.Looking: // which is no trouble: the server or the agent has just started
-		h.cannotCheck(texts.Of("unchecked.pending_updates"), texts.OnlyEnglish(sentenceEnd(u.Unknown)), aboutUpdates...)
+		h.cannotCheck(texts.Of("unchecked.pending_updates"), texts.FromAgent(sentenceEnd(u.Unknown)), aboutUpdates...)
 	case u.Unknown != "":
-		add("updates-unknown", "warning", texts.Of("warnings.updates_unknown"), texts.OnlyEnglish(sentenceEnd(u.Unknown)))
+		add("updates-unknown", "warning", texts.Of("warnings.updates_unknown"), texts.FromAgent(sentenceEnd(u.Unknown)))
 	}
 	if len(u.Off) > 0 {
 		automatic("updates-off", "danger", texts.Of("warnings.updates_off"), texts.Of("warnings.updates_off_text", "reasons", texts.Semicolons(fromTheServer(u.Off))))
@@ -1033,7 +1040,7 @@ func (h *health) aboutUpdates(now time.Time) {
 			h.warn(warning{Key: "repository-changed", Names: names, Kind: "warning", Path: "/server", Section: automaticSection, Title: texts.Of("warnings.repository_changed", "source", name), Command: "sudo simple-panel setup",
 				Text: texts.Of("warnings.repository_changed_text", "file", source.Altered)})
 		case !source.KeyEnds.IsZero():
-			automatic("repository-key", "warning", texts.Of("warnings.key_ends", "source", name, "time", source.KeyEnds), texts.Of("warnings.key_ends_text", "problem", sentenceEnd(source.KeyProblem)))
+			automatic("repository-key", "warning", texts.Of("warnings.key_ends", "source", name, "time", source.KeyEnds), texts.Of("warnings.key_ends_text", "problem", texts.FromAgent(sentenceEnd(source.KeyProblem))))
 		}
 	}
 	for _, problem := range u.Problems {
@@ -1043,7 +1050,7 @@ func (h *health) aboutUpdates(now time.Time) {
 			names = []string{problem.Source}
 			title = repositoryUnread(u, problem.Source)
 		}
-		add("repository", "warning", title, texts.Of("warnings.list_unread_text", "problem", sentenceEnd(problem.Message)))
+		add("repository", "warning", title, texts.Of("warnings.list_unread_text", "problem", texts.FromAgent(sentenceEnd(problem.Message))))
 	}
 	names = nil
 	switch {
@@ -1066,7 +1073,7 @@ func (h *health) aboutUpdates(now time.Time) {
 		if last.Ended.IsZero() {
 			add("updates-failed", "danger", texts.Of("warnings.installation_cut_off"), texts.Of("warnings.installation_cut_off_text", "time", last.Began))
 		} else if last.Error != "" {
-			add("updates-failed", "warning", texts.Of("warnings.installation_failed"), texts.OnlyEnglish(sentenceEnd(last.Error)))
+			add("updates-failed", "warning", texts.Of("warnings.installation_failed"), texts.FromAgent(sentenceEnd(last.Error)))
 		}
 	}
 }
@@ -1136,14 +1143,14 @@ func (h *health) aboutFiles() {
 	}
 	if len(h.Files.Problems) > 0 {
 		h.warn(warning{Key: "files-outdated", Names: untilThe(": ", h.Files.Problems), Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_old"),
-			Text: texts.Sentences(texts.Of("warnings.files_old_text"), texts.OnlyEnglish(sentenceEnd(strings.Join(h.Files.Problems, "; "))))})
+			Text: texts.Sentences(texts.Of("warnings.files_old_text"), texts.Semicolons(asOneSentence(h.Files.Problems)))})
 	}
 	if len(h.Files.Notes) > 0 {
-		var text []string
+		var text []texts.Text
 		for _, note := range h.Files.Notes {
-			text = append(text, sentenceEnd(note))
+			text = append(text, texts.FromAgent(sentenceEnd(note)))
 		}
-		h.warn(warning{Key: "files-attention", Names: untilThe(". ", h.Files.Notes), Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.OnlyEnglish(strings.Join(text, " "))})
+		h.warn(warning{Key: "files-attention", Names: untilThe(". ", h.Files.Notes), Kind: "warning", Path: "/server", Section: filesSection, Title: texts.Of("warnings.files_odd"), Text: texts.Sentences(text...)})
 	}
 }
 

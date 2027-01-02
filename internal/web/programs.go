@@ -906,7 +906,7 @@ func (s *server) siteProgramPage(w http.ResponseWriter, r *http.Request) error {
 func (s *server) programLog(r *http.Request, site store.Site, name ident.ProgramName) (view logView, status *api.ProgramStatus) {
 	out, err := callAgent[api.ProgramOutput](r.Context(), s, api.OpProgramOutput, api.ProgramRef{Site: site.Spec.Domain, Name: name})
 	if reported, ok := errors.AsType[*rpc.Error](err); ok && reported.Code == rpc.CodeConflict {
-		view.Failed = texts.OnlyEnglish(sentence(errors.New(reported.Message)))
+		view.Failed = texts.FromAgent(sentence(errors.New(reported.Message)))
 		return view, nil
 	} else if err != nil {
 		view.Failed = texts.Of("sites_logs.not_read", "reason", aboutAgent(err))

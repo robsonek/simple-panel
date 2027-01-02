@@ -31,7 +31,7 @@
       {{with .Wait -}}
       <p class="message">{{text "job.waits_for" "title" (jobTitle .For.NewJob) "job" (printf "/jobs/%d" .For.ID)}}{{with $.Why}} {{say .}}{{end}}</p>
       {{- end}}
-      {{with .Message}}<p class="message">{{say (english .)}}</p>{{end}}
+      {{with .Message}}<p class="message">{{say (fromAgent .)}}</p>{{end}}
       <dl class="job-facts">
         <div><dt>{{text "job.started_by"}}</dt><dd>{{if .Actor}}{{.Actor}}{{else}}{{text "job.panel"}}{{end}}</dd></div>
         <div><dt>{{text "job.added"}}</dt><dd>{{template "time" .CreatedAt}}</dd></div>
