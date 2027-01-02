@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -17,6 +18,7 @@ const (
   "broken": "the rules are broken: {reason}",
   "gone": "somebody has removed the rules. They come back",
   "apply": "Apply it again.",
+  "php": "PHP {version} is not installed",
   "link": "{path} is a link. Put {path} on a disk",
   "line": "{file} has the line {line}",
   "more": {"one": "There are {n} more names.", "other": "There are {n} more names."},
@@ -29,6 +31,7 @@ const (
   "broken": "{reason}: to psuje reguły",
   "gone": "ktoś usunął reguły. Wrócą",
   "apply": "Zastosuj ponownie.",
+  "php": "brak PHP {version}",
   "link": "{path} to dowiązanie. Umieść {path} na dysku",
   "line": "w pliku {file} jest wiersz {line}",
   "more": {"one": "Jest {n} nazwa.", "few": "Są {n} nazwy.", "many": "Jest {n} nazw.", "other": "Jest {n} nazwy."},
@@ -64,6 +67,8 @@ func TestWhatTheAgentSaysIsTranslated(t *testing.T) {
 		// One in another, and words of a program in that.
 		"It is not certain, because the rules are broken: bad {n} <b>. Look again.": "Nie ma pewności, bo [bad {n} <b>]: to psuje reguły. Sprawdź ponownie.",
 		"It is not certain, because /x is missing. Look again.":                     "Nie ma pewności, bo brakuje /x. Sprawdź ponownie.",
+		// A name begins it in English alone.
+		"PHP 8.4 is not installed.": "Brak PHP 8.4.", "PHP 8.4 is not installed": "brak PHP 8.4", "/x is missing. PHP 8.4 is not installed": "Brakuje /x. Brak PHP 8.4",
 		// Several.
 		"It is not certain, because Apply it again. /x is missing. Look again.": "Nie ma pewności, bo Zastosuj ponownie. Brakuje /x. Sprawdź ponownie.",
 		"/x is missing. Apply it again.":                                        "Brakuje /x. Zastosuj ponownie.",
@@ -136,8 +141,8 @@ func TestValuesOfTheAgent(t *testing.T) {
 		"the disk with /var has only 1.5 GB free and this needs about 20.0 GB; 2.0 GB have to stay free for the sites and databases. Make room or use a larger disk":           "na dysku z /var jest tylko 1,5\u00a0GB wolnego miejsca, a potrzeba około 20,0\u00a0GB; 2,0\u00a0GB musi zostać wolne dla witryn i baz danych. Zwolnij miejsce albo użyj większego dysku",
 		"the backup got no further for 5 minutes and was given up. Something in the files may keep it waiting, such as a pipe in the place of a file, or the line is too slow": "tworzenie kopii zapasowej nie posunęło się przez 5 minut i zostało przerwane. Może je wstrzymywać coś w plikach, na przykład potok w miejscu pliku, albo łącze jest za wolne",
 		// Each on a line of its own.
-		"the site was not deleted, because its last backup failed: no\nIf its data can go, root can delete it without one: sudo simple-panel site delete a.example --without-backup (reference QWERTZUI)":                                                      "witryna nie została usunięta, bo nie udało się utworzyć jej ostatniej kopii zapasowej: [no]\nJeśli jej dane mogą zniknąć, root może ją usunąć bez kopii: sudo simple-panel site delete a.example --without-backup (oznaczenie w logu: QWERTZUI)",
-		"PHP 8.4 has the extension gd now, but not every site uses it yet. Restart their PHP on the page Server:\n- a.example: PHP-FPM rejected the configuration: bad\n- b.example, c.example and 3 more: not restarted, because a.example did not come back": "PHP 8.4 ma teraz rozszerzenie gd, ale jeszcze nie każda witryna działa w ten sposób. Uruchom ponownie ich PHP na stronie Serwer:\n- a.example: PHP-FPM odrzuca konfigurację: [bad]\n- b.example, c.example i jeszcze 3: nie uruchomiono ponownie, bo PHP witryny a.example nie uruchomiło się z powrotem",
+		"the site was not deleted, because its last backup failed: no\nIf its data can go, root can delete it without one: sudo simple-panel site delete a.example --without-backup (reference QWERTZUI)":                                                          "witryna nie została usunięta, bo nie udało się utworzyć jej ostatniej kopii zapasowej: [no]\nJeśli jej dane mogą zniknąć, root może ją usunąć bez kopii: sudo simple-panel site delete a.example --without-backup (oznaczenie w logu: QWERTZUI)",
+		"PHP 8.4 has the extension gd now, but some sites still run as before. Restart their PHP on the page Server:\n- a.example: PHP-FPM rejected the configuration: bad\n- b.example, c.example and 3 more: not restarted, because a.example did not come back": "PHP 8.4 ma teraz rozszerzenie gd, ale jeszcze nie każda witryna działa w ten sposób. Uruchom ponownie ich PHP na stronie Serwer:\n- a.example: PHP-FPM odrzuca konfigurację: [bad]\n- b.example, c.example i jeszcze 3: nie uruchomiono ponownie, bo PHP witryny a.example nie uruchomiło się z powrotem",
 		// What a cause can be, and where apt has given none.
 		"the SSH server has no file with its PID (stat /run/sshd.pid: no such file or directory), so nobody can tell which configuration it has read. Remove PidFile from its configuration, and run \"sudo simple-panel setup\", which looks at what else its files change. If it has nothing against it, restart it while you keep a session open": "serwer SSH nie ma pliku ze swoim PID ([stat /run/sshd.pid: no such file or directory]), więc nie wiadomo, którą konfigurację wczytał. Usuń PidFile z jego konfiguracji i wykonaj „sudo simple-panel setup”, które sprawdza, co jeszcze zmieniają jego pliki. Jeśli nie ma zastrzeżeń, uruchom serwer SSH ponownie, zostawiając jedną sesję otwartą",
 		"the site was not changed, because the rules for what it reaches in the network could not be made: MariaDB refused it: ERROR 1227 (42000)":                                                                                                                                                                                                   "witryna nie została zmieniona, bo nie udało się utworzyć jej reguł sieciowych: MariaDB odmówiła: [ERROR 1227 (42000)]",
@@ -150,7 +155,7 @@ func TestValuesOfTheAgent(t *testing.T) {
 		// What can be installed, and packages with their versions.
 		"the extension gd for PHP 8.4 was not installed, because apt also needs this for it: libgd3 2.3.3-13, php8.4-common 8.4.29-1+0~20. Install the updates on the page Server first, or finish there what was cut off, and then try this again": "rozszerzenie gd dla PHP 8.4: instalacja się nie odbyła, bo apt potrzebuje do tego jeszcze: libgd3 2.3.3-13, php8.4-common 8.4.29-1+0~20. Najpierw zainstaluj aktualizacje na stronie Serwer albo dokończ tam to, co zostało przerwane, a potem spróbuj ponownie",
 		"PHP 8.4 was not installed completely, because MariaDB is needed right now: a backup is running. Its packages would restart it, so try again once that has ended":                                                                           "PHP 8.4: instalacja nie została dokończona, bo MariaDB jest teraz potrzebna: trwa tworzenie kopii zapasowej. Jej pakiety uruchomiłyby ją ponownie, więc spróbuj, gdy to się skończy",
-		"the server was not restarted, because packages are being installed or removed. Try again once that has ended. If you want to restart it nevertheless, run on the server: sudo systemctl reboot":                                            "serwer nie został uruchomiony ponownie, bo trwa instalowanie albo usuwanie pakietów. Spróbuj ponownie, gdy to się skończy. Jeśli mimo to chcesz to zrobić, wykonaj na serwerze: sudo systemctl reboot",
+		"the server was not restarted, because packages are being installed or removed. Try again once that has ended. If you want to restart the whole server nevertheless, run on the server: sudo systemctl reboot":                              "serwer nie został uruchomiony ponownie, bo trwa instalowanie albo usuwanie pakietów. Spróbuj ponownie, gdy to się skończy. Jeśli mimo to chcesz ponownie uruchomić cały serwer, wykonaj na serwerze: sudo systemctl reboot",
 	} {
 		got, err := polish.HTML(FromAgent(message))
 		if shown := strings.NewReplacer(`<span lang="en" dir="ltr">`, "[", "</span>", "]").Replace(string(got)); shown != want || err != nil {
@@ -197,6 +202,24 @@ func TestAPlainWordIsNoName(t *testing.T) {
 		if got, err := polish.Plain(FromAgent(message)); got != want || err != nil {
 			t.Errorf("%s: %s, %v, want %s", message, got, err, want)
 		}
+	}
+}
+
+// The large letter that a page wants is that of the language.
+func TestTheLargeLetterOfALanguage(t *testing.T) {
+	languages, err := program()
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]string{}
+	for _, l := range languages {
+		said[l.Tag], err = l.Plain(FromAgent("The request is too long."))
+		if first, _ := utf8.DecodeRuneInString(said[l.Tag]); err != nil || !unicode.IsUpper(first) {
+			t.Errorf("%s: %s, %v", l.Tag, said[l.Tag], err)
+		}
+	}
+	if !strings.HasPrefix(said["tr"], "İstek ") || said["pl"] == said["en"] {
+		t.Errorf("%q", said)
 	}
 }
 

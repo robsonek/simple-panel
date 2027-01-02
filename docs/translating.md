@@ -41,7 +41,7 @@ Translate the meaning and not the words, and write as briefly as the English tex
 - `{thing}` is something that can be installed. Some of these have words of their own, such as `thing_extension`, so put it where it needs no ending: "{thing}: ...".
 - `{span}` is how long something took, see the three sentences that begin with `span`.
 - If the English sentence begins with a value, begin yours with it as well where that is good style, such as "{program}: ...". It can stand behind a colon, and nobody can tell then whether it needs a large letter.
-- As long as a language has no `agent.json`, all of these messages are in English there. Once it has one, a finished language needs all of them.
+- What is missing is shown in English, as the server says it. A finished language needs all of them, like all other texts.
 
 ## Plurals
 

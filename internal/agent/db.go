@@ -519,7 +519,7 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	switch {
 	case !ok:
 		if n := len(dbs.of(req.Site)); n >= api.MaxSiteDatabases {
-			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections that the site can have. Delete one that nobody needs", a.called(req.Site), n, api.MaxSiteDatabases))
+			return none, rpc.Conflict(fmt.Sprintf("%s has %d databases, and a site can have %d at most, because they share the connections that the site can have. Delete a database that nobody needs", a.called(req.Site), n, api.MaxSiteDatabases))
 		}
 		for _, other := range dbs.Databases {
 			if other.User == req.User {

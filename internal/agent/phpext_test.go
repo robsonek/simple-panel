@@ -148,7 +148,7 @@ func TestSitesKeepRunningIfOneDoesNot(t *testing.T) {
 	// A site can spoil its own test, which must not hold up the others.
 	s.fail["--fpm-config "+pool] = "cannot open the log"
 	_, err := s.addsExtension(imagick)
-	wantError(t, err, rpc.CodeFailed, "PHP 8.3 has the extension imagick now, but not every site uses it yet")
+	wantError(t, err, rpc.CodeFailed, "PHP 8.3 has the extension imagick now, but some sites still run as before")
 	if err == nil || !strings.Contains(err.Error(), "a.test") || !strings.Contains(err.Error(), "cannot open the log") || strings.Contains(err.Error(), "b.test") {
 		t.Errorf("%v", err)
 	}
