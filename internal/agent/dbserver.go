@@ -405,12 +405,19 @@ func (a *Agent) updateAlone(ctx context.Context, name string, p rpc.Progress) {
 	}
 }
 
-// restartServer does not take changeLock, which nobody may hold for minutes.
+// restartServer is for somebody who has asked for it, so it also ends a server that hangs, see endSilent. It does not take changeLock,
+// which nobody may hold for minutes.
 func (a *Agent) restartServer(ctx context.Context, s databaseServer, p rpc.Progress) error {
 	if err := a.needServer(s.kind); err != nil {
 		return err
 	}
-	return a.sparing(ctx, s, func() error { return a.restartServerTested(ctx, s, p) })
+	return a.sparing(ctx, s, func() error {
+		if err := a.testServer(ctx, s, p); err != nil {
+			return err
+		}
+		defer a.endSilent(ctx, s, p)()
+		return a.restartUnit(ctx, s.unit, databaseRestart, p)
+	})
 }
 
 // sparing restarts a server, unless something needs it right now. restart has databaseLock.
@@ -432,10 +439,17 @@ func (a *Agent) sparing(ctx context.Context, s databaseServer, restart func() er
 	return restart()
 }
 
-func (a *Agent) restartServerTested(ctx context.Context, s databaseServer, p rpc.Progress) error {
+func (a *Agent) testServer(ctx context.Context, s databaseServer, p rpc.Progress) error {
 	p("Testing the configuration of " + s.name())
 	if err := s.test(ctx); err != nil {
 		return rpc.Failed(s.name()+" was not restarted and goes on as before, because it would not start again: "+why(err), err)
+	}
+	return nil
+}
+
+func (a *Agent) restartServerTested(ctx context.Context, s databaseServer, p rpc.Progress) error {
+	if err := a.testServer(ctx, s, p); err != nil {
+		return err
 	}
 	return a.restartUnit(ctx, s.unit, databaseRestart, p)
 }

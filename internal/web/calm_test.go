@@ -203,7 +203,14 @@ var doubts = map[reflect.Type]map[string][]doubt{
 		"NetworkWaited":    {inStatus(func(s *api.ServerStatus) { s.NetworkWaited = "a.example" }, stays, "Some sites did not start with the server")},
 		"Databases":        noDoubt("the dashboard and the tab of the site say it"),
 		"DatabasesUnknown": noDoubt("the dashboard says it"),
-		"Panel":            noDoubt("nothing on this page shows it"),
+		"Silent": {
+			inStatus(func(s *api.ServerStatus) { s.Silent = silentMariaDB("a.example") }, stays, "MariaDB runs, but does not answer. As long as that is so, no site reaches its databases on MariaDB."),
+			inStatus(func(s *api.ServerStatus) { s.Silent = silentMariaDB("a.example") }, stays, "MariaDB Running, but does not answer Restart : MariaDB"),
+			{func(p *serverPanel) { p.silentPostgres("a.example") }, stays, "PostgreSQL of a.example Running, but does not answer Restart : PostgreSQL of a.example"},
+		},
+		"SilentLooking": noDoubt("it is over within a minute, and until then nothing says that they answer"),
+		"SilentUnknown": {inStatus(func(s *api.ServerStatus) { s.SilentUnknown = true }, stays, "could not be checked: whether the databases answer")},
+		"Panel":         noDoubt("nothing on this page shows it"),
 	},
 }
 

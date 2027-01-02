@@ -36,6 +36,9 @@ func (h *health) inShort(w warning) texts.Text {
 		}
 	case "disk-full":
 		return texts.Of("warnings.once_full")
+	case databaseSilent:
+		without, _ := withoutService(w.Names[0])
+		return without
 	}
 	return nil
 }
@@ -49,28 +52,33 @@ func (h *health) nginxIsDown() bool {
 // bars returns those of the page Server. rows are those of h.serviceRows.
 func (h *health) bars(rows []serviceRow, now time.Time) []bar {
 	var bars []bar
-	sites := map[string]int{} // whose service does not run, by its name
+	type trouble struct{ key, service string }
+	sites := map[trouble]int{} // whose service does not run or does not answer
+	ofSite := func(w warning) bool { return (w.Key == "service-down" || w.Key == databaseSilent) && w.Site != "" }
 	for _, w := range h.Warnings {
-		if w.Key == "service-down" && w.Site != "" {
-			sites[w.Names[0]]++
+		if ofSite(w) {
+			sites[trouble{w.Key, w.Names[0]}]++
 		}
 	}
 	for _, w := range h.Warnings {
 		if w.Kind != "danger" || w.Path != "/server" && w.Path != diskPath && w.Key != "service-missing" {
 			continue
 		}
-		if w.Key == "service-down" && w.Site != "" && sites[w.Names[0]] > 1 {
+		if ofSite(w) && sites[trouble{w.Key, w.Names[0]}] > 1 {
 			continue // all of them are one bar, see below
 		}
 		if one, ok := h.barOf(w, rows, now); ok {
 			bars = append(bars, one)
 		}
 	}
-	if n := sites[api.ServicePHP]; n > 1 {
+	if n := sites[trouble{"service-down", api.ServicePHP}]; n > 1 {
 		bars = append(bars, bar{Title: texts.Of("server.php_is_down", "n", n), Text: texts.Of("server.php_shows_errors"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
 	}
-	if n := sites[api.ServicePostgreSQL]; n > 1 {
+	if n := sites[trouble{"service-down", api.ServicePostgreSQL}]; n > 1 {
 		bars = append(bars, bar{Title: texts.Of("server.postgresql_is_down", "n", n), Text: texts.Of("server.postgresql_keeps_from"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
+	}
+	if n := sites[trouble{databaseSilent, api.ServicePostgreSQL}]; n > 1 {
+		bars = append(bars, bar{Title: texts.Of("server.postgresql_is_silent", "n", n), Text: texts.Of("server.postgresql_keeps_from"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
 	}
 	return bars
 }
@@ -87,7 +95,7 @@ func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok
 	switch w.Key {
 	case "service-down":
 		for i := range rows {
-			if rows[i].Name == w.Names[0] && siteOf(rows[i].ServiceRef) == w.Site {
+			if rows[i].Name == w.Names[0] && siteOf(h.calledRef(rows[i].ServiceRef)) == w.Site {
 				if rows[i].Without != nil {
 					one.Text = rows[i].Without
 				}
@@ -102,6 +110,16 @@ func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok
 						one.Text = texts.Sentences(rows[i].Without, texts.Of("server.not_listed"))
 					}
 				}
+			}
+		}
+	case databaseSilent:
+		for i := range rows {
+			if rows[i].Name != w.Names[0] || siteOf(h.calledRef(rows[i].ServiceRef)) != w.Site {
+				continue
+			}
+			if one.Service = &rows[i]; !rows[i].Can { // only the server has this site
+				one.Service, one.More, one.Path, one.Link = nil, nil, "/sites", texts.Of("server.go_to_sites")
+				one.Text = texts.Sentences(one.Text, texts.Of("server.not_listed"))
 			}
 		}
 	case "packages-broken":

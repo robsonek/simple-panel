@@ -15,6 +15,7 @@
   "nginx": "the configuration of nginx",
   "network": "the rules for what sites reach in the network",
   "network_not_yet": "The agent has started and has not looked at them yet.",
+  "database_answers": "whether the databases answer",
   "database_access": "the direct access to databases",
   "firewall": "the firewall",
   "updates": "the updates",

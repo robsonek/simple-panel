@@ -74,7 +74,7 @@ type adviceLine struct {
 // worstFirst are the keys of what is dangerous for the whole server, in the order of the bars. After them come single sites,
 // and then the backups, whose loss is only noticed if something else happens as well.
 var worstFirst = []string{
-	"service-down", "service-missing", "agent-stopped", "nginx-config", "disk-full", "firewall-off", "firewall-open", "database-access", "ssh-down",
+	"service-down", "service-missing", databaseSilent, "agent-stopped", "nginx-config", "disk-full", "firewall-off", "firewall-open", "database-access", "ssh-down",
 	"packages-broken", "updates-failed", "updates-off",
 }
 
@@ -315,6 +315,8 @@ func titleOfMany(key string, many []warning) texts.Text {
 		return texts.Of("dashboard.many_postgresql_missing", "n", n)
 	case "service-old-program of PostgreSQL":
 		return texts.Of("dashboard.many_postgresql_old", "n", n)
+	case databaseSilent:
+		return texts.Of("server.postgresql_is_silent", "n", n)
 	case "updates-off":
 		return texts.Of("dashboard.many_updates_off", "names", sources)
 	case "repository", "repository-changed", "repository-key":

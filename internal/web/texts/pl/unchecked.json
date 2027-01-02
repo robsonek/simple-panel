@@ -15,6 +15,7 @@
   "nginx": "konfiguracja nginx",
   "network": "reguły sieciowe witryn",
   "network_not_yet": "Agent dopiero się uruchomił i jeszcze ich nie sprawdził.",
+  "database_answers": "czy bazy danych odpowiadają",
   "database_access": "bezpośredni dostęp do baz danych",
   "firewall": "zapora",
   "updates": "aktualizacje",
