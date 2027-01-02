@@ -491,7 +491,29 @@ func (a *Agent) clearHalfRepository() error {
 			return err
 		}
 	}
-	return os.RemoveAll(a.at(filepath.Join(localRepository, "keys")))
+	// The restic of a setup that was killed can still be at work. It goes on writing into the directory that it has, and a key of the one
+	// and the config of the other would be a repository that nobody can open. So the next one gets a directory of its own.
+	here, old := a.at(localRepository), a.at(localRepository+".unfinished")
+	entries, err := os.ReadDir(here)
+	if err != nil {
+		return err
+	}
+	strange := slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
+		return !slices.Contains([]string{"config", "data", "index", "keys", "locks", "snapshots"}, e.Name())
+	})
+	if !strange {
+		if err := os.RemoveAll(old); err != nil {
+			return err
+		}
+		switch err := os.Rename(here, old); {
+		case err == nil:
+			_ = os.RemoveAll(old) // what the other restic still writes there is worth nothing, and the next setup removes it
+			return a.ensureDir(localRepository, 0o700, 0, 0)
+		case !errors.Is(err, syscall.EBUSY): // a disk of its own is mounted there
+			return err
+		}
+	}
+	return os.RemoveAll(filepath.Join(here, "keys"))
 }
 
 // CheckLocalBackups finds out whether the repository on this server can be used.

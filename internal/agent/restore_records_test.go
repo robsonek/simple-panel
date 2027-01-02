@@ -282,6 +282,44 @@ func TestARepositoryThatIsHalfMade(t *testing.T) {
 	}
 }
 
+// The restic of a setup that was killed goes on for a moment. What it still writes must not get into the repository of the next one.
+func TestARepositoryThatAnotherResticStillMakes(t *testing.T) {
+	for name, strange := range map[string]string{"a directory of its own": "", "with something of somebody else": "notes.txt"} {
+		s, r, _ := backupServer(t)
+		delete(r.repos, localAddress)
+		other, err := os.OpenRoot(s.at(localRepository)) // as restic has it, whatever this is called by then
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = other.Close() }()
+		if err := errors.Join(other.MkdirAll("keys", 0o700), other.WriteFile("keys/0123abcd", []byte("x"), 0o400)); err != nil {
+			t.Fatal(err)
+		}
+		if strange != "" {
+			if err := other.WriteFile(strange, []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.SetUpBackups(t.Context(), quiet); err != nil || r.repos[localAddress] == nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		_ = other.WriteFile("config", []byte("x"), 0o400) // its directory can be gone
+		if there, err := s.exists(localRepository + "/config"); err != nil || there != (strange != "") {
+			t.Errorf("%s: the config of the other one is there: %t, %v", name, there, err)
+		}
+		if strange != "" {
+			if there, err := s.exists(localRepository + "/" + strange); err != nil || !there {
+				t.Errorf("%s: it is gone, %v", name, err)
+			}
+		} else if left, err := s.exists(localRepository + ".unfinished"); err != nil || left {
+			t.Errorf("%s: something is left, %v", name, err)
+		}
+		if info, err := os.Stat(s.at(localRepository)); err != nil || info.Mode().Perm() != 0o700 {
+			t.Errorf("%s: %v, %v", name, info, err)
+		}
+	}
+}
+
 // The panel deletes nothing at another place, so its owner has to.
 func TestARemoteRepositoryThatIsHalfMade(t *testing.T) {
 	s, r, _ := backupServer(t)
