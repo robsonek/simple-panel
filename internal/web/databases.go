@@ -51,26 +51,24 @@ func freeName(base string, taken []string) string {
 
 // databasesTab is the data of the Databases tab.
 type databasesTab struct {
-	Rows             []databaseRow
-	Unlisted         texts.Text // why the databases are not known, or nil
-	Kinds            []kindView
-	Certificate      string           // see api.DBList
-	CertificateLater bool             // see api.DBList
-	Kind             api.DatabaseKind // of the database to create, as the next two
-	Name, User       string
-	Filled           bool   // somebody has chosen these three before, see fromAddress
-	NoPgsql          string // the version of PHP that cannot connect to PostgreSQL although the site has a database there, or ""
-	Errors           map[string]texts.Text
-	Secret           *dbSecret      // that was just made, shown this once
-	Deletable        []api.Database // without those of a deletion that waits
-	DeleteName       string         // chosen to be deleted
-	DeleteError      texts.Text     // about the name that confirms a deletion, or nil
-	Locked           texts.Text     // why the forms cannot be used, see lockReason
-	Target           sshTarget      // for programs that come through SSH
-	Way              sshTab         // what the tab SSH says about who can log in
-	Direct           []directRow    // see direct.go
-	DirectForm       directForm     // that was sent and cannot be done, or empty
-	Address          string         // of the user, see usualNetwork
+	Rows        []databaseRow
+	Unlisted    texts.Text // why the databases are not known, or nil
+	Kinds       []kindView
+	Kind        api.DatabaseKind // of the database to create, as the next two
+	Name, User  string
+	Filled      bool   // somebody has chosen these three before, see fromAddress
+	NoPgsql     string // the version of PHP that cannot connect to PostgreSQL although the site has a database there, or ""
+	Errors      map[string]texts.Text
+	Secret      *dbSecret      // that was just made, shown this once
+	Deletable   []api.Database // without those of a deletion that waits
+	DeleteName  string         // chosen to be deleted
+	DeleteError texts.Text     // about the name that confirms a deletion, or nil
+	Locked      texts.Text     // why the forms cannot be used, see lockReason
+	Target      sshTarget      // for programs that come through SSH
+	Way         sshTab         // what the tab SSH says about who can log in
+	Direct      []directRow    // see direct.go
+	DirectForm  directForm     // that was sent and cannot be done, or empty
+	Address     string         // of the user, see usualNetwork
 }
 
 // NoKey reports whether the site certainly has no key, neither in the panel nor on the server.
@@ -79,21 +77,43 @@ func (t databasesTab) NoKey() bool { return t.Way.NeedsKey && t.Way.Unknown == n
 // WayTrouble reports whether the tab SSH shows a problem, or a key that the server does not have.
 func (t databasesTab) WayTrouble() bool { return t.Way.Problem != "" || t.Way.Missing }
 
-// Usable returns the databases whose user can sign in from other computers, as far as MariaDB has answered. Nobody gets to PostgreSQL
-// from there yet. A deletion takes the user first, so one that has not succeeded can have left the database without him, until he
-// gets a new password.
-func (t databasesTab) Usable() (rows []databaseRow) {
+// Usable returns the databases of a kind whose user can sign in, as far as its server has answered. A deletion takes the user first,
+// so one that has not succeeded can have left the database without him, until he gets a new password.
+func (t databasesTab) Usable(kind api.DatabaseKind) []databaseRow {
+	return slices.DeleteFunc(t.usable(), func(row databaseRow) bool { return row.Kind != kind })
+}
+
+func (t databasesTab) usable() (rows []databaseRow) {
 	for _, row := range t.Rows {
-		if row.Kind == api.MariaDB && !row.Unfinished && !row.Missing && row.Deletion == 0 && row.NotFinished == 0 {
+		if !row.Unfinished && !row.Missing && row.Deletion == 0 && row.NotFinished == 0 {
 			rows = append(rows, row)
 		}
 	}
 	return rows
 }
 
-// ThroughSSH reports whether there is or can be something to reach through SSH, which only holds for MariaDB, see Usable.
-func (t databasesTab) ThroughSSH() bool {
-	return !slices.ContainsFunc(t.Kinds, func(k kindView) bool { return k.Kind == api.MariaDB && (k.Absent || !k.Has && len(t.Rows) > 0) })
+// ThroughSSH returns the kinds that the site has, which somebody reaches through SSH. Before its first database that is MariaDB, if it
+// is there, and if nobody knows the databases, each that can be there.
+func (t databasesTab) ThroughSSH() (kinds []kindView) {
+	for _, k := range t.Kinds {
+		if k.Has || len(t.Rows) == 0 && !k.Absent && (k.Kind == api.MariaDB || t.Unlisted != nil) {
+			kinds = append(kinds, k)
+		}
+	}
+	return kinds
+}
+
+// Programs are those on a computer whose fields the tab names, for the kinds that the site has.
+func (t databasesTab) Programs() texts.Text {
+	programs := []string{"TablePlus", "DBeaver", "HeidiSQL"}
+	for _, k := range t.ThroughSSH() {
+		programs = append(programs, map[api.DatabaseKind]string{api.MariaDB: "MySQL Workbench", api.PostgreSQL: "pgAdmin"}[k.Kind])
+	}
+	names := make([]texts.Text, len(programs))
+	for i, name := range programs {
+		names[i] = texts.Verbatim(name)
+	}
+	return texts.Commas(names)
 }
 
 // Adding reports whether the form for a new database is unfolded: if there is nothing else to do, or something about it to read.
@@ -157,13 +177,22 @@ type dbSecret struct {
 	Kind                 api.DatabaseKind
 	Name, User, Password string
 
-	Direct bool  // it is for direct access
-	Job    int64 // that turns this on, or 0
+	AppPort string // as kindView.AppPort
+
+	Direct *directServer // it is for direct access, or nil
+	Job    int64         // that turns this on, or 0
 }
 
-// Host and Port are where a program of the site finds the database.
+// Host is where the application finds the database.
 func (d dbSecret) Host() string { return hostOf(d.Kind) }
-func (d dbSecret) Port() string { return portOf(d.Kind) }
+
+// Port is where the application finds the database, or a program at another address if it is for direct access. It is "" if nobody knows.
+func (d dbSecret) Port() string {
+	if d.Direct != nil {
+		return d.Direct.Port
+	}
+	return d.AppPort
+}
 
 // databasesOf asks the agent which databases a site has.
 func (s *server) databasesOf(ctx context.Context, site store.Site) (api.DBList, error) {
@@ -256,7 +285,7 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 		return err
 	}
 	tab.Address = usualNetwork(visitOf(r).addr)
-	tab.Direct = directRows(tab.Usable(), changes, tab.Address, tab.DirectForm)
+	tab.Direct = directRows(tab.usable(), list, changes, tab.Address, tab.DirectForm)
 	tab.Target = s.sshTargetOf(r, site)
 	tab.Way.fill(site, keys, s.askSSH(r.Context(), site, keys))
 	return s.renderSite(w, r, status, "sites_databases", site, notice, tab)
@@ -270,7 +299,12 @@ func (s *server) askDatabases(ctx context.Context, site store.Site, tab *databas
 	}
 	list, silent := s.databasesOf(ctx, site)
 	tab.Kinds = kindsOf(list)
-	tab.Certificate, tab.CertificateLater = list.Certificate, list.CertificateLater
+	for i := range tab.Kinds {
+		tab.Kinds[i].AppPort = applicationPort(site.Spec, list, tab.Kinds[i].Kind)
+	}
+	if tab.Secret != nil {
+		tab.Secret.AppPort = applicationPort(site.Spec, list, tab.Secret.Kind)
+	}
 	if silent != nil {
 		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(silent))
 	}

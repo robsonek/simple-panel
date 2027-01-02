@@ -39,7 +39,7 @@ In a program with windows, such as FileZilla or WinSCP, choose the protocol SFTP
 - It sees the files of its own site and of no other one, and no processes outside of the session.
 - Programs that you start end with the connection, also in the background. What has to run by itself belongs on the tab **Cron**, and what has to run all the time on the tab **Programs**.
 - It reaches the same as the site, see [What a site reaches](sites.md#what-a-site-reaches). `git`, `curl` and `ssh` get to the internet. In a new site they get "Connection refused" or "Could not connect to server" for this server itself and for a private network, for example for a git server there, until you allow it on the tab **Network**.
-- It cannot choose a port to listen on. The only tunnel is the one to MariaDB at `127.0.0.1`, port 3306, see [Using a database program on your computer](databases.md#using-a-database-program-on-your-computer).
+- It cannot choose a port to listen on. The only tunnels are those to its databases: to `127.0.0.1`, port 3306 for MariaDB and 5432 for PostgreSQL, see [Using a database program on your computer](databases.md#using-a-database-program-on-your-computer).
 
 ## Taking access away
 

@@ -13,7 +13,52 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 )
+
+// checkDatabaseOfAnApplication has an application with a user of its own run behind a proxy site. It signs in to PostgreSQL with what the page
+// says, and the other site does not get there.
+func checkDatabaseOfAnApplication(t *testing.T, b *browser, other api.SiteSpec) {
+	t.Helper()
+	made := b.confirm(t, "/sites", b.post(t, "/sites", url.Values{"domain": {"app.test"}, "kind": {"proxy"}, "proxy": {"http://127.0.0.1:3900"}}), "are passed on to http://127.0.0.1:3900.")
+	if made.status != http.StatusSeeOther {
+		t.Fatalf("a proxy site: %d %s", made.status, made.body)
+	}
+	tab := siteOnPage(t, b, "app.test") + "/databases"
+	within(t, time.Minute, "the site is created", func() bool {
+		return strings.Contains(b.get(t, strings.TrimSuffix(tab, "/databases")).body, ">Active</span>")
+	})
+	page := b.post(t, tab, url.Values{"version": {versionOn(t, b.get(t, tab))}, "kind": {"postgresql"}, "new_name": {"app"}, "new_user": {"app"}})
+	said := map[string]string{"password": passwordOn(t, page)}
+	for _, id := range []string{"host", "port", "name", "user"} {
+		m := regexp.MustCompile(`id="made-` + id + `">([^<]+)</code>`).FindStringSubmatch(page.body)
+		if m == nil {
+			t.Fatalf("the page does not say the %s: %s", id, page.body)
+		}
+		said[id] = m[1]
+	}
+	if !strings.Contains(page.body, "After a restore on another server, PostgreSQL of this site has another port") {
+		t.Error("the page does not say that the port is another one on another server")
+	}
+	output(t, "/usr/sbin/useradd", "--system", "--shell", "/usr/sbin/nologin", "theapp")
+	to := "host=" + said["host"] + " port=" + said["port"] + " dbname=" + said["name"] + " user=" + said["user"] + " connect_timeout=5"
+	if out := output(t, "/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--uid=theapp", "--setenv=PGPASSWORD="+said["password"], psql, "-X", "-qAt", "-c", "SELECT current_database()", to); strings.TrimSpace(out) != "app" {
+		t.Errorf("the application at %s port %s: %q", said["host"], said["port"], out)
+	}
+	cmd := exec.Command(psql, "-X", "-qAt", "-c", "SELECT 1", to)
+	cmd.Env = []string{"PGPASSWORD=" + said["password"]}
+	cred := siteUser(t, other)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &cred}
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "Connection refused") {
+		t.Errorf("another site at that port: %q, %v", out, err)
+	}
+	app := api.SiteSpec{Domain: parse(t, ident.ParseDomain, "app.test")}
+	if err := dropPG(t, app, "app"); err != nil {
+		t.Error(err)
+	}
+}
 
 // A fresh server has no database server. The first database of each kind brings it, in the browser from the form to the password.
 func TestPackageFirstDatabases(t *testing.T) {
@@ -89,6 +134,8 @@ func TestPackageFirstDatabases(t *testing.T) {
 	if out, _ := simplePanel("status"); !strings.Contains(out, "mariadb running") || strings.Contains(out, "PostgreSQL of") {
 		t.Errorf("the report:\n%s", out)
 	}
+	checkDatabaseOfAnApplication(t, b, spec)
+
 	// With its last database there the site loses its PostgreSQL, and then the rules for it.
 	rules := func() bool { return strings.Contains(read(t, "/etc/simple-panel/network.nft"), "map @postgresql") }
 	if !rules() {

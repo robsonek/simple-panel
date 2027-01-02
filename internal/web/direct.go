@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -28,8 +29,23 @@ type directRow struct {
 	From   []netip.Prefix // who is to get in, or will once that job is done
 	Form   directForm
 	Open   bool // the form has a mistake in it
+	Server directServer
 
 	readOnly bool // is about From
+}
+
+// directServer is what programs at other addresses need to know of the server of a database.
+type directServer struct {
+	Port             string
+	Certificate      string // see api.DBList
+	CertificateLater bool   // see api.DBList
+}
+
+func directServerOf(list api.DBList, kind api.DatabaseKind) directServer {
+	if kind == api.PostgreSQL {
+		return directServer{Port: strconv.Itoa(list.PostgresPort), Certificate: list.PostgresCertificate}
+	}
+	return directServer{Port: api.MariaDBPort, Certificate: list.Certificate, CertificateLater: list.CertificateLater}
 }
 
 // directForm says whom a database is to be open to, as somebody has typed it.
@@ -73,6 +89,9 @@ func (r directRow) Passwords() int { return passwordsOf(r.Database) }
 // FieldID is that of the field for the addresses.
 func (r directRow) FieldID() string { return "addresses-" + r.Name.String() }
 
+// KindValue is in the address of its certificate.
+func (r directRow) KindValue() string { return kindValue(r.Kind) }
+
 func (r directRow) User() string { return api.RemoteUser(r.Name.String()) }
 
 // Trouble says why nobody gets in although the database is open, or that somebody may although it is off. Otherwise it returns nil.
@@ -93,7 +112,7 @@ func directTrouble(db api.Database) texts.Text {
 	case api.RemoteNoRule:
 		return texts.Of("sites_databases.direct_no_rule", "firewall", "/firewall")
 	case api.RemoteNotListening:
-		return texts.Of("sites_databases.direct_not_listening")
+		return texts.Of("sites_databases.direct_not_listening", "server", db.Kind.String())
 	case api.RemoteNoIPv6:
 		return texts.Of("sites_databases.direct_no_ipv6")
 	case api.RemoteLocked:
@@ -152,9 +171,9 @@ type directChange struct {
 }
 
 // directRows are the databases that can be open to other addresses. form is what somebody has sent and cannot be done, or empty.
-func directRows(usable []databaseRow, changes map[databaseKey]directChange, address string, form directForm) (rows []directRow) {
+func directRows(usable []databaseRow, list api.DBList, changes map[databaseKey]directChange, address string, form directForm) (rows []directRow) {
 	for _, db := range usable {
-		row := directRow{databaseRow: db, Form: directForm{Addresses: address}}
+		row := directRow{databaseRow: db, Form: directForm{Addresses: address}, Server: directServerOf(list, db.Kind)}
 		if row.On() {
 			row.From, row.readOnly = db.Remote.From, db.Remote.ReadOnly
 			row.Form = directForm{Addresses: strings.Join(blockedNames(row.From), "\n"), ReadOnly: db.Remote.ReadOnly}
@@ -228,12 +247,12 @@ func (s *server) directChangeOf(w http.ResponseWriter, r *http.Request, on bool)
 	// The agent refuses it if the firewall lets everybody in. Nobody has to wait for a job to read that.
 	state, err := s.firewallState(r)
 	if err == nil {
-		req.outside, err = callAgent[api.DBOutside](r.Context(), s, api.OpDBOutside, struct{}{})
+		req.outside, err = callAgent[api.DBOutside](r.Context(), s, api.OpDBOutside, api.DBOutsideOf{Site: req.site.Spec.Domain, Kind: req.db.Kind})
 	}
 	if err != nil {
 		return req, false, s.renderDatabases(w, r, http.StatusServiceUnavailable, req.site, texts.Of("sites_databases.no_answer_nothing_changed", "reason", aboutAgent(err)), databasesTab{DirectForm: form})
 	} else if !state.Installed || !state.Active || !state.Refuses {
-		return req, false, s.renderDatabases(w, r, http.StatusConflict, req.site, texts.Of("sites_databases.direct_needs_firewall", "firewall", "/firewall"), databasesTab{DirectForm: form})
+		return req, false, s.renderDatabases(w, r, http.StatusConflict, req.site, texts.Of("sites_databases.direct_needs_firewall", "server", req.db.Kind.String(), "firewall", "/firewall"), databasesTab{DirectForm: form})
 	}
 	return req, true, nil
 }
@@ -277,8 +296,12 @@ func (req directRequest) question() texts.Text {
 				asked = append(asked, texts.Of("firewall.ask_new", "from", networkTexts(who)))
 			}
 		}
-		if req.outside.Restart { // MariaDB begins to listen for others
-			asked = append(asked, texts.Of("sites_databases.ask_direct_restart"))
+		if req.outside.Restart { // its server begins to listen for others
+			if req.db.Kind == api.PostgreSQL {
+				asked = append(asked, texts.Of("sites_databases.ask_direct_restart_postgresql"))
+			} else {
+				asked = append(asked, texts.Of("sites_databases.ask_direct_restart"))
+			}
 			if len(req.outside.Others) > 0 {
 				asked = append(asked, texts.Of("sites_databases.ask_direct_others", "accounts", req.outside.Others))
 			}
@@ -306,19 +329,24 @@ func (s *server) directCertificate(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
+	kind, known := kindOfValue(r.PathValue("kind"))
+	if !known {
+		return store.ErrNotFound
+	}
 	list, err := s.databasesOf(r.Context(), site)
-	if err != nil || list.Certificate == "" { // since the page was opened, and that says why
+	certificate := directServerOf(list, kind).Certificate
+	if err != nil || certificate == "" { // since the page was opened, and that says why
 		return s.renderDatabases(w, r, http.StatusConflict, site, nil, databasesTab{})
 	}
 	w.Header().Set("Content-Type", "application/x-pem-file")
 	w.Header().Set("Content-Disposition", `attachment; filename="simple-panel-ca.pem"`)
-	_, _ = io.WriteString(w, list.Certificate) // unless the visitor has left
+	_, _ = io.WriteString(w, certificate) // unless the visitor has left
 	return nil
 }
 
-// job is the request to the agent. MariaDB is only restarted if the question has said so.
+// job is the request to the agent. The server is only restarted if the question has said so.
 func (req directRequest) job() api.DBRemote {
-	return api.DBRemote{Site: req.site.Spec.Domain, Name: req.db.Name, ID: req.db.ID, Off: len(req.from) == 0, From: req.from, ReadOnly: req.readOnly, Restart: req.outside.Restart}
+	return api.DBRemote{Site: req.site.Spec.Domain, Name: req.db.Name, ID: req.db.ID, Kind: req.db.Kind, Off: len(req.from) == 0, From: req.from, ReadOnly: req.readOnly, Restart: req.outside.Restart}
 }
 
 // prepareDirect checks everything about turning direct access on, or about changing it if it is on.
@@ -420,6 +448,6 @@ func (s *server) directPassword(w http.ResponseWriter, r *http.Request, req dire
 	if problem.Text != nil {
 		return nil, s.renderDatabases(w, r, status, req.site, problem.Text, databasesTab{})
 	}
-	name := req.db.Name.String()
-	return &dbSecret{Title: texts.Of("sites_databases.direct_to", "name", name), Name: name, User: api.RemoteUser(name), Password: password, Direct: true}, nil
+	name, direct := req.db.Name.String(), directServerOf(req.list, req.db.Kind)
+	return &dbSecret{Title: texts.Of("sites_databases.direct_to", "name", name), Name: name, User: api.RemoteUser(name), Password: password, Kind: req.db.Kind, Direct: &direct}, nil
 }

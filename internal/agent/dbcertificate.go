@@ -42,19 +42,26 @@ func (a *Agent) mariadbCertificateFile() (file, error) {
 	if f.gid = gid; !there {
 		return f, errors.New("this server has no group mysql, which has to read the certificate of MariaDB")
 	}
+	pair, err := a.databaseCertificate(f.path)
+	f.data = append([]byte(mariadbCertified), pair...)
+	return f, err
+}
+
+// databaseCertificate returns the certificate with its key that a file has, or a new one, see mariadbCertificateFile.
+func (a *Agent) databaseCertificate(path string) ([]byte, error) {
 	setup, err := a.panelSetup()
 	if err != nil {
-		return f, err
+		return nil, err
 	}
 	var names []string
 	if setup.Domain != (ident.Domain{}) {
 		names = []string{setup.Domain.String()}
 	}
-	f.data, err = os.ReadFile(a.at(f.path))
+	data, err := os.ReadFile(a.at(path))
 	if err != nil && !os.IsNotExist(err) {
-		return f, err
+		return nil, err
 	}
-	pair := onlyPEM(f.data)
+	pair := onlyPEM(data)
 	present, err := tls.X509KeyPair(pair, pair)
 	now, before := a.now(), present.Leaf // nil if there is none that can be read
 	if err == nil && usableCertificate(pair, names, now) {
@@ -62,12 +69,8 @@ func (a *Agent) mariadbCertificateFile() (file, error) {
 		if len(names) == 0 {
 			elsewhere, err = a.isElsewhere(before.IPAddresses)
 		}
-		if err != nil {
-			return f, err
-		}
-		if !elsewhere {
-			f.data = append([]byte(mariadbCertified), pair...)
-			return f, nil
+		if err != nil || !elsewhere {
+			return pair, err
 		}
 	}
 	// MariaDB tells one certificate from another only by its dates, see shownCertificate. So the next one begins at least a second later.
@@ -78,11 +81,19 @@ func (a *Agent) mariadbCertificateFile() (file, error) {
 	}
 	addresses, err := a.certifiedAddresses()
 	if err != nil {
-		return f, err
+		return nil, err
 	}
-	pair, err = SelfSigned(names, addresses, now)
-	f.data = append([]byte(mariadbCertified), pair...)
-	return f, err
+	return SelfSigned(names, addresses, now)
+}
+
+// publicPart is the certificate alone, without its key.
+func publicPart(pair []byte) (string, error) {
+	pair = onlyPEM(pair)
+	present, err := tls.X509KeyPair(pair, pair)
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: present.Certificate[0]})), nil
 }
 
 // onlyPEM leaves out what stands around the certificate and the key.

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -123,7 +124,10 @@ func purposeOf(port api.FixedPort) texts.Text {
 	case "Websites and the panel":
 		return texts.Of("firewall.websites_and_panel")
 	case api.DatabasesPurpose:
-		return texts.Of("firewall.databases")
+		if port.Port == api.MariaDBPort {
+			return texts.Verbatim(api.MariaDB.String())
+		}
+		return texts.Verbatim(api.PostgreSQL.String())
 	}
 	return texts.Verbatim(port.Purpose) // SSH
 }
@@ -137,8 +141,6 @@ func purposeInText(port api.FixedPort) texts.Text {
 		return texts.Of("firewall.websites_http3_in_text")
 	case "Websites and the panel":
 		return texts.Of("firewall.websites_and_panel_in_text")
-	case api.DatabasesPurpose:
-		return texts.Of("firewall.databases_in_text")
 	}
 	return purposeOf(port)
 }
@@ -154,12 +156,12 @@ func containerPorts(state api.FirewallStatus) (ports []string) {
 }
 
 // fixedRows are the ports of the server itself, a row for each purpose. ssh is the form for who reaches SSH, or nil, and back whether it has
-// come back. sites have a database that is open to somebody.
+// come back. sites are all. Each PostgreSQL has a row of its own, because it has its own addresses.
 func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back bool, sites []store.Site) (rows []portRow, unusual int) {
 	for i := 0; i < len(state.Fixed); {
 		var names []string
 		port, there := state.Fixed[i], true
-		for ; i < len(state.Fixed) && state.Fixed[i].Purpose == port.Purpose; i++ {
+		for ; i < len(state.Fixed) && state.Fixed[i].Purpose == port.Purpose && (names == nil || port.Purpose != api.DatabasesPurpose); i++ {
 			names, there = append(names, state.Fixed[i].Port+"/"+state.Fixed[i].Proto), there && state.Fixed[i].Open
 		}
 		row := portRow{Name: texts.Of("firewall.ports", "names", names), State: stateOf(state, there, waits, names...), Facts: []texts.Text{purposeOf(port), whoGetsIn(nil)}}
@@ -168,9 +170,14 @@ func fixedRows(state api.FirewallStatus, waits bool, ssh *firewallForm, back boo
 		}
 		isForDatabases := port.Purpose == api.DatabasesPurpose
 		if isForDatabases {
-			row.Facts[1], row.Sites = whoGetsIn(state.Databases), sites
+			networks, of := state.Databases, state.DatabaseSites
+			if at := slices.IndexFunc(state.Postgres, func(p api.OpenPostgres) bool { return p.Port == port.Port }); at >= 0 {
+				networks, of = state.Postgres[at].From, []ident.Domain{state.Postgres[at].Site}
+			}
+			row.Facts[1] = whoGetsIn(networks)
+			row.Sites = slices.DeleteFunc(slices.Clone(sites), func(site store.Site) bool { return !slices.Contains(of, site.Spec.Domain) })
 			is := func(kind func(netip.Addr) bool) bool {
-				return slices.ContainsFunc(state.Databases, func(network netip.Prefix) bool { return kind(network.Addr()) })
+				return slices.ContainsFunc(networks, func(network netip.Prefix) bool { return kind(network.Addr()) })
 			}
 			if isFirewallOn(state) && !state.IPv6 && is(netip.Addr.Is6) { // as on the tab
 				row.Says = []texts.Text{texts.Of("sites_databases.direct_no_ipv6")}
@@ -231,7 +238,7 @@ func hasSSHOf(job *store.Job, state api.FirewallStatus) bool {
 	return err == nil && (req.SSH == nil || slices.Equal(req.SSH.From, state.SSH))
 }
 
-// newFirewallView makes the page. sites are those of state.DatabaseSites, sent is a form that has come back, or empty, and address that of
+// newFirewallView makes the page. sites are all, sent is a form that has come back, or empty, and address that of
 // the user.
 func newFirewallView(state api.FirewallStatus, problem error, list store.FirewallPorts, sites []store.Site, sent firewallForm, address string) firewallView {
 	view := firewallView{State: state, Version: list.Version(), Full: len(list.Rules()) >= api.MaxFirewallRules}

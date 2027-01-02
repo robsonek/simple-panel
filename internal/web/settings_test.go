@@ -180,7 +180,7 @@ func TestTheQuestionBeforeASiteIsTurnedOffWithSomethingElse(t *testing.T) {
 	path := sitePath(p.activeSite("a.example")) + "/settings"
 	page := p.get(path)
 	question := p.change(page, path, "enabled", "-", "aliases", "")
-	wantText(t, "the question", question, "This changes a.example: No longer its names: www.a.example.", " Disabled: every request is answered with status 503. The PHP and the cron jobs of the site stop. Its programs have 30 seconds to finish what they are doing, and what takes longer is cut off. Its files stay. SSH goes on: its keys still let people in, and open sessions and tunnels to MariaDB go on. If somebody has broken in, also delete the keys on the tab SSH.")
+	wantText(t, "the question", question, "This changes a.example: No longer its names: www.a.example.", " Disabled: every request is answered with status 503. The PHP and the cron jobs of the site stop. Its programs have 30 seconds to finish what they are doing, and what takes longer is cut off. Its files stay. SSH goes on: its keys still let people in, and open sessions and tunnels to its databases go on. If somebody has broken in, also delete the keys on the tab SSH.")
 	if question.inputs().Has(codeField) {
 		t.Error("it takes a code")
 	}

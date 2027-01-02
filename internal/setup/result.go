@@ -169,7 +169,7 @@ func (s *Setup) packageStates(ctx context.Context) (map[string]string, error) {
 
 func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	var problems []string
-	state, _, isOn, err := s.lookAtFirewall(ctx)
+	state, want, isOn, err := s.lookAtFirewall(ctx)
 	switch {
 	case err != nil:
 		return nil, err
@@ -181,7 +181,7 @@ func (s *Setup) resultFirewall(ctx context.Context) ([]string, error) {
 	if isOn && !state.StaysOn {
 		problems = append(problems, "the firewall is off after the next start of the system")
 	}
-	if closed := closedPorts(state, true); len(closed) > 0 {
+	if closed := closedPorts(state, want, true); len(closed) > 0 {
 		problems = append(problems, "the firewall does not let in port "+strings.Join(closed, " and "))
 	}
 	return problems, nil

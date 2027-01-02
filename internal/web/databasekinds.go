@@ -26,10 +26,11 @@ import (
 // kindView is a kind of databases, as the tab shows it.
 type kindView struct {
 	Kind                         api.DatabaseKind
-	Has                          bool // the site has a database of it
-	Silent                       bool // see api.DBList
-	Absent                       bool // its server is not installed, for certain
-	Connections, NextConnections int  // see api.DBList
+	Has                          bool   // the site has a database of it
+	Silent                       bool   // see api.DBList
+	Absent                       bool   // its server is not installed, for certain
+	Connections, NextConnections int    // see api.DBList
+	AppPort                      string // where the application finds it, or "" if nobody knows. For the user of the site it is Port
 
 	Installing string // the page of the job that is about to install the server, for whichever site, or ""
 	Failed     int64  // the last one for this site, if it has not succeeded and that is news, or 0
@@ -71,6 +72,18 @@ func isSilent(list api.DBList, kind api.DatabaseKind) bool {
 
 func (k kindView) Value() string { return kindValue(k.Kind) }
 
+// applicationPort is where the application of a site finds a server. That of a proxy site runs outside of the site, so the rules of the
+// network do not lead it from the usual port to the PostgreSQL of this site.
+func applicationPort(spec api.SiteSpec, list api.DBList, kind api.DatabaseKind) string {
+	switch {
+	case kind != api.PostgreSQL || spec.Proxy == nil:
+		return portOf(kind)
+	case list.PostgresPort == 0:
+		return ""
+	}
+	return strconv.Itoa(list.PostgresPort)
+}
+
 // Host and Port are where a program of the site finds the server.
 func (k kindView) Host() string { return hostOf(k.Kind) }
 func (k kindView) Port() string { return portOf(k.Kind) }
@@ -87,6 +100,14 @@ func portOf(kind api.DatabaseKind) string {
 		return api.PostgreSQLPort
 	}
 	return api.MariaDBPort
+}
+
+// TunnelPort is where a tunnel has the server on the computer of the user, who can have one of his own at the usual port.
+func (k kindView) TunnelPort() string {
+	if k.Kind == api.PostgreSQL {
+		return "5433"
+	}
+	return "3307"
 }
 
 // Hint says for whom the kind is, and what there is to know about its server.

@@ -1412,12 +1412,12 @@ func TestAccountsOfOthers(t *testing.T) {
 	s, m := remoteServer(t)
 	s.mustOpen("shop", "203.0.113.9")
 	m.others = "admin@%\ngone-remote@%\n"
-	all, err := s.outsideDatabases(t.Context(), struct{}{}, quiet)
+	all, err := s.outsideDatabases(t.Context(), api.DBOutsideOf{Site: domain(t, "a.test")}, quiet)
 	if err != nil || !slices.Equal(all.Others, []string{"admin@%", "gone-remote@%"}) {
 		t.Errorf("%+v, %v", all, err)
 	}
 	m.bound = ""
-	_, err = s.outsideDatabases(t.Context(), struct{}{}, quiet)
+	_, err = s.outsideDatabases(t.Context(), api.DBOutsideOf{Site: domain(t, "a.test")}, quiet)
 	wantCode(t, "no answer", err, rpc.CodeFailed, "MariaDB does not say who else")
 }
 
@@ -1426,7 +1426,7 @@ func TestWhetherMariaDBIsRestarted(t *testing.T) {
 	s, m := remoteServer(t)
 	want := func(when string, restart bool) {
 		t.Helper()
-		if all, err := s.outsideDatabases(t.Context(), struct{}{}, quiet); err != nil || all.Restart != restart {
+		if all, err := s.outsideDatabases(t.Context(), api.DBOutsideOf{Site: domain(t, "a.test")}, quiet); err != nil || all.Restart != restart {
 			t.Errorf("%s: %+v, %v", when, all, err)
 		}
 	}

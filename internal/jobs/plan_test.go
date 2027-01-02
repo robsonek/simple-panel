@@ -54,6 +54,7 @@ func TestPlan(t *testing.T) {
 		postgres = job(api.OpServiceRestart, `{"Name":"postgresql","Site":"a.test"}`)
 		newer    = job(api.OpUpdatesInstall, `{"ID":"x","Sources":["postgresql"]}`)
 		server   = job(api.OpDBInstall, `{"Kind":"postgresql"}`)
+		ownOne   = job(api.OpDBRemote, `{"Site":"e.test","Name":"shop","ID":"x","Kind":"postgresql","From":["192.0.2.7/32"],"Restart":true}`)
 		closing  = job(api.OpDBRemote, `{"Site":"f.test","Name":"shop","ID":"x","Off":true}`)
 	)
 	seen := map[Reason]bool{}
@@ -92,6 +93,7 @@ func TestPlan(t *testing.T) {
 		"the removal of PHP waits for a change":                {[]store.Job{run(applyA), remove}, "r 1"},
 		"a database is not deleted during its updates":         {[]store.Job{run(database), drop, static}, "r 1 s"},
 		"MariaDB is restarted to open a database":              {[]store.Job{run(open), static, drop, nginx, closing}, "r s 1 1 1"},
+		"no other site notices that of PostgreSQL":             {[]store.Job{run(restoreA), ownOne, drop, nginx}, "r s s 2"},
 		"it waits for what needs MariaDB":                      {[]store.Job{run(restoreA), open, closing}, "r 1 2"},
 		"PostgreSQL of a site is not restarted in between":     {[]store.Job{run(restoreA), postgres}, "r 1"},
 		"its packages restart nothing":                         {[]store.Job{run(restoreA), newer, closing, drop}, "r s s s"},

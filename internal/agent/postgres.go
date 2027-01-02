@@ -126,6 +126,7 @@ type postgresTemplate struct {
 	Group, Programs, Own   string
 	Zone                   string
 	Port, BuffersMB        int
+	Open, TLS              string // see pgremote.go. TLS is "" unless a database is open to other addresses
 	Import                 string // where the data of one really are that a restore fills, see pgrestore.go
 }
 
@@ -140,24 +141,36 @@ func (a *Agent) postgresTemplateOf(spec api.SiteSpec, uid int) postgresTemplate 
 	return postgresTemplate{
 		Domain: spec.Domain, User: user, Slice: sliceName(user), Data: postgresData(user), Conf: postgresConf(user), HBA: postgresHBA(user), Ident: postgresIdent(user),
 		Group: postgresGroup, Programs: postgresPrograms, Own: postgresOwn, Zone: zone, Port: portOf(uid), BuffersMB: postgresBuffers(total),
+		Open: postgresOpen(user),
 	}
 }
 
 // postgresFiles are all files of the one of a site. The superuser has no password, so nobody is him but the user of the site
-// over the socket, which the panel uses as well.
-func (a *Agent) postgresFiles(spec api.SiteSpec, uid int) []file {
+// over the socket, which the panel uses as well. If nobody can read the record of the databases, none is open to others.
+func (a *Agent) postgresFiles(spec api.SiteSpec, uid int) ([]file, error) {
 	user := spec.User.String()
+	dbs, err := a.loadDatabases()
+	outside := err == nil && len(dbs.outsideOf(postgresOf{user, uid}, spec.Domain).networks) > 0
 	data := a.postgresTemplateOf(spec, uid)
 	const head = "# Managed by simple-panel; changes are overwritten.\n"
-	return []file{
+	var files []file
+	if outside { // the file stays once the last one is closed, for the next time
+		pair, err := a.databaseCertificate(postgresTLS(user))
+		if err != nil {
+			return nil, err
+		}
+		data.TLS = postgresTLS(user)
+		files = append(files, file{path: data.TLS, data: append([]byte(head+"# This has a private key: show it to nobody.\n"), pair...), mode: 0o600})
+	}
+	return append(files, []file{
 		sliceFile(spec.Domain, user),
 		{path: postgresSlice(user), data: render("postgresql.slice", data), mode: 0o644},
 		{path: postgresBefore(user), data: []byte(head + "[Unit]\nAfter=" + postgresUnit(user) + "\n"), mode: 0o644},
 		{path: postgresConf(user), data: render("postgresql.conf", data), mode: 0o640, gid: postgresID},
-		{path: postgresHBA(user), data: []byte(head + "local all postgres peer map=own\nhost all all 127.0.0.1/32 scram-sha-256\n"), mode: 0o640, gid: postgresID},
+		{path: postgresHBA(user), data: []byte(head + "local all postgres peer map=own\nhost all all 127.0.0.1/32 scram-sha-256\ninclude_if_exists " + data.Open + "\n"), mode: 0o640, gid: postgresID},
 		{path: postgresIdent(user), data: []byte(head + "own " + user + " postgres\n"), mode: 0o640, gid: postgresID},
 		{path: postgresUnitPath(user), data: render("postgresql.service", data), mode: 0o644},
-	}
+	}...), nil
 }
 
 // postgresBuffers is how much of the memory, in MB, each PostgreSQL keeps of its data. It never gives that back, and there is
@@ -192,7 +205,10 @@ func (a *Agent) settlePostgres(ctx context.Context, spec api.SiteSpec, uid int, 
 	if err := a.ensurePostgresGroup(ctx); err != nil {
 		return false, err
 	}
-	files := a.postgresFiles(spec, uid)
+	files, err := a.postgresFiles(spec, uid)
+	if err != nil {
+		return false, err
+	}
 	due, err := a.stalePostgres(files)
 	if err != nil {
 		return false, err
@@ -231,7 +247,9 @@ func (a *Agent) settlePostgres(ctx context.Context, spec api.SiteSpec, uid int, 
 				return instanceTrouble{rpc.Failed("PostgreSQL of "+spec.Name().String()+" goes on with its files from before, because it would not start again: "+strings.TrimSuffix(why(err), "."), err)}
 			}
 			verb = "restart"
-			ready, err = a.startInstance(ctx, unit, "PostgreSQL", verb, patience)
+			if ready, err = a.startInstance(ctx, unit, "PostgreSQL", verb, patience); err == nil && ready {
+				err = a.remove(markerPath(outsideMarker(user)))
+			}
 		}
 		return err
 	}); err != nil {
@@ -275,7 +293,11 @@ func (a *Agent) laterPostgres(spec api.SiteSpec, uid int) error {
 	if err != nil {
 		return err
 	}
-	due, err := a.stalePostgres(a.postgresFiles(spec, uid))
+	files, err := a.postgresFiles(spec, uid)
+	if err != nil {
+		return err
+	}
+	due, err := a.stalePostgres(files)
 	if err != nil || !due && kind == "" {
 		return err
 	}
@@ -402,7 +424,7 @@ func (a *Agent) reserveOwnPort(port int) error {
 // removePostgres deletes the one of a site with all that is in it. It is not an error if there is nothing of it.
 func (a *Agent) removePostgres(ctx context.Context, user string) error {
 	unit, data := postgresUnit(user), postgresData(user)
-	files := []string{postgresUnitPath(user), postgresConf(user), postgresHBA(user), postgresIdent(user), markerPath(postgresMarker(user))}
+	files := []string{postgresUnitPath(user), postgresConf(user), postgresHBA(user), postgresIdent(user), postgresOpen(user), postgresTLS(user), markerPath(postgresMarker(user)), markerPath(outsideMarker(user))}
 	dropIns := []string{postgresSlice(user), postgresBefore(user)}
 	some, err := a.isHeld(makingPostgres(user))
 	if err != nil {
@@ -518,7 +540,11 @@ func (a *Agent) postgresDrift(ctx context.Context, spec api.SiteSpec, uid int, a
 		add("the data of PostgreSQL are missing in "+postgresData(user), nil)
 		return nil
 	}
-	for _, f := range a.postgresFiles(spec, uid) {
+	files, err := a.postgresFiles(spec, uid)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
 		if runsPHP(spec) && f.path == slicePath(user) {
 			continue // checked with the other files of PHP
 		}
@@ -563,12 +589,17 @@ type postgresOf struct {
 // postgresSQL runs statements as the superuser, in the database "postgres". Each has limit to end, also if it waits for a
 // lock. It returns the rows, with "|" between the columns.
 func (a *Agent) postgresSQL(ctx context.Context, of postgresOf, limit time.Duration, statements ...string) (string, error) {
-	return a.psql(ctx, besidePostgres(of, psqlAt(postgresData(of.user), of.uid)...), limit, statements...)
+	return a.postgresSQLIn(ctx, of, "postgres", limit, statements...)
+}
+
+// postgresSQLIn is postgresSQL in another database.
+func (a *Agent) postgresSQLIn(ctx context.Context, of postgresOf, database string, limit time.Duration, statements ...string) (string, error) {
+	return a.psql(ctx, besidePostgres(of, psqlAt(postgresData(of.user), of.uid, database)...), limit, statements...)
 }
 
 // psqlAt is the program that postgresSQL runs, for one whose socket is in this directory.
-func psqlAt(dir string, uid int) []string {
-	return slices.Concat([]string{postgresPrograms + "/bin/psql", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1", "--set=VERBOSITY=sqlstate", "--file=-"}, connectionOf(dir, uid, "postgres", "postgres"))
+func psqlAt(dir string, uid int, database string) []string {
+	return slices.Concat([]string{postgresPrograms + "/bin/psql", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1", "--set=VERBOSITY=sqlstate", "--file=-"}, connectionOf(dir, uid, "postgres", database))
 }
 
 // psql has a call of psqlAt run statements, see postgresSQL.

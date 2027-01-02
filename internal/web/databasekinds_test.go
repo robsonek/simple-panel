@@ -39,11 +39,6 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	if form := page.form(path + "/delete"); !form.Has("database") || !strings.Contains(page.body, `value="shop id-shop"`) {
 		t.Error("the one of PostgreSQL cannot be deleted")
 	}
-	// Nobody gets to it from elsewhere yet, so nothing there leads to it.
-	direct := page.body[strings.Index(page.body, `id="direct-title"`):]
-	if strings.Contains(direct, ">shop<") || strings.Contains(direct, "shop_u") || !strings.Contains(direct, "blog_u") {
-		t.Errorf("what is for other computers: %s", response{body: direct}.text())
-	}
 	// The same number is not the same limit.
 	p.connections, p.postgresConnections = 50, 50
 	wantText(t, "as many", p.get(path), "Connections at once: 50 for each user in MariaDB, 50 for all users together in PostgreSQL.")
@@ -58,7 +53,7 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	p.agentHas(func() { p.list["a.example"] = nil; p.withPostgres("shop", "books") })
 	page = p.get(path)
 	wantText(t, "only PostgreSQL", page, "and: PostgreSQL 127.0.0.1 port 5432 All users of this site together can have 50 connections at once.")
-	for _, text := range []string{"3306", "mysqld.sock", "Through SSH", "Direct access"} {
+	for _, text := range []string{"3306", "mysqld.sock"} {
 		if strings.Contains(page.text(), text) {
 			t.Errorf("only PostgreSQL: %q is there", text)
 		}
@@ -590,5 +585,114 @@ func TestWhereAnInstallationLeads(t *testing.T) {
 		if err != nil || result.Path != want {
 			t.Errorf("%s: %q, %v", payload, result.Path, err)
 		}
+	}
+}
+
+// What somebody gets for SSH is about the kinds that the site has, and no other one.
+func TestThroughSSHHasTheKindsOfTheSite(t *testing.T) {
+	const (
+		mariadb, postgres           = "-L 3307:127.0.0.1:3306", "-L 5433:127.0.0.1:5432"
+		dump, pgDump                = "mariadb-dump --single", "pg_dump --clean"
+		workbench, pgAdmin          = "MySQL Workbench", "pgAdmin"
+		ofMariaDB, ofPostgres, none = "Server 127.0.0.1 Copy Port 3306", "Server 127.0.0.1 Copy Port 5432", "on PostgreSQL can be used right now"
+	)
+	all := []string{mariadb, postgres, dump, pgDump, workbench, pgAdmin, ofMariaDB, ofPostgres, none}
+	only, other := []string{mariadb, dump, workbench, ofMariaDB}, []string{postgres, pgDump, pgAdmin, ofPostgres}
+	for name, tt := range map[string]struct {
+		change func(p *dbPanel)
+		want   []string
+	}{
+		"no database":            {func(*dbPanel) {}, only},
+		"MariaDB":                {func(p *dbPanel) { p.has("a.example", "blog") }, only},
+		"PostgreSQL":             {func(p *dbPanel) { p.withPostgres("shop") }, other},
+		"both":                   {func(p *dbPanel) { p.has("a.example", "blog"); p.withPostgres("shop") }, slices.Concat(only, other)},
+		"no database, no server": {func(p *dbPanel) { p.absent = []api.DatabaseKind{api.MariaDB} }, nil},
+		"nobody knows the database": {func(p *dbPanel) {
+			p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("no answer", nil) })
+		}, slices.Concat(only, other)},
+		"one that is not complete": {func(p *dbPanel) {
+			p.withPostgres("shop")
+			p.list["a.example"][0].Unfinished = true
+		}, append(slices.Clone(other), none)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newDBPanel(t)
+			_, path, _ := p.open("a.example", "kind", "static")
+			tt.change(p)
+			text := p.get(path).text()
+			if got := strings.Contains(text, "Through SSH"); got != (tt.want != nil) {
+				t.Errorf("the card is there: %t", got)
+			}
+			for _, part := range all {
+				if got, want := strings.Contains(text, part), slices.Contains(tt.want, part); got != want {
+					t.Errorf("%q is there: %t", part, got)
+				}
+			}
+		})
+	}
+	p := newDBPanel(t)
+	site, path, _ := p.open("a.example", "kind", "static")
+	p.has("a.example", "blog")
+	p.withPostgres("shop")
+	page := p.get(path)
+	login := site.Spec.User.String() + "@example.com"
+	wantText(t, "both", page, "A database program TablePlus, DBeaver, HeidiSQL, MySQL Workbench, pgAdmin Show",
+		"MariaDB Server 127.0.0.1 Copy Port 3306 Copy Database blog Copy User blog_u Copy PostgreSQL Server 127.0.0.1 Copy Port 5432 Copy Database shop Copy User shop_u Copy Where",
+		"ssh -N "+mariadb+" "+postgres+" "+login, "MariaDB 127.0.0.1 port 3307 PostgreSQL 127.0.0.1 port 5433",
+		"PostgreSQL pg_dump --clean --if-exists --no-owner -h 127.0.0.1 -U USER DATABASE > dump.sql psql -h 127.0.0.1 -U USER DATABASE < dump.sql")
+	seen := map[string]bool{}
+	for n := range page.nodes() {
+		if id := attr(n, "id"); id != "" && seen[id] {
+			t.Errorf("two elements are %q", id)
+		} else {
+			seen[id] = true
+		}
+	}
+}
+
+// The application behind a proxy site runs outside of it, so nothing leads it from 5432 to the PostgreSQL of this site. A tunnel
+// belongs to the user of the site, and so keeps that port.
+func TestWhereAnApplicationFindsPostgres(t *testing.T) {
+	const later = "After a restore on another server, PostgreSQL of this site has another port: enter that in the application then."
+	for _, kind := range []string{"proxy", "static"} {
+		p := newDBPanel(t)
+		fields := []string{"kind", kind}
+		port := "5432"
+		if kind == "proxy" {
+			fields, port = append(fields, "proxy", "http://127.0.0.1:3000"), "20007"
+		}
+		_, path, page := p.open("a.example", fields...)
+		form := page.form(path)
+		form.Set("kind", "postgresql")
+		p.withPostgres("shop")
+		p.has("a.example", "blog")
+		made := p.submit(path, form)
+		wantText(t, kind, made, "Host 127.0.0.1 Copy Port "+port+" Copy", "MariaDB localhost port 3306 ,", "PostgreSQL 127.0.0.1 port "+port+" ", "-L 5433:127.0.0.1:5432 ",
+			"PostgreSQL Server 127.0.0.1 Copy Port 5432 Copy Database shop Copy")
+		if strings.Contains(made.text(), later) != (kind == "proxy") {
+			t.Errorf("%s: %s", kind, made.text())
+		}
+		// A new password for MariaDB has nothing to do with that.
+		p.agentHas(func() { p.list["a.example"] = nil })
+		p.has("a.example", "blog")
+		if page := p.get(path); strings.Contains(page.text(), later) || strings.Contains(page.text(), "20007") {
+			t.Errorf("%s, only MariaDB: %s", kind, page.text())
+		}
+	}
+
+	// The agent falls silent right after it has made the password: then the page leaves out the port, and does not name a wrong one.
+	p := newDBPanel(t)
+	_, path, page := p.open("a.example", "kind", "proxy", "proxy", "http://127.0.0.1:3000")
+	form := page.form(path)
+	form.Set("kind", "postgresql")
+	p.agentHas(func() {
+		p.answer = func(rpc.Progress) (any, error) {
+			p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("no answer", nil) })
+			return api.DBSecret{Password: dbPassword}, nil
+		}
+	})
+	made := p.submit(path, form)
+	if card, _, _ := strings.Cut(made.text(), "The databases of the site could not be listed"); !strings.Contains(card, "Host 127.0.0.1 Copy") || strings.Contains(card, "Port") || !strings.Contains(card, dbPassword) {
+		t.Errorf("without an answer: %s", card)
 	}
 }

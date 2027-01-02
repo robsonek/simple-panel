@@ -69,7 +69,7 @@
   "rest_disabled": "**Désactivé :** chaque requête reçoit le statut 503. Le PHP et les tâches cron du site s’arrêtent. Ses programmes ont 30 secondes pour finir ce qu’ils font, et ce qui prend plus de temps est interrompu. Ses fichiers restent.",
   "rest_disabled_proxy": "**Désactivé :** chaque requête reçoit le statut 503. Les tâches cron du site s’arrêtent. Ses fichiers restent, et l’application à l’adresse {target} continue.",
   "rest_disabled_static": "**Désactivé :** chaque requête reçoit le statut 503. Les tâches cron du site s’arrêtent. Ses fichiers restent.",
-  "rest_keys_stay": "**SSH continue :** ses clés donnent toujours accès, et les sessions et tunnels vers MariaDB déjà ouverts continuent. Si quelqu’un a piraté le site, supprimez aussi les clés dans l’onglet SSH.",
+  "rest_keys_stay": "**SSH continue :** ses clés donnent toujours accès, et les sessions et tunnels vers ses bases de données déjà ouverts continuent. Si quelqu’un a piraté le site, supprimez aussi les clés dans l’onglet SSH.",
   "ask_name": "{site} reçoit le nom {name}.",
   "ask_name_runs": "**Sans interruption :** le site ne reçoit le nom que lorsque tout est prêt pour lui, comme le certificat, et si cela échoue, tout reste tel quel.",
   "ask_name_unknown": "**Pas encore connu :** si {name} mène à ce serveur, ce que l’opération montrera.",

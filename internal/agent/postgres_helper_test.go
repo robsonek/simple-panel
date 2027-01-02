@@ -1,19 +1,24 @@
 package agent
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
@@ -34,6 +39,7 @@ type fakePostgres struct {
 	home   func(path string) string // where a file is
 	error  string                   // SQLSTATE of each statement
 	broken map[string]bool          // units that end at once, again and again
+	silent map[string]bool          // by the user of the site, those that do not answer
 	stuck  map[string]bool          // units that do not get to the end of their start
 	slow   chan struct{}            // what initdb waits for, if it is there
 	initdb error
@@ -56,6 +62,27 @@ type pgServer struct {
 	dumping func(name string) error
 	loading func(name string) error // as dumping, in an import
 	empty   bool                    // a dump has nothing, and there is no error
+
+	lines     []string // about other addresses, which it goes by
+	late      []string // that it is going to read, once it has answered waits times
+	waits     int
+	never     bool      // it does not get to that
+	loaded    time.Time // when it has read its files
+	keepsOpen bool      // the kernel does not close connections
+	listens   bool      // for others
+	taken     bool      // another program has the port at the other addresses
+	visits    []pgVisit
+	created   int                // roles
+	lost      int                // tables and the like that the panel has deleted
+	ends      int                // how often everybody from outside was to go
+	saved     map[string]*pgRole // the roles before the transaction that has not ended, or nil
+}
+
+// pgVisit is somebody who is connected from another address.
+type pgVisit struct {
+	role    int // pgRole.id
+	from    string
+	signing bool // it has not said yet who it is, so PostgreSQL does not list it
 }
 
 type pgDatabase struct {
@@ -72,6 +99,12 @@ type pgRole struct {
 	super    bool
 	objects  bool // it owns something elsewhere
 	settings []postgresSetting
+
+	id              int    // another one with each creation
+	setting, member string // the role that it becomes, and the one that it has the rights of
+	connect         *pgDatabase
+	made            int // what it owns in its database
+	allRows         bool
 }
 
 // server is the one of a site, or the new one of a restore. Before there is any, it is the one that is made first.
@@ -144,10 +177,13 @@ func (f *fakePostgres) handle(s *server, c sysruntest.Call) (res sysrun.Result, 
 			return res, true, nil
 		}
 		if uid := s.recordedUID(filepath.Base(user)); !slices.Contains(c.Args, fmt.Sprintf("--port=%d", uid)) ||
-			program == postgresPrograms+"/bin/psql" && (!slices.Contains(c.Args, "--no-psqlrc") || !slices.Contains(c.Args, "--dbname=postgres")) {
+			program == postgresPrograms+"/bin/psql" && (!slices.Contains(c.Args, "--no-psqlrc") || !slices.ContainsFunc(c.Args, func(arg string) bool {
+				name, ok := strings.CutPrefix(arg, "--dbname=")
+				return ok && (name == "postgres" || f.server(user).databases[name] != nil)
+			})) {
 			s.t.Errorf("PostgreSQL of %s is asked with %q", user, c.Args)
 		}
-		if !s.running[unit] {
+		if !s.running[unit] || f.silent[user] {
 			return fails("psql: error: connection to server on socket failed: No such file or directory")
 		}
 		if f.error != "" {
@@ -168,13 +204,45 @@ func (f *fakePostgres) handle(s *server, c sysruntest.Call) (res sysrun.Result, 
 			}
 			return sysrun.Result{Stdout: out}, true, nil
 		}
+		if p := f.server(user); p.waits > 0 && !p.never {
+			if p.waits--; p.waits == 0 {
+				p.lines, p.loaded = p.late, s.now()
+			}
+		}
 		out, state := f.server(user).run(s.t, c)
 		if state != "" {
 			return fails(out + "ERROR:  " + state + "\n")
 		}
 		return sysrun.Result{Stdout: out}, true, nil
+	case ssProgram:
+		for user, acct := range s.mustAccounts().Users {
+			if !strings.Contains(c.Args[len(c.Args)-1], fmt.Sprintf(":%d )", acct.UID)) {
+				continue
+			}
+			p := f.server(user)
+			for i, v := range p.visits {
+				res.Stdout += fmt.Sprintf("ESTAB 0 0 198.51.100.1:%d [%s]:%d\n", acct.UID, v.from, 40000+i)
+			}
+			if c.Args[0] == "--kill" && !p.keepsOpen {
+				p.visits = nil
+			}
+		}
+		return res, true, nil
 	case systemctl:
 		unit := c.Args[len(c.Args)-1]
+		if ofPostgres(unit) && strings.HasPrefix(strings.Join(c.Args, " "), "kill --kill-whom=main --signal=HUP ") {
+			if user := strings.TrimSuffix(strings.TrimPrefix(unit, "sp-postgresql-"), ".service"); s.running[unit] {
+				p := f.server(user)
+				p.late, _ = s.linesNow(user)
+				p.waits = 2
+			}
+			return res, true, nil
+		}
+		if ofPostgres(unit) && c.Args[0] == "stop" {
+			f.server(strings.TrimSuffix(strings.TrimPrefix(unit, "sp-postgresql-"), ".service")).listens = false
+			f.showListeners(s)
+			return res, false, nil
+		}
 		if !ofPostgres(unit) || !slices.Contains([]string{"start", "restart"}, c.Args[0]) || c.Args[0] == "start" && s.running[unit] {
 			return res, false, nil
 		}
@@ -196,9 +264,68 @@ func (f *fakePostgres) handle(s *server, c sysruntest.Call) (res sysrun.Result, 
 		if !s.leadsToPostgres(s.recordedUID(user)) {
 			s.t.Errorf("%s starts before its site is led to it", unit)
 		}
-		f.server(user).starts++
+		p := f.server(user)
+		p.starts++
+		p.visits = nil
+		p.lines, _ = s.linesNow(user)
+		p.waits, p.loaded = 0, s.now()
+		conf := s.read(postgresConf(user))
+		p.listens = strings.Contains(conf, "\nlisten_addresses = '*'\n") && !p.taken
+		if certified := strings.Contains(conf, "\nssl = on\n"); certified != strings.Contains(s.read(postgresUnitPath(user)), "\nLoadCredential=certificate:"+postgresTLS(user)+"\n") || p.listens && !certified {
+			s.t.Errorf("%s does not have its certificate:\n%s", unit, conf)
+		}
+		s.running[unit] = true
+		f.showListeners(s)
+		delete(s.running, unit) // what goes on from here brings it
 	}
 	return res, false, nil
+}
+
+func (s *server) mustAccounts() accounts {
+	s.t.Helper()
+	accts, err := s.loadAccounts()
+	s.mustDo(err)
+	return accts
+}
+
+// showListeners writes which of them listen for others.
+func (f *fakePostgres) showListeners(s *server) {
+	accts := s.mustAccounts()
+	table, n := "  sl  local_address\n", 0
+	for user, acct := range accts.Users {
+		if s.running[postgresUnit(user)] && f.server(user).listens {
+			n++
+			table += fmt.Sprintf("  %d: %032d:%04X %032d:0000 0A 00000000:00000000 00:00000000 00000000 0 0 %d 1\n", n, 0, acct.UID, 0, 5400+n)
+			s.write(fmt.Sprintf("/proc/%d/comm", 5400+n), "postgres\n")
+			s.link(fmt.Sprintf("socket:[%d]", 5400+n), fmt.Sprintf("/proc/%d/fd/3", 5400+n))
+		}
+	}
+	s.write("/proc/net/tcp6", table)
+}
+
+// may returns what somebody at an address can do in a database with this password, as far as PostgreSQL decides it: "changes", "reads" or "".
+func (p *pgServer) may(name, password, from string) string {
+	role, db := p.roles[api.RemoteUser(name)], p.databases[name]
+	named := func(line string) bool {
+		words := strings.Fields(line)
+		network, err := netip.ParsePrefix(words[3])
+		return err == nil && words[0] == "hostssl" && words[1] == `"`+name+`"` && words[2] == `"`+api.RemoteUser(name)+`"` && words[4] == "scram-sha-256" && network.Contains(netip.MustParseAddr(from))
+	}
+	if !p.listens || role == nil || db == nil || role.connect != db || !slices.ContainsFunc(p.lines, named) {
+		return ""
+	}
+	_, rest, _ := strings.Cut(role.password, ":")
+	salt, err := base64.StdEncoding.DecodeString(strings.Split(rest, "$")[0])
+	if verifier, _ := scramWith(password, salt); err != nil || verifier != role.password {
+		return ""
+	}
+	switch {
+	case role.setting == db.owner && role.member == db.owner:
+		return "changes"
+	case role.setting == "" && role.member == "pg_read_all_data":
+		return "reads"
+	}
+	return "nothing"
 }
 
 // importOf is the name that fakePostgres has for the one that a restore fills.
@@ -313,12 +440,14 @@ func (p *pgServer) load(t *testing.T, c sysruntest.Call) error {
 var (
 	pgQuoted  = regexp.MustCompile(`"([^"]+)"`)
 	pgLiteral = regexp.MustCompile(`'([^']*)'`)
+	pgBecomes = regexp.MustCompile(`^ALTER ROLE "[^"]+" SET role = '[^']+'$`)
 	pgAlter   = regexp.MustCompile(`^ALTER ROLE "[^"]+"(?: LOGIN)? PASSWORD '(SCRAM-SHA-256\$[^']+)'$`)
 	pgSet     = regexp.MustCompile(`^ALTER (ROLE|DATABASE) "([^"]+)"(?: IN DATABASE "([^"]+)")? SET (.+) FROM CURRENT$`)
 )
 
 func (p *pgServer) run(t *testing.T, c sysruntest.Call) (out, state string) {
 	t.Helper()
+	defer p.undo()
 	p.as, p.current = "postgres", postgresSetting{}
 	for statement := range strings.SplitSeq(strings.TrimSuffix(c.Stdin, ";\n"), ";\n") {
 		if p.before != nil {
@@ -335,6 +464,20 @@ func (p *pgServer) run(t *testing.T, c sysruntest.Call) (out, state string) {
 	return out, ""
 }
 
+// without returns who is connected with a role that is gone.
+func (p *pgServer) without() []pgVisit {
+	return slices.DeleteFunc(slices.Clone(p.visits), func(v pgVisit) bool {
+		return slices.ContainsFunc(slices.Collect(maps.Values(p.roles)), func(role *pgRole) bool { return role.id == v.role })
+	})
+}
+
+// undo is the end of a program in a transaction.
+func (p *pgServer) undo() {
+	if p.saved != nil {
+		p.roles, p.saved = p.saved, nil
+	}
+}
+
 func (p *pgServer) one(t *testing.T, statement string) (out, state string) {
 	t.Helper()
 	yes := map[bool]string{true: "t", false: "f"}
@@ -349,7 +492,66 @@ func (p *pgServer) one(t *testing.T, statement string) (out, state string) {
 	case strings.HasPrefix(statement, "SELECT d.oid IS NOT NULL"):
 		db, role := p.databases[texts[0]], p.roles[texts[1]]
 		return fmt.Sprintf("%s|%s|%s\n", yes[db != nil], yes[db != nil && role != nil && db.owner == texts[1]], yes[role != nil]), ""
-	case statement == "CHECKPOINT", statement == "BEGIN", statement == "COMMIT":
+	case statement == "BEGIN":
+		p.saved = map[string]*pgRole{}
+		for name, role := range p.roles {
+			same := *role
+			p.saved[name] = &same
+		}
+	case statement == "COMMIT":
+		p.saved = nil
+	case strings.HasPrefix(statement, "SELECT d.datname FROM pg_authid r JOIN pg_database d"):
+		for one := range strings.SplitSeq(statement, " UNION ALL ") {
+			texts := pgLiteral.FindAllStringSubmatch(one, -1)
+			db, role := p.databases[texts[0][1]], p.roles[texts[1][1]]
+			setting, member := "", texts[len(texts)-1][1]
+			if strings.Contains(one, "ARRAY['{role=") {
+				setting = strings.Trim(texts[4][1], "{}")[len("role="):]
+			}
+			if db != nil && role != nil && role.password == texts[2][1] && role.connect == db && role.setting == setting && role.member == member && role.allRows == !strings.Contains(one, "NOT r.rolbypassrls") &&
+				(len(p.without()) == 0 || !strings.Contains(one, " AND NOT EXISTS (SELECT "+withoutRole+")")) {
+				out += texts[0][1] + "\n"
+			}
+		}
+		return out, ""
+	case strings.HasPrefix(statement, "ALTER ROLE ") && strings.HasSuffix(statement, `" BYPASSRLS`) && p.roles[names[0]] != nil:
+		p.roles[names[0]].allRows = true
+	case strings.HasPrefix(statement, "SELECT count(*) FROM pg_roles WHERE rolname = "):
+		return fmt.Sprintf("%d\n", map[bool]int{true: 1}[p.roles[texts[0]] != nil]), ""
+	case strings.HasPrefix(statement, "REASSIGN OWNED BY ") && p.roles[names[0]] != nil && p.roles[names[1]] != nil:
+		p.roles[names[0]].made = 0
+	case strings.HasPrefix(statement, "DROP OWNED BY ") && p.roles[names[0]] != nil:
+		p.lost += p.roles[names[0]].made // it deletes what he still owns
+		p.roles[names[0]].connect, p.roles[names[0]].made = nil, 0
+	case statement == `DROP ROLE "`+strings.Join(names, "")+`"` && p.roles[names[0]] != nil:
+		if role := p.roles[names[0]]; role.objects || role.connect != nil || role.made > 0 {
+			return "", "2BP01"
+		}
+		delete(p.roles, names[0])
+	case strings.HasPrefix(statement, "GRANT CONNECT ON DATABASE ") && p.databases[names[0]] != nil && p.roles[names[1]] != nil:
+		p.roles[names[1]].connect = p.databases[names[0]]
+	case strings.HasPrefix(statement, "GRANT pg_read_all_data TO ") && p.roles[names[0]] != nil:
+		p.roles[names[0]].member = "pg_read_all_data"
+	case strings.HasPrefix(statement, "GRANT ") && strings.HasSuffix(statement, " WITH INHERIT FALSE, SET TRUE") && p.roles[names[0]] != nil && p.roles[names[1]] != nil:
+		p.roles[names[1]].member = names[0]
+	case pgBecomes.MatchString(statement) && p.roles[names[0]] != nil:
+		p.roles[names[0]].setting = texts[0]
+	case strings.HasPrefix(statement, "SELECT pg_conf_load_time() >= to_timestamp(") && strings.HasSuffix(statement, "/ 1000000.0) AND NOT EXISTS (SELECT FROM pg_hba_file_rules WHERE error IS NOT NULL)"):
+		number, _, _ := strings.Cut(strings.TrimPrefix(statement, "SELECT pg_conf_load_time() >= to_timestamp("), " ")
+		since, err := strconv.ParseInt(number, 10, 64)
+		if err != nil {
+			t.Error(err)
+		}
+		return yes[p.loaded.UnixMicro() >= since] + "\n", ""
+	case statement == endOfOutside:
+		p.ends++
+		p.visits = slices.DeleteFunc(p.visits, func(v pgVisit) bool { return !v.signing })
+		return "1\n", ""
+	case strings.HasPrefix(statement, "SELECT count(pg_terminate_backend(a.pid)) FROM pg_stat_activity a LEFT JOIN pg_authid r"):
+		gone := p.without()
+		p.visits = slices.DeleteFunc(p.visits, func(v pgVisit) bool { return slices.Contains(gone, v) })
+		return "1\n", ""
+	case statement == "CHECKPOINT":
 		return "", ""
 	case strings.HasPrefix(statement, "SET SESSION AUTHORIZATION "):
 		p.as = names[0]
@@ -471,7 +673,11 @@ func (p *pgServer) one(t *testing.T, statement string) (out, state string) {
 		if p.roles[names[0]] != nil {
 			return "", "42710"
 		}
-		p.roles[names[0]] = &pgRole{}
+		p.created++
+		p.roles[names[0]] = &pgRole{id: p.created}
+		if len(texts) == 1 && strings.HasPrefix(statement, `CREATE ROLE "`+names[0]+`" LOGIN PASSWORD '`) {
+			p.roles[names[0]].password = texts[0]
+		}
 	case strings.HasPrefix(statement, "ALTER ROLE "):
 		m, role := pgAlter.FindStringSubmatch(statement), p.roles[names[0]]
 		if role == nil || m == nil {
@@ -519,6 +725,10 @@ func pgSites(t *testing.T) (*server, func() *pgServer) {
 	return s, func() *pgServer { return s.postgres.server(phpSite(t, "a.test").User.String()) }
 }
 
+func (s *server) stuckPG(site string) {
+	s.postgres.silent = map[string]bool{ident.DeriveSiteUser(domain(s.t, site)).String(): true}
+}
+
 func (s *server) createPG(site, name, user string) (string, error) {
 	s.t.Helper()
 	req := newDB(s.t, site, name, user)
@@ -556,7 +766,7 @@ func (s *server) wantInstance(when string, spec api.SiteSpec) {
 	if unit := postgresUnit(user); !s.running[unit] || !s.enabled[unit] || !s.leadsToPostgres(uid) {
 		s.t.Errorf("%s: %s runs %v, with the server %v, and the site is led to it %v", when, unit, s.running[unit], s.enabled[unit], s.leadsToPostgres(uid))
 	}
-	for _, f := range s.postgresFiles(spec, uid) {
+	for _, f := range s.instanceFiles(spec, uid) {
 		if wrong, err := s.check(f); err != nil || wrong != "" {
 			s.t.Errorf("%s: %s, %v", when, wrong, err)
 		}
@@ -566,6 +776,13 @@ func (s *server) wantInstance(when string, spec api.SiteSpec) {
 			s.t.Errorf("%s: %s is left", when, path)
 		}
 	}
+}
+
+func (s *server) instanceFiles(spec api.SiteSpec, uid int) []file {
+	s.t.Helper()
+	files, err := s.postgresFiles(spec, uid)
+	s.mustDo(err)
+	return files
 }
 
 // leftOfPostgres are all files, units and lines that have to do with the PostgreSQL of a site.

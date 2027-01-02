@@ -108,6 +108,9 @@ type FirewallStatus struct {
 	// Databases is who reaches the port of MariaDB, and nobody if there is none. DatabaseSites have a database that is open to somebody.
 	Databases     []netip.Prefix
 	DatabaseSites []ident.Domain
+	// PostgresPorts are those of the PostgreSQL of each site, whether it is open or not. No rule of the list can be about one.
+	PostgresPorts []string
+	Postgres      []OpenPostgres // those that are open to somebody
 
 	Fixed  []FixedPort
 	Rules  []FirewallRule  // those of the list of the panel that are there, also if the present panel does not know them
@@ -123,7 +126,7 @@ type FirewallStatus struct {
 	Services []Service
 }
 
-// Purposes of a FixedPort: that of the SSH server, and that of MariaDB, which is only there while a database is open to somebody.
+// Purposes of a FixedPort: that of the SSH server, and those of the servers of databases, each of which is only there while a database is open to somebody.
 const (
 	SSHPurpose       = "SSH"
 	DatabasesPurpose = "Databases"
@@ -133,6 +136,13 @@ const (
 type FixedPort struct {
 	Port, Proto, Purpose string
 	Open                 bool // there are its rules
+}
+
+// OpenPostgres is the PostgreSQL of a site that somebody reaches from other addresses. Its port is one of FirewallStatus.Fixed.
+type OpenPostgres struct {
+	Port string
+	Site ident.Domain
+	From []netip.Prefix
 }
 
 // Is reports whether a rule is about this port.

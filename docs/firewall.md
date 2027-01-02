@@ -11,7 +11,7 @@ The firewall lets in only what the server needs. For websites you do not have to
 | 22/tcp, or the one that you have given to SSH | SSH and SFTP |
 | 80/tcp and 443/tcp | websites, and the panel at 443 |
 | 443/udp | websites with HTTP/3 |
-| 3306/tcp, only while a database has [direct access](databases.md#direct-access), and only for its addresses | databases |
+| 3306/tcp for MariaDB, and a port for the PostgreSQL of each site, only while a database there has [direct access](databases.md#direct-access), and only for its addresses | MariaDB, PostgreSQL |
 
 They are under **Ports of the server** and cannot be closed there, but you can choose [who reaches SSH](#who-reaches-ssh). The row of the databases names the sites whose tab **Databases** opens and closes that port. If one of them is not **Open**, the line below it says what to do, or leads to where the reason is.
 

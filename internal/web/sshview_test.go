@@ -440,7 +440,7 @@ func TestTheRowsOfTheTabSSH(t *testing.T) {
 	p.onServer(func() { p.keysState.Keys = append(p.keysState.Keys, api.PresentKey{ID: "SHA256:1", Name: "robot"}) })
 	page := p.get(path)
 	at := "@example.com"
-	for id, want := range map[string]string{"connect-ssh": "ssh ", "connect-sftp": "sftp ", "connect-database": "ssh -N -L 3307:127.0.0.1:3306 "} {
+	for id, want := range map[string]string{"connect-ssh": "ssh ", "connect-sftp": "sftp "} {
 		command := ""
 		for n := range page.nodes() {
 			if attr(n, "id") == id {
@@ -451,7 +451,10 @@ func TestTheRowsOfTheTabSSH(t *testing.T) {
 			t.Errorf("%s: %q, want %q with a button", id, command, want)
 		}
 	}
-	wantText(t, "rows", page, "Log in ssh sp_", "Copy files sftp sp_", "MariaDB on your computer ssh -N", "robot Only on the server SHA256:1 Delete : robot", "Ola ED25519 , added", printOla+" Delete : Ola")
+	wantText(t, "rows", page, "Log in ssh sp_", "Copy files sftp sp_", "Databases From a program on your computer: the tab Databases has what it needs.", "robot Only on the server SHA256:1 Delete : robot", "Ola ED25519 , added", printOla+" Delete : Ola")
+	if !page.hasLink(sitePath(site) + "/databases#ssh-title") {
+		t.Error("no way to the values for a database")
+	}
 	if page.form(path+"/unlisted/delete").Get("key") != "SHA256:1" {
 		t.Error("the button is about another key")
 	}

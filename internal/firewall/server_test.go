@@ -109,7 +109,7 @@ func TestDatabasesAreOpenForNobodyElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, networks := range [][]netip.Prefix{{netip.MustParsePrefix("203.0.113.9/32"), netip.MustParsePrefix("2001:db8::/64")}, {netip.MustParsePrefix("198.51.100.0/24")}, nil} {
-		if err := s.OpenDatabases(t.Context(), networks, []int{22}); err != nil {
+		if err := s.OpenDatabases(t.Context(), networks, nil, []int{22}); err != nil {
 			t.Fatal(err)
 		}
 		for _, from := range []string{"203.0.113.9", "203.0.113.10", "2001:db8::1", "2001:db9::1", "198.51.100.7"} {
@@ -118,7 +118,7 @@ func TestDatabasesAreOpenForNobodyElse(t *testing.T) {
 				t.Errorf("%v: %s gets in: %t", networks, from, !is)
 			}
 		}
-		if on, open, err := s.LetsIntoDatabases(t.Context(), networks); err != nil || !on || !open {
+		if on, open, err := s.LetsIntoDatabases(t.Context(), 3306, networks); err != nil || !on || !open {
 			t.Errorf("%v: %t, %t, %v", networks, on, open, err)
 		}
 		if has, err := s.HasDatabases(); err != nil || has != (networks != nil) {
@@ -130,23 +130,66 @@ func TestDatabasesAreOpenForNobodyElse(t *testing.T) {
 	}
 }
 
+// Each PostgreSQL has a port and addresses of its own, beside MariaDB. A rule of the list about such a port opens nothing while it is open
+// to somebody, and is there again afterwards.
+func TestEachPostgresIsOpenForItsOwnAddresses(t *testing.T) {
+	h := newHost(t, "allow 25/tcp")
+	s := h.server()
+	if err := s.save(Wanted{Rules: []api.FirewallRule{rule(t, "20001/tcp", "")}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Keep(t.Context(), []int{22}); err != nil || !h.LetsIn("192.0.2.1", 20001, "tcp") {
+		t.Fatal(err)
+	}
+	one, two := []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32")}, []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
+	for _, tt := range []struct {
+		mariadb  []netip.Prefix
+		postgres map[int][]netip.Prefix
+	}{{nil, map[int][]netip.Prefix{20001: one, 20002: two}}, {two, map[int][]netip.Prefix{20001: two}}, {one, map[int][]netip.Prefix{20001: nil}}, {nil, nil}} {
+		if err := s.OpenDatabases(t.Context(), tt.mariadb, tt.postgres, []int{22}); err != nil {
+			t.Fatal(err)
+		}
+		if h.LetsIn("192.0.2.1", 20001, "tcp") && len(tt.postgres[20001]) > 0 { // before anybody looks at the whole firewall again
+			t.Errorf("%+v: the rule of the list lets in everybody", tt)
+		}
+		if err := s.Keep(t.Context(), []int{22}); err != nil {
+			t.Fatal(err)
+		}
+		for port, networks := range map[int][]netip.Prefix{3306: tt.mariadb, 20001: tt.postgres[20001], 20002: tt.postgres[20002]} {
+			for _, from := range []string{"203.0.113.9", "198.51.100.7", "192.0.2.1"} {
+				want := slices.ContainsFunc(networks, func(network netip.Prefix) bool { return network.Contains(netip.MustParseAddr(from)) })
+				want = want || port == 20001 && len(networks) == 0 // the rule of the list
+				if h.LetsIn(from, port, "tcp") != want {
+					t.Errorf("%+v: %s gets in at %d: %t", tt, from, port, !want)
+				}
+			}
+			if on, open, err := s.LetsIntoDatabases(t.Context(), port, networks); len(networks) > 0 && (err != nil || !on || !open) {
+				t.Errorf("%+v: %d: %t, %t, %v", tt, port, on, open, err)
+			}
+		}
+		if has, err := s.HasDatabases(); err != nil || has != (len(tt.mariadb)+len(tt.postgres[20001]) > 0) {
+			t.Errorf("%+v: a rule is there: %t, %v", tt, has, err)
+		}
+	}
+}
+
 // Two databases that are open for one half of the internet each are open to everybody. The file must not say that: nobody could read it again,
 // and nothing about the firewall would work until root has repaired it.
 func TestAFileThatNobodyCouldReadIsNotWritten(t *testing.T) {
 	h := newHost(t)
 	s := h.server()
 	office := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}
-	if err := errors.Join(s.save(Wanted{SSH: office}), s.OpenDatabases(t.Context(), office, []int{22})); err != nil {
+	if err := errors.Join(s.save(Wanted{SSH: office}), s.OpenDatabases(t.Context(), office, nil, []int{22})); err != nil {
 		t.Fatal(err)
 	}
 	was := h.file()
-	if err := s.OpenDatabases(t.Context(), []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, []int{22}); !errors.Is(err, ident.ErrEverybody) {
+	if err := s.OpenDatabases(t.Context(), []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}, nil, []int{22}); !errors.Is(err, ident.ErrEverybody) {
 		t.Errorf("everybody: %v", err)
 	}
 	if now := h.file(); !reflect.DeepEqual(now, was) || h.LetsIn("203.0.113.9", 3306, "tcp") {
 		t.Errorf("%+v, and before %+v", now, was)
 	}
-	if err := s.OpenDatabases(t.Context(), nil, []int{22}); err != nil || h.LetsIn("192.0.2.7", 3306, "tcp") {
+	if err := s.OpenDatabases(t.Context(), nil, nil, []int{22}); err != nil || h.LetsIn("192.0.2.7", 3306, "tcp") {
 		t.Errorf("to close it afterwards: %v", err)
 	}
 }
@@ -185,7 +228,7 @@ func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 		if err := s.save(Wanted{}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.OpenDatabases(t.Context(), networks, []int{22}); err != nil {
+		if err := s.OpenDatabases(t.Context(), networks, nil, []int{22}); err != nil {
 			t.Fatal(err)
 		}
 		if by == "no IPv6" {
@@ -202,11 +245,11 @@ func TestWhetherTheFirewallLetsIntoDatabases(t *testing.T) {
 		}
 		h.Write(t, h.root)
 		if strings.Contains(by, "from 203.0.113.9 to") && !strings.HasPrefix(by, "delete") { // one by hand about the same connections stays
-			if err := s.OpenDatabases(t.Context(), networks, []int{22}); err != nil {
+			if err := s.OpenDatabases(t.Context(), networks, nil, []int{22}); err != nil {
 				t.Errorf("%q: %v", by, err)
 			}
 		}
-		if on, open, err := s.LetsIntoDatabases(t.Context(), networks); on != tt.on || open != tt.open || (err != nil) != tt.unsure {
+		if on, open, err := s.LetsIntoDatabases(t.Context(), 3306, networks); on != tt.on || open != tt.open || (err != nil) != tt.unsure {
 			t.Errorf("%q: on %t, open %t, %v", by, on, open, err)
 		} else if errors.Is(err, ErrNoIPv6) != (by == "no IPv6") {
 			t.Errorf("%q: %v", by, err)

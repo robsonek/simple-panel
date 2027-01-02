@@ -167,8 +167,9 @@ type Agent struct {
 	deletions map[ident.Domain]bool
 	naming    ident.Domain // the site that is about to get another name, see prepareName
 
-	remoteTrouble string // why the last look at the databases for other addresses has not managed everything, or ""
-	remoteLooks   remoteLooks
+	lastSettle   settled // what the last look at the databases for other addresses has not managed
+	remoteLooks  remoteLooks
+	outsideRoles map[string]rolesSeen // at the last look, by the user of the site
 
 	unguarded error // why GuardSites has failed
 

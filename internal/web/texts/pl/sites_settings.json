@@ -69,7 +69,7 @@
   "rest_disabled": "**Wyłączona:** każde żądanie dostaje odpowiedź ze statusem 503. PHP i zadania crona witryny zatrzymują się. Jej programy mają 30 sekund na dokończenie tego, co robią, a co trwa dłużej, zostaje przerwane. Jej pliki zostają.",
   "rest_disabled_proxy": "**Wyłączona:** każde żądanie dostaje odpowiedź ze statusem 503. Zadania crona witryny zatrzymują się. Jej pliki zostają, a aplikacja pod {target} działa dalej.",
   "rest_disabled_static": "**Wyłączona:** każde żądanie dostaje odpowiedź ze statusem 503. Zadania crona witryny zatrzymują się. Jej pliki zostają.",
-  "rest_keys_stay": "**SSH działa dalej:** klucze witryny nadal pozwalają się zalogować, a otwarte sesje i tunele do MariaDB działają dalej. Jeśli ktoś się włamał, usuń także klucze na zakładce SSH.",
+  "rest_keys_stay": "**SSH działa dalej:** klucze witryny nadal pozwalają się zalogować, a otwarte sesje i tunele do jej baz danych działają dalej. Jeśli ktoś się włamał, usuń także klucze na zakładce SSH.",
   "ask_name": "Witryna {site} dostaje nazwę {name}.",
   "ask_name_runs": "**Bez przerwy:** witryna dostaje nazwę dopiero wtedy, gdy wszystko jest dla niej gotowe, na przykład certyfikat, a jeśli to się nie uda, wszystko zostaje tak, jak jest.",
   "ask_name_unknown": "**Jeszcze nie wiadomo:** czy {name} prowadzi do tego serwera, co okaże się podczas operacji.",

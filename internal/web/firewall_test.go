@@ -15,7 +15,6 @@ import (
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/store"
-	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
 // firewallPanel is a panel whose agent knows about the firewall.
@@ -581,15 +580,16 @@ func firewallDoubts(*testing.T) map[reflect.Type]map[string]map[string]func(*fir
 			"Installed": {"State No firewall Your ports 3000/tcp Everybody on the internet , not known what listens there": func(p *firewallPanel) { p.state = api.FirewallStatus{} }},
 			"Active":    {"State Off Your ports 3000/tcp Open to everybody Everybody on the internet , node listens": func(p *firewallPanel) { p.state.Active = false }},
 			"Refuses":   {"State Lets in everything Your ports 3000/tcp Open to everybody": func(p *firewallPanel) { p.state.Refuses = false }},
-			"IPv6":      nil,                       // without it fewer get in, see TestAFirewallWithoutIPv6
-			"SSH":       nil,                       // who is wanted, see TestWhoReachesSSH
-			"Databases": nil, "DatabaseSites": nil, // the same, see TestTheRowOfTheDatabases
-			"Fixed":    nil, // see FixedPort
-			"Rules":    {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }, "1 rule that is not in your list goes with the next change.": func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, portRule("25", "tcp", "")) }},
-			"Others":   nil, // see FirewallOther
-			"Unsure":   {"9100/tcp Not certain Only 192.0.2.7": func(p *firewallPanel) { p.state.Unsure = []string{"9100/tcp"} }, "22/tcp Not certain SSH": func(p *firewallPanel) { p.state.Unsure = []string{"22/tcp"} }},
-			"Differs":  {"A change of these rules is only half done: ufw allow 25/tcp and ufw deny 1.": func(p *firewallPanel) { p.state.Differs = []string{"ufw allow 25/tcp", "ufw deny 1"} }},
-			"Services": nil, // see Service
+			"IPv6":      nil,                                        // without it fewer get in, see TestAFirewallWithoutIPv6
+			"SSH":       nil,                                        // who is wanted, see TestWhoReachesSSH
+			"Databases": nil, "DatabaseSites": nil, "Postgres": nil, // the same, see TestTheRowOfTheDatabases
+			"PostgresPorts": nil, // see TestAPortOfADatabase
+			"Fixed":         nil, // see FixedPort
+			"Rules":         {"2 of your ports are not as usual.": func(p *firewallPanel) { p.state.Rules = nil }, "1 rule that is not in your list goes with the next change.": func(p *firewallPanel) { p.state.Rules = append(p.state.Rules, portRule("25", "tcp", "")) }},
+			"Others":        nil, // see FirewallOther
+			"Unsure":        {"9100/tcp Not certain Only 192.0.2.7": func(p *firewallPanel) { p.state.Unsure = []string{"9100/tcp"} }, "22/tcp Not certain SSH": func(p *firewallPanel) { p.state.Unsure = []string{"22/tcp"} }},
+			"Differs":       {"A change of these rules is only half done: ufw allow 25/tcp and ufw deny 1.": func(p *firewallPanel) { p.state.Differs = []string{"ufw allow 25/tcp", "ufw deny 1"} }},
+			"Services":      nil, // see Service
 		},
 		reflect.TypeFor[api.FixedPort](): {
 			"Port": nil, "Proto": nil, "Purpose": nil,
@@ -723,13 +723,10 @@ func TestTheRowOfTheDatabases(t *testing.T) {
 	if page := p.get("/firewall"); strings.Contains(page.text(), "3306") {
 		t.Errorf("no database is open: %s", page.text())
 	}
-	if within := texts.InEnglish(purposeInText(api.FixedPort{Purpose: api.DatabasesPurpose})); within != "databases" { // as "websites"
-		t.Errorf("within a sentence: %q", within)
-	}
 	p.activeSite("other.example", "kind", "static")
 	sites := p.databases("blog.example", "shop.example")
 	page := p.get("/firewall")
-	wantText(t, "open", page, "it lets in only what is below", "3306/tcp Open Databases , Only 192.0.2.7 and 2001:db8::/32 Change it on the tab Databases of: blog.example , shop.example")
+	wantText(t, "open", page, "it lets in only what is below", "3306/tcp Open MariaDB , Only 192.0.2.7 and 2001:db8::/32 Change it on the tab Databases of: blog.example , shop.example")
 	for _, site := range sites {
 		if !strings.Contains(page.body, `<a href="`+sitePath(site)+`/databases">`+site.Spec.Domain.String()+`</a>`) {
 			t.Errorf("no link to %s", site.Spec.Domain)
@@ -741,16 +738,40 @@ func TestTheRowOfTheDatabases(t *testing.T) {
 	// The page says the same as the tab.
 	const noIPv6 = "The firewall of this server has no rules for IPv6, so nobody gets in from an IPv6 address. Enter an IPv4 address instead."
 	p.state.IPv6 = false
-	wantText(t, "without rules for IPv6", p.get("/firewall"), "3306/tcp Open Databases , Only 192.0.2.7 and 2001:db8::/32 "+noIPv6)
+	wantText(t, "without rules for IPv6", p.get("/firewall"), "3306/tcp Open MariaDB , Only 192.0.2.7 and 2001:db8::/32 "+noIPv6)
 	p.state.Databases = p.state.Databases[1:]
-	wantText(t, "only IPv6", p.get("/firewall"), "3306/tcp Closed Databases , Only 2001:db8::/32 "+noIPv6, "1 of the ports of the server is not plainly open.")
+	wantText(t, "only IPv6", p.get("/firewall"), "3306/tcp Closed MariaDB , Only 2001:db8::/32 "+noIPv6, "1 of the ports of the server is not plainly open.")
 	wantText(t, "as a word for a port, and not for a connection", p.get("/firewall", "Accept-Language", "es"), "3306/tcp Cerrado ")
 	p.state.IPv6 = true
 	p.state.Fixed[len(p.state.Fixed)-1].Open = false
 	page = p.get("/firewall")
-	wantText(t, "without its rule", page, "3306/tcp Not on the server Databases", "1 of the ports of the server is not plainly open.")
+	wantText(t, "without its rule", page, "3306/tcp Not on the server MariaDB", "1 of the ports of the server is not plainly open.")
 	if strings.Contains(page.text(), "sudo simple-panel setup") { // the agent does it
 		t.Errorf("%s", page.text())
+	}
+}
+
+// Each PostgreSQL has a row with its own addresses, and no port of one can be in the list, whether it is open or not.
+func TestTheRowsOfPostgres(t *testing.T) {
+	p := calmFirewall(t)
+	sites := p.databases("blog.example", "shop.example", "other.example")
+	p.state.DatabaseSites = p.state.DatabaseSites[:1]
+	for i, port := range []string{"20001", "20002"} {
+		p.state.Fixed = append(p.state.Fixed, api.FixedPort{Port: port, Proto: "tcp", Purpose: api.DatabasesPurpose, Open: true})
+		p.state.Postgres = append(p.state.Postgres, api.OpenPostgres{Port: port, Site: sites[i].Spec.Domain, From: networks(fmt.Sprintf("198.51.100.%d", i))})
+	}
+	p.state.PostgresPorts = []string{"20001", "20002", "20003"}
+	page := p.get("/firewall")
+	wantText(t, "open", page, "3306/tcp Open MariaDB , Only 192.0.2.7 and 2001:db8::/32 Change it on the tab Databases of: blog.example 20001/tcp Open PostgreSQL , Only 198.51.100.0 Change it on the tab Databases of: blog.example "+
+		"20002/tcp Open PostgreSQL , Only 198.51.100.1 Change it on the tab Databases of: shop.example")
+	if strings.Contains(page.text(), "other.example") {
+		t.Errorf("%s", page.text())
+	}
+	for _, port := range []string{"3306", "20002", "20003"} {
+		res := p.change(p.get("/firewall"), "/firewall", "who", "all", "port", port, codeField, "000000")
+		if res.StatusCode != 422 || !strings.HasPrefix(res.errorAt("port"), "The panel opens port "+port+" when you turn on direct access") {
+			t.Errorf("port %s: %d %s", port, res.StatusCode, res.errorAt("port"))
+		}
 	}
 }
 

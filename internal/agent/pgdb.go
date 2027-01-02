@@ -266,6 +266,15 @@ func (a *Agent) dropPostgres(ctx context.Context, dbs databases, name string) er
 	if err != nil {
 		return err
 	}
+	if db.Remote.on() { // noted first, so that nothing opens it again if this breaks off
+		dbs.Databases[name] = db.openTo(nil, db.Remote.ReadOnly)
+		if err := a.saveDatabases(dbs); err != nil {
+			return err
+		}
+		if err := a.settleAll(ctx, func(string) {}).ofSite(of.user); err != nil {
+			slog.Warn("a database that is deleted may still be open to other addresses", "database", name, "error", err)
+		}
+	}
 	goes := len(mine) == 1
 	if there {
 		// Its data were made after somebody had stopped waiting for them, and nobody has asked for it again.
@@ -332,7 +341,7 @@ func (a *Agent) dropInPostgres(ctx context.Context, of postgresOf, db database, 
 	if found.ours || db.Complete { // or somebody else has made it while it was not
 		statements = append(statements, "DROP DATABASE IF EXISTS "+pgName(name)+" WITH (FORCE)")
 	}
-	_, err = a.postgresSQL(ctx, of, postgresDropLimit, append(statements, "DROP ROLE IF EXISTS "+pgName(db.User.String()))...)
+	_, err = a.postgresSQL(ctx, of, postgresDropLimit, append(statements, "DROP ROLE IF EXISTS "+pgName(api.RemoteUser(name)), "DROP ROLE IF EXISTS "+pgName(db.User.String()))...)
 	if errors.Is(err, postgresError{"2BP01"}) {
 		return rpc.Failed(fmt.Sprintf("the database %s is deleted, but its user %s still owns something in another database of PostgreSQL or has rights there, which somebody has given him. Take that away, and then delete again", name, db.User), err)
 	}
@@ -365,9 +374,22 @@ func (a *Agent) askAboutPostgres(ctx context.Context, site ident.Domain, list *a
 	if err != nil {
 		slog.Warn("PostgreSQL does not say which databases it has", "site", site.String(), "error", err)
 		list.PostgresSilent = true
+	} else {
+		fillIn(list.Databases, api.PostgreSQL, sizes)
+	}
+	if uid == 0 {
 		return
 	}
-	fillIn(list.Databases, api.PostgreSQL, sizes)
+	dbs, err := a.loadDatabases()
+	if err == nil {
+		dbs = dbs.ofKind(api.PostgreSQL)
+		maps.DeleteFunc(dbs.Databases, func(_ string, db database) bool { return db.Site != site })
+		a.describeRemote(ctx, dbs, site, list.Databases)
+		list.PostgresCertificate, err = a.postgresCertificate(postgresOf{spec.User.String(), uid}, dbs, site)
+	}
+	if err != nil {
+		slog.Warn("cannot tell everything about databases in PostgreSQL for other addresses", "site", site.String(), "error", err)
+	}
 }
 
 // postgresSizes returns how large these databases are, by name, without those that PostgreSQL does not have, and -1 for one
@@ -399,8 +421,15 @@ func (a *Agent) postgresSizes(ctx context.Context, of postgresOf, names []string
 	return sizes, nil
 }
 
-// forgetPostgres takes the databases of a site in PostgreSQL out of the record, once removePostgres has deleted them.
-func (a *Agent) forgetPostgres(dbs databases, site ident.Domain) error {
+// forgetPostgres takes the databases of a site in PostgreSQL out of the record, once removePostgres has deleted them, and closes their port.
+func (a *Agent) forgetPostgres(ctx context.Context, dbs databases, site ident.Domain) error {
+	was := dbs.ofKind(api.PostgreSQL)
 	maps.DeleteFunc(dbs.Databases, func(_ string, db database) bool { return db.Site == site && db.Kind == api.PostgreSQL })
-	return a.saveDatabases(dbs)
+	if err := a.saveDatabases(dbs); err != nil || !slices.Contains(was.openSites(), site) {
+		return err
+	}
+	if err := a.settleAll(ctx, func(string) {}).ofSite(ident.DeriveSiteUser(site).String()); err != nil {
+		slog.Warn("the port of a PostgreSQL that is deleted is not closed yet", "site", site.String(), "error", err)
+	}
+	return nil
 }

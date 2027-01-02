@@ -175,9 +175,9 @@ func (s *Setup) lookAtFirewall(ctx context.Context) (state firewall.State, want 
 }
 
 // closedPorts names the ports that lack a rule: those of SSH alone, or of the websites as well.
-func closedPorts(state firewall.State, alsoWebsites bool) (names []string) {
+func closedPorts(state firewall.State, want firewall.Wanted, alsoWebsites bool) (names []string) {
 	for _, r := range state.Missing {
-		if r.Port.String() == api.MariaDBPort { // the agent looks after that
+		if want.IsForDatabases(r) { // the agent looks after that
 			continue
 		}
 		isWeb := r.Port.String() == "80" || r.Port.String() == "443"
@@ -195,7 +195,7 @@ func (s *Setup) checkSSHOpen(ctx context.Context) error {
 		return err
 	}
 	state.Missing = slices.DeleteFunc(state.Missing, func(r api.FirewallRule) bool { return slices.ContainsFunc(want.Rules, r.Same) })
-	if closed := closedPorts(state, false); len(closed) > 0 {
+	if closed := closedPorts(state, want, false); len(closed) > 0 {
 		return fmt.Errorf("port %s is not open in the firewall", strings.Join(closed, " and "))
 	}
 	return nil

@@ -66,7 +66,7 @@
   "rest_disabled": "**Vypnutý:** na každý požadavek se odpoví stavem 503. PHP a úlohy cronu webu se zastaví. Jeho programy mají na dokončení toho, co právě dělají, 30 sekund, a co trvá déle, se přeruší. Jeho soubory zůstanou.",
   "rest_disabled_proxy": "**Vypnutý:** na každý požadavek se odpoví stavem 503. Úlohy cronu webu se zastaví. Jeho soubory zůstanou a aplikace na {target} poběží dál.",
   "rest_disabled_static": "**Vypnutý:** na každý požadavek se odpoví stavem 503. Úlohy cronu webu se zastaví. Jeho soubory zůstanou.",
-  "rest_keys_stay": "**SSH funguje dál:** klíče webu stále pouštějí dovnitř a otevřené relace a tunely k MariaDB pokračují. Pokud do webu někdo pronikl, smažte i klíče na kartě SSH.",
+  "rest_keys_stay": "**SSH funguje dál:** klíče webu stále pouštějí dovnitř a otevřené relace a tunely k jeho databázím pokračují. Pokud do webu někdo pronikl, smažte i klíče na kartě SSH.",
   "ask_name": "Web {site} dostane název {name}.",
   "ask_name_runs": "**Bez přerušení:** web dostane název, až když je pro něj vše připraveno, například certifikát, a pokud se to nepodaří, zůstane vše, jak je.",
   "ask_name_unknown": "**Zatím není známo:** zda {name} vede na tento server, což se ukáže během operace.",

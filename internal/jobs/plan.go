@@ -37,6 +37,7 @@ func needs(job store.Job) []need {
 	// The names are the same in all requests. What is missing or of another kind stays empty.
 	var req struct {
 		Domain, Site, Version, Name string
+		Kind                        string // of a database, or of a site
 		Sources                     []string
 		Off                         bool
 		PHP                         *struct{ Version string }
@@ -48,8 +49,10 @@ func needs(job store.Job) []need {
 	switch job.Op {
 	case api.OpBackupRestore, api.OpSiteRestore, api.OpSiteDelete, api.OpDBDrop:
 		list = append(list, need{needDatabases, false})
-	case api.OpDBRemote: // to open one can take a restart of MariaDB
-		list = append(list, need{needDatabases, !req.Off})
+	case api.OpDBRemote: // to open one can take a restart of MariaDB, or of the PostgreSQL of this site alone
+		if req.Kind != string(api.PostgreSQL) {
+			list = append(list, need{needDatabases, !req.Off})
+		}
 		if !req.Off {
 			list = append(list, need{needPackages, true})
 		}

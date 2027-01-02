@@ -69,7 +69,7 @@
   "rest_disabled": "**Disabled:** every request is answered with status 503. The PHP and the cron jobs of the site stop. Its programs have 30 seconds to finish what they are doing, and what takes longer is cut off. Its files stay.",
   "rest_disabled_proxy": "**Disabled:** every request is answered with status 503. The cron jobs of the site stop. Its files stay, and the application at {target} goes on.",
   "rest_disabled_static": "**Disabled:** every request is answered with status 503. The cron jobs of the site stop. Its files stay.",
-  "rest_keys_stay": "**SSH goes on:** its keys still let people in, and open sessions and tunnels to MariaDB go on. If somebody has broken in, also delete the keys on the tab SSH.",
+  "rest_keys_stay": "**SSH goes on:** its keys still let people in, and open sessions and tunnels to its databases go on. If somebody has broken in, also delete the keys on the tab SSH.",
   "ask_name": "{site} gets the name {name}.",
   "ask_name_runs": "**Without a break:** the site only gets the name once everything for it is ready, such as the certificate, and if that fails, all stays as it is.",
   "ask_name_unknown": "**Not known yet:** whether {name} leads to this server, which the job finds out.",

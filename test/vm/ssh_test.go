@@ -596,6 +596,16 @@ func checkTerminal(t *testing.T, ola visitorOf) {
 	ends("a shell", cmd, out, 3)
 }
 
+// tunnel leads a port outside of the server to target, until end is called.
+func (v visitorOf) tunnel(port int, target string) (end func()) {
+	v.t.Helper()
+	cmd, _, _ := v.start("", "-N", "-L", fmt.Sprintf("%d:%s", port, target))
+	eventually(v.t, "the client listens", func() bool {
+		return strings.Contains(output(v.t, "/usr/sbin/ip", "netns", "exec", outside, "ss", "-tln"), fmt.Sprintf("127.0.0.1:%d ", port))
+	})
+	return func() { cmd.Process.Kill(); cmd.Wait() }
+}
+
 func checkTunnels(t *testing.T, ola visitorOf) {
 	t.Helper()
 	name := parse(t, ident.ParseDBName, "a_test")
@@ -607,11 +617,7 @@ func checkTunnels(t *testing.T, ola visitorOf) {
 	// curl tells what is at the end of a tunnel, or that there is nothing.
 	through := func(port int, target string) string {
 		t.Helper()
-		tunnel, _, _ := ola.start("", "-N", "-L", fmt.Sprintf("%d:%s", port, target))
-		defer func() { tunnel.Process.Kill(); tunnel.Wait() }()
-		eventually(t, "the client listens", func() bool {
-			return strings.Contains(output(t, "/usr/sbin/ip", "netns", "exec", outside, "ss", "-tln"), fmt.Sprintf("127.0.0.1:%d ", port))
-		})
+		defer ola.tunnel(port, target)()
 		if strings.HasSuffix(target, ":3306") && strings.HasPrefix(target, "127.0.0.1") {
 			cmd := exec.Command("/usr/sbin/ip", "netns", "exec", outside, "/usr/bin/mariadb", "--protocol=tcp", "--host=127.0.0.1", fmt.Sprintf("--port=%d", port),
 				"--user=a_test", "--skip-ssl", "--batch", "--skip-column-names", "--execute=SELECT CURRENT_USER()", "a_test")

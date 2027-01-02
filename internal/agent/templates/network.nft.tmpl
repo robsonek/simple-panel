@@ -78,6 +78,9 @@ table inet simple_panel {
 	map postgresql {
 		type uid : inet_service
 	}
+	set instances {
+		type uid . inet_service
+	}
 	chain lead {
 		type nat hook output priority dstnat; policy accept;
 	}
@@ -104,6 +107,7 @@ flush set inet simple_panel targets4
 flush set inet simple_panel targets6
 {{- if .Postgres}}
 flush map inet simple_panel postgresql
+flush set inet simple_panel instances
 {{- end}}
 table inet simple_panel {
 {{- if .Postgres}}
@@ -121,6 +125,10 @@ table inet simple_panel {
 	chain site {
 		# Not only the first packet is looked at, so a connection from before ends as well.
 		ct direction reply oif lo jump answer
+{{- if .Postgres}}
+		# A database can be open to an address in a private network. Nothing else of a site can have this port.
+		ct direction reply meta skuid . tcp sport @instances jump answer
+{{- end}}
 		fib daddr type { broadcast, multicast, anycast } goto rest
 		meta skuid . ip daddr . tcp dport @targets4 accept
 		meta skuid . ip6 daddr . tcp dport @targets6 accept
@@ -196,6 +204,7 @@ add element inet simple_panel started { 1 }
 add element inet simple_panel own { {{.UID}} . {{.UID}} } # {{index $.Names .UID}}
 {{- if .Postgres}}
 add element inet simple_panel postgresql { {{.UID}} : {{.Postgres}} }
+add element inet simple_panel instances { {{.UID}} . {{.Postgres}} }
 add element inet simple_panel ports { {{.UID}} . {{.Postgres}} }
 {{- end}}
 {{- range .Ports}}

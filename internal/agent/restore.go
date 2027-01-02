@@ -505,6 +505,11 @@ func (a *Agent) Restore(ctx context.Context, o RestoreOptions, p rpc.Progress) e
 			}
 			restart() // is possible again
 		}
+		if err == nil { // whoever comes from other addresses gets in at once, and not only after the next look
+			if err := a.settleRemote(ctx, func(string) {}); err != nil {
+				slog.Warn("the access to databases from other addresses may not be as before the restore yet", "site", o.Site.String(), "error", err)
+			}
+		}
 		if err == nil && !known && !o.NoWait { // the panel takes over the settings of what it restores
 			p("If the panel still lists it from before, with other settings, the page of the site says so and offers to use those of the panel again")
 		}
