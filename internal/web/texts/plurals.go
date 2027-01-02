@@ -3,6 +3,7 @@ package texts
 import (
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // plural is the rule of a language for whole numbers: which form of a text a number takes.
@@ -154,6 +155,17 @@ var plurals = map[string]plural{
 	"uk": russian,
 	"vi": zeroAndOne,
 	"zh": noForms,
+}
+
+// dotted are the languages in which the large i keeps its dot, because they have another letter without one.
+var dotted = []string{"az", "tr"}
+
+// upper returns the large letter of a small one.
+func (l *Language) upper(letter rune) rune {
+	if tag, _, _ := strings.Cut(l.Tag, "-"); slices.Contains(dotted, tag) {
+		return unicode.TurkishCase.ToUpper(letter)
+	}
+	return unicode.ToUpper(letter)
 }
 
 func pluralOf(tag string) (plural, bool) {

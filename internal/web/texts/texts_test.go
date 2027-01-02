@@ -708,19 +708,13 @@ func TestAFinishedLanguageHasEveryText(t *testing.T) {
 	}
 }
 
-// unfinished says what a language must not have if it is finished, or "". Without any sentence of the agent, its pages have all of them
-// in English, as the agent says them. But whoever reads one in his language counts on the others.
+// unfinished says what a language must not have if it is finished, or "".
 func unfinished(l *Language) string {
-	ofAgent := func(key string) bool { return strings.HasPrefix(key, agentFile) }
-	lacks := l.Lacks()
-	if none := slices.DeleteFunc(slices.Clone(l.keys()), func(key string) bool { return !ofAgent(key) || l.entry(key).language != l }); len(none) == 0 {
-		lacks = slices.DeleteFunc(slices.Clone(lacks), ofAgent)
-	}
 	var wrong []string
 	for _, one := range []struct {
 		what string
 		keys []string
-	}{{"English has none of these: ", l.Gone()}, {"these are missing: ", lacks}, {"these are behind: ", l.Outdated()}, {"these are not noted: ", l.Unnoted()}} {
+	}{{"English has none of these: ", l.Gone()}, {"these are missing: ", l.Lacks()}, {"these are behind: ", l.Outdated()}, {"these are not noted: ", l.Unnoted()}} {
 		if len(one.keys) > 0 {
 			wrong = append(wrong, one.what+strings.Join(one.keys, " "))
 		}

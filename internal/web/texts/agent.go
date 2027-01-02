@@ -426,7 +426,7 @@ func (w *writer) heard(h heard) error {
 		return err
 	}
 	if parts = endAs(parts, h.stop); h.large && parts[0].kind == words {
-		parts[0].text, _ = withFirst(parts[0].text, unicode.ToUpper)
+		parts[0].text, _ = withFirst(parts[0].text, w.language.upper)
 	}
 	return w.parts(parts, values)
 }

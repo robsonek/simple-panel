@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/fstest"
 	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -201,6 +202,24 @@ func TestAPlainWordIsNoName(t *testing.T) {
 		if got, err := polish.Plain(FromAgent(message)); got != want || err != nil {
 			t.Errorf("%s: %s, %v, want %s", message, got, err, want)
 		}
+	}
+}
+
+// The large letter that a page wants is that of the language.
+func TestTheLargeLetterOfALanguage(t *testing.T) {
+	languages, err := program()
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]string{}
+	for _, l := range languages {
+		said[l.Tag], err = l.Plain(FromAgent("The request is too long."))
+		if first, _ := utf8.DecodeRuneInString(said[l.Tag]); err != nil || !unicode.IsUpper(first) {
+			t.Errorf("%s: %s, %v", l.Tag, said[l.Tag], err)
+		}
+	}
+	if !strings.HasPrefix(said["tr"], "İstek ") || said["pl"] == said["en"] {
+		t.Errorf("%q", said)
 	}
 }
 
