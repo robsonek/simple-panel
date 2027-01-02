@@ -33,7 +33,8 @@
     "many": "Cada usuário pode ter {n} de conexões ao mesmo tempo.",
     "other": "Cada usuário pode ter {n} conexões ao mesmo tempo."
   },
-  "connections_each": "Quantas conexões cada usuário pode ter ao mesmo tempo: {mariadb} no MariaDB, {postgresql} no PostgreSQL.",
+  "connections_shared": {"one": "Todos os usuários deste site juntos podem ter {n} conexão ao mesmo tempo.", "many": "Todos os usuários deste site juntos podem ter {n} de conexões ao mesmo tempo.", "other": "Todos os usuários deste site juntos podem ter {n} conexões ao mesmo tempo."},
+  "connections_both": "Conexões ao mesmo tempo: {mariadb} para cada usuário no MariaDB, {postgresql} para todos os usuários juntos no PostgreSQL.",
 
   "add": "Adicionar um banco de dados",
   "kind": "Tipo",

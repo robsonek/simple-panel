@@ -444,14 +444,14 @@ func (a *Agent) restartServerTested(ctx context.Context, s databaseServer, p rpc
 var serverAnswers = 30 * time.Second
 
 // startServer has a server run, now and from each start of the system on, and waits until it answers. If one of settings,
-// which are files, is later than its start, it is restarted, unless something needs it now. With anew nothing can need it:
-// its installation has not ended, and a restore that is waiting for that has the lock itself.
+// which are files, is later than the start of its process, it may not have read that and is restarted, unless something
+// needs it now. With anew nothing can need it: its installation has not ended, and a restore that is waiting for that has
+// the lock itself.
 func (a *Agent) startServer(ctx context.Context, s databaseServer, anew bool, p rpc.Progress, settings ...string) error {
-	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--timestamp=unix", "--property=Id,LoadState,UnitFileState,ActiveState,SubState,ActiveEnterTimestamp", "--", s.unit}})
+	unit, err := a.serverUnit(ctx, s)
 	if err != nil {
-		return withStderr(err)
+		return err
 	}
-	unit := parseUnits(res.Stdout)[s.unit]
 	if unit["LoadState"] == "masked" {
 		if err := a.systemctl(ctx, "unmask", s.unit); err != nil {
 			return err
@@ -462,14 +462,23 @@ func (a *Agent) startServer(ctx context.Context, s databaseServer, anew bool, p 
 			return err
 		}
 	}
-	starting := unit["ActiveState"] == "activating" && !strings.HasPrefix(unit["SubState"], "auto-restart")
-	if starting { // after a power cut it repairs its data, and would begin with that again
+	isStarting := func() bool {
+		return unit["ActiveState"] == "activating" && !strings.HasPrefix(unit["SubState"], "auto-restart")
+	}
+	if isStarting() { // after a power cut it repairs its data, and would begin with that again
 		p(s.name() + " is starting")
-	} else if unit["ActiveState"] != "active" {
+		if err := a.waitForServer(ctx, s, true); err != nil {
+			return err
+		}
+		if unit, err = a.serverUnit(ctx, s); err != nil { // before that, its process may not have begun
+			return err
+		}
+	}
+	if unit["ActiveState"] != "active" && !isStarting() {
 		if err := a.restartUnit(ctx, s.unit, databaseRestart, p); err != nil {
 			return err
 		}
-	} else if later, err := a.laterThan(unixTime(unit["ActiveEnterTimestamp"]), settings); err != nil {
+	} else if later, err := a.laterThan(unit["ExecMainStartTimestamp"], settings); err != nil {
 		return err
 	} else if later {
 		restart := a.restartChanged
@@ -480,6 +489,17 @@ func (a *Agent) startServer(ctx context.Context, s databaseServer, anew bool, p 
 			return err
 		}
 	}
+	return a.waitForServer(ctx, s, false)
+}
+
+// serverUnit is what systemd says about a server.
+func (a *Agent) serverUnit(ctx context.Context, s databaseServer) (map[string]string, error) {
+	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"show", "--timestamp=us+utc", "--property=Id,LoadState,UnitFileState,ActiveState,SubState,ExecMainStartTimestamp", "--", s.unit}})
+	return parseUnits(res.Stdout)[s.unit], withStderr(err)
+}
+
+// waitForServer returns once a server answers. With starting, it has begun with that by itself, which can take long.
+func (a *Agent) waitForServer(ctx context.Context, s databaseServer, starting bool) error {
 	for began := time.Now(); ; {
 		err := s.ask(ctx)
 		if err != nil && starting && time.Since(began) >= serverAnswers {
@@ -496,14 +516,21 @@ func (a *Agent) startServer(ctx context.Context, s databaseServer, anew bool, p 
 	}
 }
 
-// laterThan reports whether one of these files is from after this second.
-func (a *Agent) laterThan(second time.Time, files []string) (bool, error) {
+// laterThan reports whether one of these files is from after a start, as systemd writes that with --timestamp=us+utc.
+func (a *Agent) laterThan(start string, files []string) (bool, error) {
+	if len(files) == 0 {
+		return false, nil
+	}
+	began, err := time.Parse("Mon 2006-01-02 15:04:05.000000 MST", start)
+	if err != nil {
+		return false, fmt.Errorf("systemd does not say when it was started: %w", err)
+	}
 	for _, path := range files {
-		info, err := os.Stat(a.at(path))
+		changed, err := a.changed(a.at(path)) // and not when its content was written, which can have come into its place later
 		if err != nil {
 			return false, err
 		}
-		if info.ModTime().Unix() > second.Unix() {
+		if changed.After(began) {
 			return true, nil
 		}
 	}

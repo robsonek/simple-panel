@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -31,8 +32,8 @@ type kindView struct {
 	Connections, NextConnections int    // see api.DBList
 	AppPort                      string // where the application finds it, or "" if nobody knows. For the user of the site it is Port
 
-	Installing int64 // the job that is about to install the server, for whichever site, or 0
-	Failed     int64 // the last one for this site, if it has not succeeded and that is news, or 0
+	Installing string // the page of the job that is about to install the server, for whichever site, or ""
+	Failed     int64  // the last one for this site, if it has not succeeded and that is news, or 0
 }
 
 // kindValue is a kind in the form.
@@ -116,8 +117,8 @@ func (k kindView) Hint() texts.Text {
 		hint[0] = texts.Of("sites_databases.kind_postgresql")
 	}
 	switch {
-	case k.Installing != 0:
-		hint = append(hint, texts.Of("sites_databases.kind_installing", "job", fmt.Sprintf("/jobs/%d", k.Installing)))
+	case k.Installing != "":
+		hint = append(hint, texts.Of("sites_databases.kind_installing", "job", k.Installing))
 	case k.Failed != 0:
 		hint = append(hint, texts.Of("sites_databases.kind_failed", "job", fmt.Sprintf("/jobs/%d", k.Failed)))
 	case k.Absent:
@@ -150,7 +151,7 @@ func (s *server) fillInstallations(ctx context.Context, site store.Site, kinds [
 				continue
 			}
 			if isPending(job) {
-				k.Installing = job.ID
+				k.Installing = installationPage(job.ID, site, nil)
 			}
 			if own := req.For != nil && req.For.Site == site.Spec.Domain; own && !seen {
 				if seen = true; !isPending(job) && job.Status != store.JobSucceeded && s.now().Sub(job.FinishedAt) < failureIsNews {
@@ -188,12 +189,13 @@ func (s *server) installing(ctx context.Context, kind api.DatabaseKind) (int64, 
 
 // installFor asks whether the server for a database is to be installed, and begins that once somebody has read it. It needs no code:
 // nothing is opened, and nothing goes. The question is that of the same form, so if the server is there by the time of the
-// answer, the database is created instead. If somebody has asked for it already, whoever it was, this leads to his job.
+// answer, the database is created instead. If somebody has asked for it already, whoever it was, this leads to his job, and from
+// there back to the form of this request.
 func (s *server) installFor(w http.ResponseWriter, r *http.Request, site store.Site, wanted api.DBCreate) error {
 	if job, err := s.installing(r.Context(), wanted.Kind); err != nil {
 		return err
 	} else if job != 0 {
-		http.Redirect(w, r, fmt.Sprintf("/jobs/%d", job), http.StatusSeeOther)
+		http.Redirect(w, r, installationPage(job, site, &wanted), http.StatusSeeOther)
 		return nil
 	}
 	r.PostForm.Set(backField, filledForm(site, wanted)) // Cancel keeps what was typed
@@ -206,33 +208,84 @@ func (s *server) installFor(w http.ResponseWriter, r *http.Request, site store.S
 	return s.startJobOnce(w, r, api.OpDBInstall, api.DBInstall{Kind: wanted.Kind, For: &wanted}, texts.Of("titles.database_server", "server", wanted.Kind.String()))
 }
 
-// installedFor is the page to go to after the installation of a server: the form, with the database that it was for.
-func (s *server) installedFor(ctx context.Context, job store.Job) (resultPage, error) {
+// installationPage is the address of the page of an installation for somebody who comes from a site. One job is for all who want the
+// server, so the way back is in the address and not in the job: to the form with the database that he has typed, or only to the tab.
+func installationPage(job int64, site store.Site, wanted *api.DBCreate) string {
+	way := url.Values{}
+	if wanted != nil {
+		way = databaseFields(*wanted)
+	}
+	way.Set("site", fmt.Sprint(site.ID))
+	return fmt.Sprintf("/jobs/%d?%s", job, way.Encode())
+}
+
+// wayBack is what installationPage has written into an address, for the next request of the same page.
+func wayBack(query url.Values) string {
+	way := url.Values{}
+	for _, field := range []string{"site", "kind", "new_name", "new_user"} {
+		if value := query.Get(field); value != "" {
+			way.Set(field, value)
+		}
+	}
+	return way.Encode()
+}
+
+// installedFor is the page to go to after the installation of a server: the form, with the database that somebody wants. Who that is, the
+// address says, see installationPage, and otherwise the job. As with fromAddress, it takes only what somebody could type.
+func (s *server) installedFor(ctx context.Context, job store.Job, query url.Values) (resultPage, error) {
 	var req api.DBInstall
 	if err := json.Unmarshal(job.Payload, &req); err != nil {
 		return resultPage{}, fmt.Errorf("job %d: %w", job.ID, err)
 	}
-	if req.For == nil {
+	wanted := req.For
+	var site *store.Site
+	if id, err := strconv.ParseInt(query.Get("site"), 10, 64); err == nil {
+		from, err := s.Store.SiteByID(ctx, id)
+		if errors.Is(err, store.ErrNotFound) { // and the one of the job can be that of somebody else
+			return menuPage("/server"), nil
+		} else if err != nil {
+			return resultPage{}, err
+		}
+		site = &from
+		if typed, ok := databaseIn(query); ok && typed.Kind == req.Kind {
+			wanted = &typed
+		} else if wanted != nil && wanted.Site != from.Spec.Domain {
+			wanted = nil
+		}
+	} else if wanted != nil {
+		var err error
+		if site, err = s.siteNamed(ctx, wanted.Site); err != nil {
+			return resultPage{}, err
+		}
+	}
+	if site == nil { // nobody has said for which, or it was deleted since
 		return menuPage("/server"), nil
 	}
-	site, err := s.siteNamed(ctx, req.For.Site)
-	if err != nil {
-		return resultPage{}, err
-	}
-	if site == nil { // deleted since
-		return menuPage("/server"), nil
-	}
-	page := resultPage{filledForm(*site, *req.For), texts.Of("job.create_database", "name", req.For.Name)}
-	if job.Status != store.JobSucceeded { // the form then begins with the installation again
-		page.Label = texts.Of("job.go_to_tab", "tab", texts.Of("site_blocks.tab_databases"), "domain", site.Spec.Name())
+	page := resultPage{fmt.Sprintf("/sites/%d/databases", site.ID), texts.Of("job.go_to_tab", "tab", texts.Of("site_blocks.tab_databases"), "domain", site.Spec.Name())}
+	if wanted != nil {
+		page.Path = filledForm(*site, *wanted)
+		if job.Status == store.JobSucceeded { // otherwise the form begins with the installation again
+			page.Label = texts.Of("job.create_database", "name", wanted.Name)
+		}
 	}
 	return page, nil
 }
 
 // filledForm is the address of the form for a new database that has this one in it.
 func filledForm(site store.Site, wanted api.DBCreate) string {
-	form := url.Values{"kind": {kindValue(wanted.Kind)}, "new_name": {wanted.Name.String()}, "new_user": {wanted.User.String()}}
-	return fmt.Sprintf("/sites/%d/databases?%s#add", site.ID, form.Encode())
+	return fmt.Sprintf("/sites/%d/databases?%s#add", site.ID, databaseFields(wanted).Encode())
+}
+
+// databaseFields are a new database in an address, and databaseIn reads them.
+func databaseFields(wanted api.DBCreate) url.Values {
+	return url.Values{"kind": {kindValue(wanted.Kind)}, "new_name": {wanted.Name.String()}, "new_user": {wanted.User.String()}}
+}
+
+func databaseIn(query url.Values) (wanted api.DBCreate, ok bool) {
+	kind, known := kindOfValue(query.Get("kind"))
+	name, nameErr := ident.ParseDBName(query.Get("new_name"))
+	user, userErr := ident.ParseDBName(query.Get("new_user"))
+	return api.DBCreate{Kind: kind, Name: name, User: user}, known && nameErr == nil && userErr == nil
 }
 
 // typedDatabase has what somebody has sent with the form for a new database, whatever it is, so that the next page has it in the
@@ -248,12 +301,8 @@ func typedDatabase(r *http.Request) databasesTab {
 // fromAddress fills in the form with the database in the address of the page, which only filledForm writes there. Anybody else can
 // make such an address as well, so it says nothing but what somebody could type, and does nothing.
 func (t *databasesTab) fromAddress(r *http.Request) {
-	query := r.URL.Query()
-	kind, ok := kindOfValue(query.Get("kind"))
-	name, nameErr := ident.ParseDBName(query.Get("new_name"))
-	user, userErr := ident.ParseDBName(query.Get("new_user"))
-	if ok && nameErr == nil && userErr == nil {
-		t.Kind, t.Name, t.User, t.Filled = kind, name.String(), user.String(), true
+	if typed, ok := databaseIn(r.URL.Query()); ok {
+		t.Kind, t.Name, t.User, t.Filled = typed.Kind, typed.Name.String(), typed.User.String(), true
 	}
 }
 

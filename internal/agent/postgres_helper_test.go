@@ -23,7 +23,14 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
-func init() { postgresPatience, postgresMakes = 200*time.Millisecond, 50*time.Millisecond }
+func init() { postgresPatience, postgresMakes = 200*time.Millisecond, 30*time.Second }
+
+// inAHurry is for a test in which the data of a new PostgreSQL are late. All others wait for them, however slow the computer is.
+func inAHurry(t *testing.T) {
+	before := postgresMakes
+	postgresMakes = 50 * time.Millisecond
+	t.Cleanup(func() { postgresMakes = before })
+}
 
 // fakePostgres imitates the programs of PostgreSQL, as they were tried with 19.0.
 type fakePostgres struct {
@@ -48,6 +55,7 @@ type pgServer struct {
 	starts    int
 	as        string          // who runs the statements
 	current   postgresSetting // what he has set last
+	byHand    int             // tables that somebody has made in the database "postgres"
 	// before is called before each statement of the panel, and can have the program end there.
 	before func(statement string) error
 	// dumping is called in the middle of a dump, and can have it fail there.
@@ -628,8 +636,8 @@ func (p *pgServer) one(t *testing.T, statement string) (out, state string) {
 	case strings.HasPrefix(statement, "SELECT count(pg_terminate_backend(pid))"):
 		p.ended = append(p.ended, texts[0])
 		return "1\n", ""
-	case strings.HasPrefix(statement, "SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1'"):
-		n := 0
+	case strings.HasPrefix(statement, "SELECT (SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1'") && strings.HasSuffix(statement, ")) + (SELECT count(*) FROM pg_class WHERE oid >= 16384)"):
+		n := p.byHand
 		for name := range p.databases {
 			if !slices.Contains(texts, name) {
 				n++

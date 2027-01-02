@@ -29,7 +29,8 @@
   "application_needs": "An application of this site needs the name, the user and its password, and:",
   "application_port": "After a restore on another server, PostgreSQL of this site has another port: enter that in the application then.",
   "connections": {"one": "Each user can have {n} connection at once.", "other": "Each user can have {n} connections at once."},
-  "connections_each": "How many connections each user can have at once: {mariadb} with MariaDB, {postgresql} with PostgreSQL.",
+  "connections_shared": {"one": "All users of this site together can have {n} connection at once.", "other": "All users of this site together can have {n} connections at once."},
+  "connections_both": "Connections at once: {mariadb} for each user in MariaDB, {postgresql} for all users together in PostgreSQL.",
 
   "add": "Add a database",
   "kind": "Kind",

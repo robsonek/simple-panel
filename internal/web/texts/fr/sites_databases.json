@@ -29,7 +29,8 @@
   "application_needs": "Une application de ce site a besoin du nom, de l’utilisateur et de son mot de passe, ainsi que de :",
   "application_port": "Après une restauration sur un autre serveur, le PostgreSQL de ce site a un autre port : saisissez-le alors dans l’application.",
   "connections": {"one": "Chaque utilisateur peut avoir {n} connexion à la fois.", "many": "Chaque utilisateur peut avoir {n} de connexions à la fois.", "other": "Chaque utilisateur peut avoir {n} connexions à la fois."},
-  "connections_each": "Nombre de connexions que chaque utilisateur peut avoir à la fois : {mariadb} avec MariaDB, {postgresql} avec PostgreSQL.",
+  "connections_shared": {"one": "Tous les utilisateurs de ce site ensemble peuvent avoir {n} connexion à la fois.", "many": "Tous les utilisateurs de ce site ensemble peuvent avoir {n} de connexions à la fois.", "other": "Tous les utilisateurs de ce site ensemble peuvent avoir {n} connexions à la fois."},
+  "connections_both": "Connexions à la fois : {mariadb} pour chaque utilisateur dans MariaDB, {postgresql} pour tous les utilisateurs ensemble dans PostgreSQL.",
 
   "add": "Ajouter une base de données",
   "kind": "Type",

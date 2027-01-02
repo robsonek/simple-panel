@@ -359,6 +359,7 @@ func databases(spec api.SiteSpec) api.DBList {
 			Remote: &api.RemoteAccess{From: reachStats, ReadOnly: true, Passwords: 1}})
 		list.PostgresPort, list.PostgresCertificate = 20000, "a file that the demo does not have"
 		list.Certificate = "a file that the demo does not have"
+		list.Postgres = true
 	}
 	return list
 }

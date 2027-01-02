@@ -364,6 +364,7 @@ $db->exec("CREATE TABLE IF NOT EXISTS visits (n int)"); $db->exec("INSERT INTO v
 	if err := sleeper.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = sleeper.Process.Kill() })
 	eventually(t, "somebody is connected", func() bool {
 		return asPostgres(t, b, "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(600)' AND pid <> pg_backend_pid()") == "1"
 	})
@@ -496,6 +497,7 @@ func checkPostgresIsHurt(t *testing.T, a, b api.SiteSpec, ofA, ofB string) {
 		if err := cmd.Start(); err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
 		within(t, time.Minute, "a holds what it can", func() bool { return strings.Contains(out.String(), "holds ") })
 		t.Logf("a %s connections, and then says %q", strings.TrimSpace(out.String()), in("SELECT 1"))
 		time.Sleep(2 * time.Second)
@@ -549,17 +551,18 @@ func checkPostgresUpdate(t *testing.T, a, b api.SiteSpec) {
 		t.Errorf("the package has restarted them: %v, then %v", before, pids())
 	}
 	// A backup of a is at work.
-	lock := exec.Command("/usr/bin/flock", "/run/simple-panel-site-"+a.User.String()+".lock", "/usr/bin/sleep", "1000")
+	lock := exec.Command("/usr/bin/flock", "--no-fork", "/run/simple-panel-site-"+a.User.String()+".lock", "/usr/bin/sleep", "1000")
 	if err := lock.Start(); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = lock.Process.Kill() })
 	time.Sleep(time.Second)
 	out := output(t, "/usr/bin/simple-panel", "hook", "refresh")
 	t.Logf("the refresh says: %s", out)
 	if now := pids(); now[0] != before[0] || now[1] == before[1] {
 		t.Errorf("with a backup of a at work: %v, then %v", before, now)
 	}
-	_ = exec.Command("/usr/bin/pkill", "-P", strconv.Itoa(lock.Process.Pid)).Run()
+	_ = lock.Process.Kill()
 	_ = lock.Wait()
 	output(t, "/usr/bin/simple-panel", "hook", "refresh")
 	if now := pids(); now[0] == before[0] {

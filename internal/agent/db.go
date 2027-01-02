@@ -724,6 +724,10 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	// Both at once: the panel does not wait long, and one that does not answer takes no time from the other. Each only
 	// writes what is about its own databases.
 	var both sync.WaitGroup
+	if list.Postgres, err = a.exists(postgresUnitPath(ident.DeriveSiteUser(ref.Domain).String())); err != nil {
+		return list, err
+	}
+	list.Postgres = list.Postgres || kinds[api.PostgreSQL]
 	if kinds[api.MariaDB] {
 		both.Go(func() { a.askAboutMariaDB(ctx, dbs.ofKind(api.MariaDB), ref.Domain, &list) })
 	}

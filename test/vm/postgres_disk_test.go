@@ -4,9 +4,11 @@ package vm
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -71,6 +73,17 @@ func TestPostgresOnAFullDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	writer := exec.Command("/bin/bash", "-s")
+	// A test that fails leaves a server at which somebody can look.
+	makeRoom := sync.OnceFunc(func() {
+		if writer.Process != nil {
+			_ = syscall.Kill(-writer.Process.Pid, syscall.SIGKILL)
+			_ = writer.Wait()
+		}
+		asSite(t, a, "rm -f /var/www/a.test/fill*")
+		_ = os.Remove("/var/ballast")
+	})
+	t.Cleanup(makeRoom)
 	output(t, "/usr/bin/fallocate", "-l", fmt.Sprintf("%dM", room-200), "/var/ballast")
 	out := ""
 	for range 10 {
@@ -86,7 +99,6 @@ func TestPostgresOnAFullDisk(t *testing.T) {
 
 	// Somebody writes on, so that not a block is left.
 	cred := siteUser(t, a)
-	writer := exec.Command("/bin/bash", "-s")
 	writer.Stdin = strings.NewReader("cd /var/www/a.test; n=0; while :; do n=$((n+1)); dd if=/dev/zero of=fill$n bs=4k status=none 2>/dev/null; sleep 0.05; done")
 	writer.SysProcAttr = &syscall.SysProcAttr{Credential: &cred, Setpgid: true}
 	if err := writer.Start(); err != nil {
@@ -104,10 +116,7 @@ func TestPostgresOnAFullDisk(t *testing.T) {
 	if _, err := call[struct{}](t, api.OpServiceRestart, api.ServiceRef{Name: api.ServicePostgreSQL, Site: &b.Domain}); err == nil || !strings.Contains(err.Error(), "No space left on device") {
 		t.Errorf("a start on a full disk: %v", err)
 	}
-	_ = syscall.Kill(-writer.Process.Pid, syscall.SIGKILL)
-	_ = writer.Wait()
-	asSite(t, a, "sleep 1; rm -f /var/www/a.test/fill*")
-	output(t, "/usr/bin/rm", "/var/ballast")
+	makeRoom()
 	within(t, 90*time.Second, "both come back by themselves", func() bool { return states() == "a.test running b.test running" })
 	still("with room again", a)
 	still("with room again", b)

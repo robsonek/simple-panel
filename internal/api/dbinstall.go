@@ -8,7 +8,8 @@ const OpDBInstall = "db.install"
 type DBInstall struct {
 	Kind DatabaseKind
 	// For is the database that somebody wants to create afterwards, or nil. The agent does nothing with it: the page of the job
-	// leads back to the form with it, and the tab of its site says if the installation has failed.
+	// leads back to the form with it, unless its address has that of somebody else who waits for the same job, and the tab of its site says
+	// if the installation has failed.
 	For *DBCreate `json:",omitempty"`
 }
 

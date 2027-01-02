@@ -293,12 +293,12 @@ func (a *Agent) dropPostgres(ctx context.Context, dbs databases, name string) er
 				slog.Warn("the PostgreSQL of a site does not start, and is to be asked before something is deleted", "user", of.user, "error", err)
 			}
 		}
-		others, err := a.postgresSQL(ctx, of, dbSetLockWait, "SELECT count(*) FROM pg_database WHERE datname NOT IN ("+pgStrings(append([]string{"postgres", "template0", "template1"}, mine...))+")")
+		strange, err := a.strangeInPostgres(ctx, of, db, name, mine)
 		if err != nil {
 			return rpc.Failed(fmt.Sprintf("PostgreSQL of this site does not answer, so nothing was deleted: it can have databases that the panel does not know. See why on the server: sudo journalctl -u %[1]s. "+
 				"If it never runs again, have it start without its data, and then delete again: sudo systemctl stop %[1]s; sudo mv %[2]s /root/", postgresUnit(of.user), postgresData(of.user)), err)
 		}
-		goes = goes && others == "0"
+		goes = goes && !strange
 	}
 	switch {
 	case goes:
@@ -312,6 +312,24 @@ func (a *Agent) dropPostgres(ctx context.Context, dbs databases, name string) er
 	}
 	delete(dbs.Databases, name)
 	return a.saveDatabases(dbs)
+}
+
+// strangeInPostgres reports whether the PostgreSQL of a site has something that is not from the panel: another database, tables in the one
+// that it has from the start, or a database with the name of an entry that was never complete, which somebody else has made meanwhile.
+func (a *Agent) strangeInPostgres(ctx context.Context, of postgresOf, db database, name string, mine []string) (bool, error) {
+	known := append([]string{"postgres", "template0", "template1"}, mine...)
+	if !db.Complete {
+		found, err := a.lookInPostgres(ctx, of, name, db.User)
+		if err != nil {
+			return false, err
+		}
+		if !found.ours {
+			known = slices.DeleteFunc(known, func(other string) bool { return other == name })
+		}
+	}
+	// What is there from the start has a lower number.
+	out, err := a.postgresSQL(ctx, of, dbSetLockWait, "SELECT (SELECT count(*) FROM pg_database WHERE datname NOT IN ("+pgStrings(known)+")) + (SELECT count(*) FROM pg_class WHERE oid >= 16384)")
+	return out != "0", err
 }
 
 func (a *Agent) dropInPostgres(ctx context.Context, of postgresOf, db database, name string) error {

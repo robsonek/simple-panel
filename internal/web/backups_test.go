@@ -26,8 +26,7 @@ type backupPanel struct {
 	// listFails: the agent answers everything but the list of the backups.
 	listFails bool
 
-	kind    api.DatabaseKind // of the database of the site
-	dbFails bool
+	postgres, dbFails bool // the site has a PostgreSQL, and nobody can say that
 
 	network      api.BackupNetwork // of each backup
 	networkFails error
@@ -59,7 +58,7 @@ func newBackupPanel(t *testing.T) *backupPanel {
 			if p.dbFails {
 				return nil, rpc.Failed("no", nil)
 			}
-			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop"), Kind: p.kind}}}, nil
+			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop")}}, Postgres: p.postgres}, nil
 		case api.OpBackupList:
 			list := p.list
 			if p.listFails {
@@ -424,15 +423,15 @@ func TestTheQuestionBeforeARestoreNamesWhatGoesInPostgres(t *testing.T) {
 	const gone = "Gone: what somebody has added to PostgreSQL by hand"
 	for _, tt := range []struct {
 		name     string
-		kind     api.DatabaseKind
+		postgres bool
 		silent   bool
 		what     string
 		wantGone bool
 	}{
-		{"MariaDB", api.MariaDB, false, "both", false}, {"both", api.PostgreSQL, false, "both", true}, {"the databases", api.PostgreSQL, false, "databases", true}, {"the files", api.PostgreSQL, false, "files", false},
-		{"no answer", api.MariaDB, true, "both", true},
+		{"without", false, false, "both", false}, {"both", true, false, "both", true}, {"the databases", true, false, "databases", true}, {"the files", true, false, "files", false},
+		{"no answer", false, true, "both", true},
 	} {
-		p.change(func() { p.kind, p.dbFails = tt.kind, tt.silent })
+		p.change(func() { p.postgres, p.dbFails = tt.postgres, tt.silent })
 		res := p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID, "what", tt.what)
 		if text := res.text(); res.StatusCode != 200 || strings.Contains(text, gone) != tt.wantGone {
 			t.Errorf("%s: %d %s", tt.name, res.StatusCode, text)

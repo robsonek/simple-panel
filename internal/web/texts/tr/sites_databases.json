@@ -29,7 +29,8 @@
   "application_needs": "Bu sitenin bir uygulamasına veritabanının adı, kullanıcısı ve parolası ile şunlar gerekir:",
   "application_port": "Başka bir sunucuda geri yüklemeden sonra bu sitenin PostgreSQL hizmetinin portu değişir: O zaman yeni portu uygulamaya girin.",
   "connections": {"one": "Her kullanıcının aynı anda {n} bağlantısı olabilir.", "other": "Her kullanıcının aynı anda {n} bağlantısı olabilir."},
-  "connections_each": "Her kullanıcının aynı anda kaç bağlantısı olabilir: MariaDB’de {mariadb}, PostgreSQL’de {postgresql}.",
+  "connections_shared": {"one": "Bu sitenin tüm kullanıcılarının aynı anda toplam {n} bağlantısı olabilir.", "other": "Bu sitenin tüm kullanıcılarının aynı anda toplam {n} bağlantısı olabilir."},
+  "connections_both": "Aynı anda bağlantı: MariaDB’de her kullanıcı için {mariadb}, PostgreSQL’de tüm kullanıcılar için toplam {postgresql}.",
 
   "add": "Veritabanı ekle",
   "kind": "Tür",
