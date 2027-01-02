@@ -46,6 +46,7 @@ func causes() map[string]func(p *fullSitePanel) {
 		"service-old-program": func(p *fullSitePanel) {
 			p.services.Services[4].OldSince, p.services.Services[4].OldReason = p.time, "x"
 		},
+		databaseSilent:         func(p *fullSitePanel) { p.silentPostgres("shop.example") },
 		"backup-failed":        func(p *fullSitePanel) { p.place.Error = "x" },
 		"certificate-missing":  func(p *fullSitePanel) { p.certs.Certificates[1].NotAfter = time.Time{} },
 		"certificate-expired":  certificate(-time.Hour),
@@ -91,6 +92,7 @@ func (p *fullSitePanel) applies() {
 func (p *fullSitePanel) saysNothing() {
 	p.services.Services = slices.DeleteFunc(slices.Clone(p.services.Services), func(one api.ServiceState) bool { return one.Site != nil && *one.Site == p.site.Spec.Domain })
 	p.certs.Certificates = slices.DeleteFunc(slices.Clone(p.certs.Certificates), func(one api.UsedCertificate) bool { return one.Site != nil && *one.Site == p.site.Spec.Domain })
+	p.status.Silent = nil
 	p.status.SSH.ShutOut = slices.DeleteFunc(slices.Clone(p.status.SSH.ShutOut), func(one ident.Domain) bool { return one == p.site.Spec.Domain })
 	p.programs, p.redis, p.state, p.cron, p.place = nil, nil, api.SiteState{}, api.CronStatus{Zone: "UTC"}, api.BackupSite{Domain: p.site.Spec.Domain}
 }

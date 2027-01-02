@@ -79,7 +79,7 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 		}
 	}
 	res, err := a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: append([]string{"show", "--timestamp=unix",
-		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,StateChangeTimestamp,MainPID"}, units...)})
+		"--property=Id,LoadState,ActiveState,SubState,UnitFileState,ActiveEnterTimestamp,ActiveExitTimestamp,StateChangeTimestamp,MainPID"}, units...)})
 	if err != nil {
 		return list, rpc.Failed("systemd does not tell how the services are", withStderr(err))
 	}
@@ -142,6 +142,9 @@ func serviceState(unit map[string]string) (state string, since time.Time) {
 		changed = "ActiveEnterTimestamp" // the other one is also that of a reload
 	}
 	since = unixTime(unit[changed])
+	if left := unixTime(unit["ActiveExitTimestamp"]); u.active == "deactivating" && !left.IsZero() {
+		since = left // systemd has several states on the way down, and each would begin anew
+	}
 	switch off := unit["UnitFileState"] == "disabled" || unit["LoadState"] == "masked"; {
 	case unit == nil || unit["LoadState"] == "not-found":
 		return api.ServiceMissing, time.Time{}

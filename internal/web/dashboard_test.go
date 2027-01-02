@@ -299,6 +299,10 @@ func serverTroubles() []serverTrouble {
 		{"manual mode while versions do not go together", func(p *serverPanel, _ store.Site) {
 			*p.source("nginx"), p.updates.Unmet = api.UpdateSource{Name: "nginx", Host: "nginx.org"}, true
 		}, "/server", []string{"Automatic updates of nginx are turned off"}},
+		{"MariaDB that does not answer", func(p *serverPanel, site store.Site) { p.status.Silent = silentMariaDB(site.Spec.Domain.String()) }, "/server",
+			[]string{"MariaDB runs, but does not answer", "no site reaches its databases on MariaDB", "sudo journalctl --unit=mariadb"}},
+		{"a PostgreSQL that does not answer", func(p *serverPanel, site store.Site) { p.silentPostgres(site.Spec.Domain.String()) }, "/server",
+			[]string{"PostgreSQL of a.example runs, but does not answer", "the site cannot reach its databases there"}},
 		{"a script that hangs", func(p *serverPanel, _ store.Site) {
 			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "mariadb-server", Command: "sh mariadb-server.postinst", Waits: "systemctl start mariadb", PID: "4711", Since: p.time.Add(-2 * time.Hour)}
 		}, "/server", []string{"script of the package mariadb-server has been running", "sh mariadb-server.postinst", "systemctl start mariadb", "sudo kill 4711"}},
@@ -462,6 +466,25 @@ func (p *serverPanel) wantOnTheServerPage() {
 		}
 		if w.Command != "" && !strings.Contains(page.body, html.EscapeString(w.Command)) {
 			p.t.Errorf("%s: the command is missing: %s", texts.InEnglish(w.Title), w.Command)
+		}
+	}
+}
+
+// The rows of the services go by the first name of a site, and the warnings by the present one.
+func TestTheBarOfASiteWithAnotherNameHasItsButton(t *testing.T) {
+	for name, cause := range map[string]func(p *fullSitePanel){
+		"does not run":    func(p *fullSitePanel) { p.services.Services[4].State = api.ServiceFailed },
+		"does not answer": func(p *fullSitePanel) { p.silentPostgres("shop.example") },
+	} {
+		p := newCalmSite(t)
+		cause(p.fullSitePanel)
+		p.isCalledOtherwise()
+		for _, path := range []string{"/", "/server"} {
+			page := p.get(path)
+			_, bar, _ := strings.Cut(page.body, "alert-danger notice")
+			if bar, _, _ = strings.Cut(bar, "<section"); !strings.Contains(bar, name) || !strings.Contains(bar, `action="/server/services/restart"`) {
+				t.Errorf("%s: no button for a service that %s: %s", path, name, bar)
+			}
 		}
 	}
 }

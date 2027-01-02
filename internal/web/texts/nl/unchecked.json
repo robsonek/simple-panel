@@ -15,6 +15,7 @@
   "nginx": "de configuratie van nginx",
   "network": "de regels voor wat websites in het netwerk bereiken",
   "network_not_yet": "De agent is gestart en heeft er nog niet naar gekeken.",
+  "database_answers": "of de databases antwoorden",
   "database_access": "de directe toegang tot databases",
   "firewall": "de firewall",
   "updates": "de updates",

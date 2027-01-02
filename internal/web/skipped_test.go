@@ -115,7 +115,9 @@ func (p *serverPanel) coversOf() map[string]func() {
 		"the rules for the network were not looked at": func() {
 			p.status.NetworkProblem, p.status.NetworkWaited, p.status.NetworkUnknown = "", "", true
 		},
-		"the disks do not answer": func() { p.status.Disks = nil },
+		"the databases were not asked yet":       func() { p.status.Silent, p.status.SilentLooking = nil, true },
+		"nobody knows which databases there are": func() { p.status.Silent, p.status.SilentUnknown = nil, true },
+		"the disks do not answer":                func() { p.status.Disks = nil },
 		"one disk does not answer": func() {
 			p.status.Disks, p.status.UnknownDisks = nil, []string{"/"}
 		},
@@ -211,7 +213,8 @@ func (p *serverPanel) wantTheSameAboutEachSite(state string, all status.Report) 
 		}
 		for key, level := range alone {
 			// These are only looked at for one site, see aboutState and aboutCronJobs.
-			if among[key] == "" && key != "site-differs" && key != "site-attention" && !strings.HasPrefix(key, "cron-") && !(withPlace && strings.HasPrefix(key, "backup-")) {
+			ofMariaDB := key == databaseSilent && slices.ContainsFunc(all.Problems, func(one status.Problem) bool { return one.Key == key && one.Site == "" }) // which is about the server
+			if among[key] == "" && !ofMariaDB && key != "site-differs" && key != "site-attention" && !strings.HasPrefix(key, "cron-") && !(withPlace && strings.HasPrefix(key, "backup-")) {
 				p.t.Errorf("%s: %s of %s is %q alone, and nothing among all sites: %q", state, key, name, level, problemsOf(all))
 			}
 		}
@@ -433,6 +436,18 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 			ofPostgres(func(one *api.ServiceState) { one.State = api.ServiceStopped })(p)
 			apply(p)
 		}, 0},
+		"the agent of a new version has just started": {func(p *fullSitePanel) { p.status.SilentLooking = true }, 0},
+		"the databases were restarted since nobody answered": {func(p *fullSitePanel) {
+			p.silentPostgres("shop.example")
+			p.status.Silent = append(p.status.Silent, silentMariaDB("shop.example")...)
+			for i := range p.services.Services {
+				p.services.Services[i].Since = p.status.Silent[0].Since.Truncate(time.Second)
+			}
+		}, 0},
+		"PostgreSQL of the site is silent while that is restored": {func(p *fullSitePanel) {
+			p.silentPostgres("shop.example")
+			p.broken["shop.example"] = api.SiteBusy
+		}, 0},
 		"all services restart": {func(p *fullSitePanel) {
 			for i := range p.services.Services {
 				p.services.Services[i].State, p.services.Services[i].Since = api.ServiceStarting, p.time.Add(-9*time.Minute)
@@ -440,7 +455,7 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 			p.redis[0].State = api.ServiceStarting
 		}, 0},
 		"the server and its agent have just started": {func(p *fullSitePanel) {
-			p.status.Started, p.status.NetworkUnknown = p.time.Add(-time.Minute), true
+			p.status.Started, p.status.NetworkUnknown, p.status.SilentLooking = p.time.Add(-time.Minute), true, true
 			p.files = api.FileList{Looking: true}
 			p.updates = api.UpdatesList{Unknown: "apt is still looking for them", Looking: true, Security: true, Soon: true, Sources: p.updates.Sources}
 			p.settings.ClockSynced, p.settings.ClockKnown, p.settings.ClockSoon = false, false, true
