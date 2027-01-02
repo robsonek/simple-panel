@@ -22,7 +22,7 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	p.has("a.example", "blog")
 	p.connections, p.next = 75, 75
 	page := p.get(path)
-	wantText(t, "only MariaDB", page, "blog MariaDB , User blog_u , 48.0 KB", "and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock Each user can have 75 connections at once.",
+	wantText(t, "only MariaDB", page, "blog MariaDB , User blog_u , 48.0 KB", "and: MariaDB 127.0.0.1 port 3306 , or the socket /run/mysqld/mysqld.sock Each user can have 75 connections at once.",
 		"Kind MariaDB For WordPress and most PHP applications. PostgreSQL For applications that need it. Database name")
 	if strings.Contains(page.text(), "5432") {
 		t.Errorf("the port of PostgreSQL, which nobody uses: %s", page.text())
@@ -32,7 +32,7 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	p.postgresConnections = 97
 	page = p.get(path)
 	wantText(t, "both", page, "blog MariaDB , User blog_u , 48.0 KB New password : blog", "shop PostgreSQL , User shop_u , 8.0 MB New password : shop",
-		"and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock PostgreSQL 127.0.0.1 port 5432 Connections at once: 75 for each user in MariaDB, 97 for all users together in PostgreSQL.")
+		"and: MariaDB 127.0.0.1 port 3306 , or the socket /run/mysqld/mysqld.sock PostgreSQL 127.0.0.1 port 5432 Connections at once: 75 for each user in MariaDB, 97 for all users together in PostgreSQL.")
 	if got := page.form(path).Get("kind"); got != "mariadb" {
 		t.Errorf("chosen at first: %q", got)
 	}
@@ -212,7 +212,7 @@ func TestPostgresIsInstalledFirst(t *testing.T) {
 			t.Errorf("%s: after the installation: %s", server, page.text())
 		}
 		made := p.submit(path, page.form(path))
-		wantText(t, server, made, "The database was created", "Password "+dbPassword, "Database books", "User clerk", "Host "+hostOf(kind), "Port "+portOf(kind))
+		wantText(t, server, made, "The database was created", "Password "+dbPassword, "Database books", "User clerk", "Host 127.0.0.1", "Port "+portOf(kind))
 		p.noSecret()
 
 		// An old question, whose server is there by now, creates the database, and installs nothing.
@@ -667,7 +667,7 @@ func TestWhereAnApplicationFindsPostgres(t *testing.T) {
 		p.withPostgres("shop")
 		p.has("a.example", "blog")
 		made := p.submit(path, form)
-		wantText(t, kind, made, "Host 127.0.0.1 Copy Port "+port+" Copy", "MariaDB localhost port 3306 ,", "PostgreSQL 127.0.0.1 port "+port+" ", "-L 5433:127.0.0.1:5432 ",
+		wantText(t, kind, made, "Host 127.0.0.1 Copy Port "+port+" Copy", "MariaDB 127.0.0.1 port 3306 ,", "PostgreSQL 127.0.0.1 port "+port+" ", "-L 5433:127.0.0.1:5432 ",
 			"PostgreSQL Server 127.0.0.1 Copy Port 5432 Copy Database shop Copy")
 		if strings.Contains(made.text(), later) != (kind == "proxy") {
 			t.Errorf("%s: %s", kind, made.text())

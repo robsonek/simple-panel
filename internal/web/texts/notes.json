@@ -399,7 +399,7 @@
   "sites_databases.missing": "State of a database.",
   "sites_databases.not_deleted": "State of a database.",
   "sites_databases.once_fewer": "Behind sites_databases.too_many. {n} is the most that a site can have.",
-  "sites_databases.at_port": "Beside the name of a database server: where a program finds it, such as `localhost` port `3306`.",
+  "sites_databases.at_port": "Beside the name of a database server: where a program finds it, such as `127.0.0.1` port `5432`.",
   "sites_databases.at_port_or_socket": "The same for MariaDB, which can also be reached through a file, its socket.",
   "sites_databases.application_port": "Only for a site behind which an application of its own runs, below the host and the port that this application needs.",
   "sites_databases.connections": "For a site that only has databases in MariaDB, where each user has a limit of his own.",

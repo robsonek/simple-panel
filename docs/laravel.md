@@ -51,7 +51,7 @@ Point the DNS of the domain to the server first. The site then gets its certific
 
    ```ini
    DB_CONNECTION=mariadb
-   DB_HOST=localhost
+   DB_HOST=127.0.0.1
    DB_PORT=3306
    DB_DATABASE=the name of the database
    DB_USERNAME=its user

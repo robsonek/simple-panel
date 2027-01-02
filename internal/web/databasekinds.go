@@ -85,15 +85,11 @@ func applicationPort(spec api.SiteSpec, list api.DBList, kind api.DatabaseKind) 
 }
 
 // Host and Port are where a program of the site finds the server.
-func (k kindView) Host() string { return hostOf(k.Kind) }
+func (k kindView) Host() string { return databaseHost }
 func (k kindView) Port() string { return portOf(k.Kind) }
 
-func hostOf(kind api.DatabaseKind) string {
-	if kind == api.PostgreSQL { // "localhost" can be ::1, where it does not listen
-		return "127.0.0.1"
-	}
-	return "localhost"
-}
+// databaseHost is where both kinds listen. "localhost" can be ::1, where neither does.
+const databaseHost = "127.0.0.1"
 
 func portOf(kind api.DatabaseKind) string {
 	if kind == api.PostgreSQL {

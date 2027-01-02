@@ -27,12 +27,12 @@ Your application needs these:
 
 | Setting | MariaDB | PostgreSQL |
 |---|---|---|
-| Host | `localhost` | `127.0.0.1` |
+| Host | `127.0.0.1` | `127.0.0.1` |
 | Port | `3306` | `5432` |
 | Socket, only if it asks for one | `/run/mysqld/mysqld.sock` | none |
 | Database, user and password | as the page has shown them | as the page has shown them |
 
-The tab **Databases** has the host and the port below the list. The name and the user are in the row of the database. [Laravel](laravel.md#from-an-empty-site-to-laravel) has the lines for both kinds, and [WordPress](wordpress.md) needs MariaDB.
+The tab **Databases** has the host and the port below the list. The name and the user are in the row of the database. [Laravel](laravel.md#from-an-empty-site-to-laravel) has the lines for both kinds, and [WordPress](wordpress.md) needs MariaDB. For MariaDB, `localhost` works as well: PHP then takes the socket.
 
 **For PostgreSQL, PHP needs an extension.** If the version of the site does not have **pgsql** yet, the tab says so and leads to the page **PHP**, where you add it.
 
