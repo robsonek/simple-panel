@@ -64,11 +64,12 @@
 <li>Jeśli dysk jest już pełny, zobacz <a href="backups.html#the-disk-is-full">Pełny dysk</a>.</li>
 </ol>
 <h2 id="what-takes-space-on-the-disk">Co zajmuje miejsce na dysku <a class="anchor" href="#what-takes-space-on-the-disk" aria-label="Link do: Co zajmuje miejsce na dysku">#</a></h2>
-<p>Strona <strong>Miejsce na dysku</strong> mówi, na ile zajęty jest każdy dysk w tej chwili, i pokazuje, ile zajmuje każda witryna, od największej. Pod nimi są sama MariaDB, kopie zapasowe na tym serwerze i wszystko inne. Do tej strony prowadzą <strong>Pulpit</strong>, <strong>Serwer</strong> i <strong>Witryny</strong>. Zakładka <strong>Przegląd</strong> pokazuje te dane dla jednej witryny.</p>
+<p>Strona <strong>Miejsce na dysku</strong> mówi, na ile zajęty jest każdy dysk w tej chwili, i pokazuje, ile zajmuje każda witryna, od największej. Pod nimi są sama MariaDB, jeśli jest zainstalowana, kopie zapasowe na tym serwerze i wszystko inne. Do tej strony prowadzą <strong>Pulpit</strong>, <strong>Serwer</strong> i <strong>Witryny</strong>. Zakładka <strong>Przegląd</strong> pokazuje te dane dla jednej witryny.</p>
 <p>Za każdym razem, gdy otwierasz lub odświeżasz jedną z tych stron, rozmiary są mierzone na nowo, ale nie częściej niż co minutę. Do końca pomiaru stoi tam ostatnia liczba, a nowa sama zajmuje jej miejsce. Strona mówi, kiedy wszystko policzono, a przy pojedynczej liczbie tylko wtedy, gdy było to wcześniej. Pomiar trwa kilka sekund, a przy setkach tysięcy plików kilka minut, bo panel celowo pracuje powoli, żeby odwiedzający tego nie odczuli. Raz w nocy wszystko jest mierzone bez Twojego udziału. Dzięki temu przy liczbie widać też, o ile się zmieniła: „+1,2 GB w 7 dni”.</p>
 <ul>
 <li><strong>Pliki:</strong> wszystko w katalogu witryny, razem z sesjami i plikami tymczasowymi PHP.</li>
-<li><strong>Bazy danych:</strong> pliki MariaDB. Po usunięciu wierszy nie maleją, więc zakładka <strong>Bazy danych</strong> może pokazywać mniej.</li>
+<li><strong>MariaDB:</strong> pliki baz danych, które witryna ma tam. Po usunięciu wierszy nie maleją, więc zakładka <strong>Bazy danych</strong> może pokazywać mniej.</li>
+<li><strong>PostgreSQL:</strong> wszystko, co ma PostgreSQL tej witryny. To więcej, niż pokazuje zakładka <strong>Bazy danych</strong>: około 40 MB bez żadnych danych i dziennik ostatnich zmian, który może urosnąć do 1 GB i więcej, gdy dużo się zapisuje. Pliki też nie maleją po usunięciu wierszy.</li>
 <li><strong>Logi:</strong> logi serwera WWW i PHP.</li>
 <li><strong>Co najmniej:</strong> czegoś nie udało się policzyć, na przykład dlatego, że witryna zamknęła dostęp do katalogu albo że trwałoby to ponad dziesięć minut.</li>
 <li><strong>Wszystko inne:</strong> to, co według dysku jest zajęte, bez wszystkiego powyżej. To system ze swoimi programami, logami i plikami tymczasowymi oraz to, nad czym pracuje przywracanie kopii. Jeśli tego jest dużo, sprawdź to na serwerze.</li>
@@ -89,9 +90,9 @@
 </ul>
 <p>W panelu nikt nie może zatrzymać operacji, nawet takiej, która czeka. Bez JavaScriptu załaduj stronę ponownie, aby zobaczyć postęp.</p>
 <h2 id="restarting-services">Ponowne uruchamianie usług <a class="anchor" href="#restarting-services" aria-label="Link do: Ponowne uruchamianie usług">#</a></h2>
-<p>Strona <strong>Serwer</strong> pokazuje w części <strong>Usługi</strong> serwer WWW, bazę danych, PHP każdej witryny i inne usługi. PHP wszystkich witryn, w których działa jak zwykle, jest w jednym wierszu, który się rozwija.</p>
+<p>Strona <strong>Serwer</strong> pokazuje w części <strong>Usługi</strong> serwer WWW, PHP każdej witryny i inne usługi, a także MariaDB, gdy jest już zainstalowana. PHP wszystkich witryn, w których działa jak zwykle, jest w jednym wierszu, który się rozwija. Tak samo PostgreSQL witryn, bo każda witryna, która ma w nim <a href="databases.html">bazę danych</a>, ma własny.</p>
 <p><strong>Uruchom ponownie</strong> najpierw mówi, co zostanie przerwane, i zaczyna dopiero po Twoim potwierdzeniu. Potem sprawdza, czy usługa może wystartować z obecnymi plikami, a jeśli nie, zostawia ją działającą. Tylko dla crona nie ma takiego sprawdzenia. Przy usłudze, która nie działa, przycisk nazywa się <strong>Uruchom</strong>. Niczego to nie przerywa, więc zaczyna się od razu. Jeśli usługa sama wróci, zanim operacja się zacznie, zostanie uruchomiona ponownie.</p>
-<p>Ponowne uruchomienie nginx przerywa na chwilę działanie wszystkich witryn i panelu oraz zrywa trwające pobierania. Przy ponownym uruchomieniu PHP żądania tej witryny, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają. Po wdrożeniu nowej wersji projektu nie jest to potrzebne: witryna ma do tego <a href="deployment.html#why-the-reload-comes-last">własne polecenie</a>. Ponowne uruchomienie MariaDB odbiera witrynom bazy danych na kilka sekund. Nie czeka na programy witryn, więc zadanie, które właśnie pracuje, musi sobie z tym poradzić.</p>
+<p>Ponowne uruchomienie nginx przerywa na chwilę działanie wszystkich witryn i panelu oraz zrywa trwające pobierania. Przy ponownym uruchomieniu PHP żądania tej witryny, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają. Po wdrożeniu nowej wersji projektu nie jest to potrzebne: witryna ma do tego <a href="deployment.html#why-the-reload-comes-last">własne polecenie</a>. Ponowne uruchomienie MariaDB odbiera wszystkim witrynom ich bazy w niej na kilka sekund, a ponowne uruchomienie PostgreSQL tylko jednej witrynie, tej, do której należy. Żadne nie czeka na programy witryn, więc zadanie, które właśnie pracuje, musi sobie z tym poradzić.</p>
 <p><a href="redis.html">Redis</a> i <a href="programs.html">programy</a> witryny są na jej zakładkach, a nie na tej liście. Nie ma na niej też SSH ani zapory, bo pomyłka przy nich odcięłaby Ci dostęp.</p>
 <h2 id="restarting-the-server">Ponowne uruchamianie serwera <a class="anchor" href="#restarting-the-server" aria-label="Link do: Ponowne uruchamianie serwera">#</a></h2>
 <p>Niektóre aktualizacje zaczynają działać dopiero po ponownym uruchomieniu serwera. Pulpit mówi, kiedy tak jest. Otwórz stronę <strong>Serwer</strong>, wybierz <strong>Uruchom ponownie serwer</strong> i wpisz kod. Przez minutę lub dwie nie będą dostępne ani witryny, ani panel.</p>
@@ -120,25 +121,31 @@
 <h2 id="what-the-setup-sets">Co ustawia instalator <a class="anchor" href="#what-the-setup-sets" aria-label="Link do: Co ustawia instalator">#</a></h2>
 <ul>
 <li><strong>Zegar:</strong> program ustawia go według czasu z internetu, bo gdy zegar odbiega za bardzo, nikt nie może się zalogować. Jeśli pulpit mówi, że zegar nie jest synchronizowany, wykonaj <code>sudo simple-panel setup</code>: to polecenie znów włącza ten program. Jeśli po dziesięciu minutach nadal tak jest, sieć, w której jest serwer, blokuje synchronizację czasu: chodzi o NTP, port 123 przez UDP. Zapytaj o to swojego dostawcę.</li>
-<li><strong>Pamięć wymiany (swap):</strong> plik <code>/swapfile</code> o wielkości 2 GB pomaga, gdy pamięć się zapełni. Na dysku, na którym zostało mniej niż 6 GB, nie powstaje. Wtedy <a href="backups.html#the-disk-is-full">zwolnij miejsce</a> i uruchom instalator ponownie. Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy i Redisa razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zająć całej i zabrać jej pozostałym.</li>
+<li><strong>Pamięć wymiany (swap):</strong> plik <code>/swapfile</code> o wielkości 2 GB pomaga, gdy pamięć się zapełni. Na dysku, na którym zostało mniej niż 6 GB, nie powstaje. Wtedy <a href="backups.html#the-disk-is-full">zwolnij miejsce</a> i uruchom instalator ponownie. Każda witryna może użyć najwyżej 512 MB pamięci wymiany na swoje PHP, zadania crona, programy, Redisa i PostgreSQL razem i drugie tyle na swoje sesje SSH. Witryna, która chce za dużo pamięci, nie może więc zająć całej i zabrać jej pozostałym.</li>
 <li><strong>Witryna, która chce za dużo pamięci:</strong> system kończy jej program, zamiast kazać czekać wszystkim pozostałym. Bez pamięci wymiany dzieje się to wcześniej. Może wtedy trafić na program, który tylko przez chwilę potrzebuje dużo, na przykład skrypt, który wczytuje cały duży plik: jeśli na serwerze z 2 GB nie działa nic innego, jest miejsce na około 600 MB, a z pamięcią wymiany opisaną wyżej na ponad 1 GB. Może też trafić na program, który zajmuje dużo pamięci od dawna, na przykład duży Redis, choćby co noc podczas kopii zapasowej. Redis i programy uruchamiają się potem same. Zwolnij wtedy miejsce i uruchom instalator ponownie, żeby powstała pamięć wymiany, albo daj serwerowi więcej pamięci.</li>
-<li><strong>Pamięć dla MariaDB:</strong> jedna czwarta pamięci serwera jest na jej dane. Jeśli serwer dostanie więcej pamięci, uruchom potem ponownie MariaDB na stronie <strong>Serwer</strong>.</li>
 <li><strong>Pamięć dla Redisa:</strong> gdy <a href="redis.html">Redis</a> zapisuje dane na dysk, robi to drugi proces, który dzieli pamięć z pierwszym. Dzięki ustawieniu <code>vm.overcommit_memory = 1</code> Linux nigdy nie odmawia jego uruchomienia.</li>
 </ul>
-<p>Jeśli MariaDB ma mieć więcej albo mniej pamięci, wpisz to do własnego pliku <code>/etc/mysql/mariadb.conf.d/99-own.cnf</code> i uruchom ponownie MariaDB na stronie <strong>Serwer</strong>. Panel nigdy nie zmienia tego pliku:</p>
+<h2 id="the-memory-of-the-databases">Pamięć dla baz danych <a class="anchor" href="#the-memory-of-the-databases" aria-label="Link do: Pamięć dla baz danych">#</a></h2>
+<p>Instalator nie instaluje serwera baz danych: MariaDB i PostgreSQL pojawiają się razem z <a href="databases.html">pierwszą bazą</a>, która ich potrzebuje. Każdy z nich trzyma potem część swoich danych w pamięci i dzięki temu działa szybko:</p>
+<ul>
+<li><strong>MariaDB:</strong> do jednej czwartej pamięci serwera. Jeśli serwer dostanie więcej pamięci, uruchom potem ponownie MariaDB na stronie <strong>Serwer</strong>.</li>
+<li><strong>PostgreSQL:</strong> o wiele mniej, bo każda witryna, która ma w nim bazę, ma własny: od 32 MB do 128 MB na każdy, zależnie od wielkości serwera.</li>
+</ul>
+<p>Jeśli ma być więcej albo mniej, wpisz to do własnego pliku, którego panel nigdy nie zmienia. Dla MariaDB jest to <code>/etc/mysql/mariadb.conf.d/99-own.cnf</code>. Potem uruchom ponownie MariaDB na stronie <strong>Serwer</strong>:</p>
 <pre><code class="language-ini">[mariadbd]
 innodb_buffer_pool_size = 2G
 </code></pre>
+<p>O PostgreSQL mówi część <a href="own-settings.html#settings-for-postgresql">Ustawienia PostgreSQL</a>.</p>
 <h2 id="the-time-zone">Strefa czasowa <a class="anchor" href="#the-time-zone" aria-label="Link do: Strefa czasowa">#</a></h2>
 <p>Harmonogramy <a href="cron.html">zadań crona</a> są w strefie czasowej serwera. Strona <strong>Serwer</strong> pokazuje ją w części <strong>Stan</strong>. Aby ją zmienić, wykonaj na serwerze to polecenie, z nazwą taką jak <code>Europe/Warsaw</code> zamiast <code>Area/City</code>:</p>
 <pre><code class="language-sh">sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron
 </code></pre>
-<p><code>timedatectl list-timezones</code> wypisuje wszystkie nazwy. Bez ponownego uruchomienia cron działa dalej w poprzedniej strefie. MariaDB przyjmie nową, gdy następnym razem się uruchomi.</p>
+<p><code>timedatectl list-timezones</code> wypisuje wszystkie nazwy. Bez ponownego uruchomienia cron działa dalej w poprzedniej strefie. MariaDB przyjmie nową, gdy następnym razem się uruchomi. PostgreSQL witryn przyjmie ją w ciągu sześciu godzin i uruchomi się w tym celu ponownie.</p>
 <p>Sam panel pokazuje czas w strefie Twojej przeglądarki, z wyjątkiem czasów zadań crona.</p>
 <h2 id="updates">Aktualizacje <a class="anchor" href="#updates" aria-label="Link do: Aktualizacje">#</a></h2>
 <p>Aktualizacje instalują się same, codziennie, także aktualizacje panelu. Nie musisz nic robić.</p>
 <p>Podczas aktualizacji panelu jego strony są przez kilka sekund niedostępne. Witryny działają dalej. Jeśli nowa wersja zmienia ustawienia PHP, PHP wczytuje je ponownie: żądania, na które właśnie odpowiada, mają do 10 sekund na dokończenie, a nowe przez ten czas czekają.</p>
-<p>Serwer sprawdza co 6 godzin i przed każdą instalacją, czy są aktualizacje. Strona <strong>Serwer</strong> pokazuje w części <strong>Aktualizacje</strong>, co czeka, a <strong>Zainstaluj</strong> instaluje to od razu. Twoje własne zmiany w plikach konfiguracyjnych zostają i nic nigdy nie jest usuwane. Usługi, które używają podmienionego pliku, krótko potem same uruchamiają się ponownie: nginx jest przez chwilę niedostępny, co zrywa pobierania, a PHP daje żądaniom, na które właśnie odpowiada, do 10 sekund na dokończenie. Jeśli usługi nie da się uruchomić ponownie, jej wiersz w części <strong>Usługi</strong> podaje powód, a serwer próbuje jeszcze raz. Jak przebiegła instalacja, mówi strona <strong>Operacje</strong>.</p>
+<p>Serwer sprawdza co 6 godzin i przed każdą instalacją, czy są aktualizacje. Strona <strong>Serwer</strong> pokazuje w części <strong>Aktualizacje</strong>, co czeka, a <strong>Zainstaluj</strong> instaluje to od razu. Twoje własne zmiany w plikach konfiguracyjnych zostają i nic nigdy nie jest usuwane. Usługi, które używają podmienionego pliku, krótko potem same uruchamiają się ponownie: nginx jest przez chwilę niedostępny, co zrywa pobierania, PHP daje żądaniom, na które właśnie odpowiada, do 10 sekund na dokończenie, a PostgreSQL uruchamia się ponownie w jednej witrynie po drugiej. Jeśli usługi nie da się uruchomić ponownie, jej wiersz w części <strong>Usługi</strong> podaje powód, a serwer próbuje jeszcze raz. Jak przebiegła instalacja, mówi strona <strong>Operacje</strong>.</p>
 <p>Wstrzymany pakiet nie jest instalowany: ktoś zablokował go przez <code>apt-mark hold</code> albo trzeba by dla niego usunąć inne. Strona go wymienia.</p>
 <p>Jeśli chcesz wybrać moment, na przykład dlatego, że aktualizacja MariaDB zatrzymuje bazy danych na kilka sekund, rozwiń <strong>Automatyczne aktualizacje</strong> i wybierz <strong>Wyłącz</strong> obok źródła, z którego pochodzi aktualizacja, tutaj MariaDB. Czekają wtedy także aktualizacje bezpieczeństwa z tego źródła, dopóki nie zainstalujesz ich na tej stronie. Aktualizacji bezpieczeństwa samego Debiana nie można w panelu wyłączyć.</p>
 <p>Jeśli na serwerze jest repozytorium dodane przez Ciebie, na przykład Dockera, panel nie aktualizuje jego pakietów automatycznie. Gdy coś z niego czeka, strona pokazuje to jako „Inne repozytoria”, a <strong>Zainstaluj</strong> to instaluje.</p>
@@ -170,11 +177,15 @@ sudo apt-get update &amp;&amp; sudo apt-get install simple-panel
 <td><a href="https://nginx.org">nginx.org</a></td>
 </tr>
 <tr>
-<td>MariaDB</td>
+<td>MariaDB, gdy któraś witryna chciała mieć w niej bazę</td>
 <td><a href="https://mariadb.org">mariadb.org</a></td>
 </tr>
 <tr>
-<td>Redis, gdy ma go któraś witryna</td>
+<td>PostgreSQL, gdy któraś witryna chciała mieć w nim bazę</td>
+<td><a href="https://www.postgresql.org">postgresql.org</a></td>
+</tr>
+<tr>
+<td>Redis, gdy któraś witryna chciała go mieć</td>
 <td><a href="https://packages.redis.io">packages.redis.io</a></td>
 </tr>
 <tr>
@@ -282,6 +293,7 @@ sudo systemctl start simple-panel.socket simple-panel.service
         <li><a href="#the-rules-for-the-network">Reguły sieciowe</a></li>
         <li><a href="#recommendations">Zalecenia</a></li>
         <li><a href="#what-the-setup-sets">Co ustawia instalator</a></li>
+        <li><a href="#the-memory-of-the-databases">Pamięć dla baz danych</a></li>
         <li><a href="#the-time-zone">Strefa czasowa</a></li>
         <li><a href="#updates">Aktualizacje</a></li>
         <li><a href="#files-of-the-panel">Pliki panelu</a></li>
@@ -298,7 +310,7 @@ sudo systemctl start simple-panel.socket simple-panel.service
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

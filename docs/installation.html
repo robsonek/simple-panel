@@ -55,6 +55,7 @@
 <pre><code class="language-sh">sudo apt update &amp;&amp; sudo apt install -y curl &amp;&amp; curl -fsSL https://robsonek.github.io/simple-panel/install.sh | sudo bash
 </code></pre>
 <p>It asks whether this is a fresh Debian 13, then for the domain, which you can leave empty, and for your public SSH key if you have none on the server yet. Whoever starts it is the administrator of the server from then on.</p>
+<p>A database server is not installed yet. MariaDB or PostgreSQL comes with the <a href="databases.html">first database</a> that needs it, and the panel asks before that.</p>
 <p><strong>If it is interrupted, run the same command again.</strong> It goes on where it was. If the server went off while packages were being installed, apt stops and names the command that repairs them: run <code>sudo dpkg --configure -a</code> first.</p>
 <h2 id="what-to-save-at-the-end">What to save at the end <a class="anchor" href="#what-to-save-at-the-end" aria-label="Link to: What to save at the end">#</a></h2>
 <p>The end of the setup shows these once. Copy them into your password manager before you close the window:</p>
@@ -170,7 +171,7 @@ cmp &quot;dist/$package&quot; &quot;../$package&quot;
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

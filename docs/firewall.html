@@ -64,15 +64,15 @@
 <td>websites with HTTP/3</td>
 </tr>
 <tr>
-<td>3306/tcp, only while a database has <a href="databases.html#direct-access">direct access</a>, and only for its addresses</td>
-<td>databases</td>
+<td>3306/tcp, and a port of its own for the PostgreSQL of each site, only while a database there has <a href="databases.html#direct-access">direct access</a>, and only for its addresses</td>
+<td>MariaDB, PostgreSQL</td>
 </tr>
 </tbody>
 </table>
 </div>
 <p>They are under <strong>Ports of the server</strong> and cannot be closed there, but you can choose <a href="firewall.html#who-reaches-ssh">who reaches SSH</a>. The row of the databases names the sites whose tab <strong>Databases</strong> opens and closes that port. If one of them is not <strong>Open</strong>, the line below it says what to do, or leads to where the reason is.</p>
 <h2 id="opening-a-port">Opening a port <a class="anchor" href="#opening-a-port" aria-label="Link to: Opening a port">#</a></h2>
-<p>You only need this for a program of your own that others are to reach directly. A program behind a <a href="sites.html#a-reverse-proxy">reverse proxy</a> needs no port, and neither does a database that you <a href="databases.html#using-a-database-program-on-your-computer">reach over SSH</a>. For <a href="databases.html#direct-access">direct access</a> to a database, the panel opens port 3306 by itself, only for the addresses of that access, so it is refused here.</p>
+<p>You only need this for a program of your own that others are to reach directly. A program behind a <a href="sites.html#a-reverse-proxy">reverse proxy</a> needs no port, and neither does a database that you <a href="databases.html#using-a-database-program-on-your-computer">reach over SSH</a>. For <a href="databases.html#direct-access">direct access</a> to a database, the panel opens the port by itself, only for the addresses of that access, so it is refused here.</p>
 <ol>
 <li>Choose <strong>Open a port</strong> on the page <strong>Firewall</strong>, and enter the port and the protocol. Most programs use TCP.</li>
 <li>Say under <strong>Who can reach it</strong> who is to connect: <strong>Only these addresses</strong>, one or more, for example <code>192.0.2.7</code> or <code>198.51.100.0/24</code>, or <strong>Everybody on the internet</strong>. Your own address is there as a proposal.</li>
@@ -175,7 +175,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

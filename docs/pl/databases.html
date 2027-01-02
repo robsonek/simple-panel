@@ -40,11 +40,49 @@
 <main id="main">
 <p class="about"><a href="../../docs/databases.html">Przeczytaj tę stronę po angielsku</a></p>
 <h1 id="databases">Bazy danych</h1>
-<p>Bazy danych to MariaDB. Każda należy do witryny i ma własnego użytkownika. Kopie zapasowe, przywracanie i usuwanie obejmują ją razem z witryną.</p>
+<p>Witryna może mieć bazy danych w MariaDB i w PostgreSQL. Każda ma własnego użytkownika. Kopie zapasowe, przywracanie i usuwanie obejmują ją razem z witryną.</p>
+<h2 id="mariadb-or-postgresql">MariaDB czy PostgreSQL <a class="anchor" href="#mariadb-or-postgresql" aria-label="Link do: MariaDB czy PostgreSQL">#</a></h2>
+<p>Dla WordPressa i większości aplikacji PHP wybierz MariaDB. PostgreSQL wybierz tylko wtedy, gdy aplikacja go wymaga albo zalecają go jej autorzy. Panel nie potrafi zamienić bazy jednego rodzaju na drugi, więc wybierz, zanim ją wypełnisz.</p>
+<p>Na początku na serwerze nie ma żadnego z tych dwóch programów. Panel pyta o instalację, gdy potrzebuje go pierwsza baza danych. Potem program zostaje na serwerze i jest aktualizowany jak wszystko inne.</p>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th></th>
+<th>MariaDB</th>
+<th>PostgreSQL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ile ich jest</td>
+<td>jedna dla wszystkich witryn</td>
+<td>osobny dla każdej witryny, która ma w nim bazę</td>
+</tr>
+<tr>
+<td>Na dysku, bez żadnych danych</td>
+<td>około 400 MB</td>
+<td>około 120 MB i jeszcze 40 MB na każdą taką witrynę</td>
+</tr>
+<tr>
+<td>W pamięci, gdy nikt nie korzysta</td>
+<td>około 200 MB</td>
+<td>około 20 MB na każdą taką witrynę</td>
+</tr>
+<tr>
+<td>Przy przeciążeniu przez jedną witrynę</td>
+<td>mogą czekać też inne</td>
+<td>czeka tylko ona sama</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h2 id="creating-a-database">Tworzenie bazy danych <a class="anchor" href="#creating-a-database" aria-label="Link do: Tworzenie bazy danych">#</a></h2>
 <ol>
 <li>Otwórz witrynę i przejdź do zakładki <strong>Bazy danych</strong>.</li>
-<li>Rozwiń <strong>Dodaj bazę danych</strong>, jeśli jest zwinięte, wpisz nazwę i użytkownika i wybierz <strong>Utwórz</strong>. Dozwolone są małe litery, cyfry i <code>_</code>, a na początku musi być litera.</li>
+<li>Rozwiń <strong>Dodaj bazę danych</strong>, jeśli jest zwinięte, i wybierz <strong>Rodzaj</strong>.</li>
+<li>Wpisz nazwę i użytkownika i wybierz <strong>Utwórz</strong>. Dozwolone są małe litery, cyfry i <code>_</code>, a na początku musi być litera. Ta sama nazwa może być na serwerze tylko raz, niezależnie od rodzaju.</li>
+<li>Jeśli na serwerze nie ma jeszcze MariaDB albo PostgreSQL, następna strona o to pyta. Wybierz <strong>Zainstaluj MariaDB</strong> albo <strong>Zainstaluj PostgreSQL</strong>. Trwa to około minuty, a witryny działają dalej. Potem na stronie operacji wybierz <strong>Utwórz bazę danych</strong>: formularz jest już wypełniony, więc wystarczy jeszcze raz wybrać <strong>Utwórz</strong>.</li>
 <li>Od razu skopiuj hasło. Panel go nie przechowuje i pokazuje je tylko na tej stronie.</li>
 </ol>
 <p>Twoja aplikacja potrzebuje tych danych:</p>
@@ -53,73 +91,133 @@
 <thead>
 <tr>
 <th>Ustawienie</th>
-<th>Wartość</th>
+<th>MariaDB</th>
+<th>PostgreSQL</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Host</td>
-<td><code>localhost</code></td>
+<td><code>127.0.0.1</code></td>
+<td><code>127.0.0.1</code></td>
 </tr>
 <tr>
 <td>Port</td>
 <td><code>3306</code></td>
+<td><code>5432</code></td>
 </tr>
 <tr>
 <td>Gniazdo (socket), tylko jeśli aplikacja o nie pyta</td>
 <td><code>/run/mysqld/mysqld.sock</code></td>
+<td>brak</td>
 </tr>
 <tr>
 <td>Baza danych, użytkownik i hasło</td>
+<td>takie, jak pokazała strona</td>
 <td>takie, jak pokazała strona</td>
 </tr>
 </tbody>
 </table>
 </div>
-<p>Zakładka <strong>Bazy danych</strong> pokazuje host, port i gniazdo pod listą. Nazwa i użytkownik są w wierszu bazy danych.</p>
-<p>Użytkownik może w tej bazie wszystko, a poza nią nic. Witryna może mieć 20 baz danych.</p>
+<p>Zakładka <strong>Bazy danych</strong> pokazuje host i port pod listą. Nazwa i użytkownik są w wierszu bazy danych. Strona <a href="laravel.html#from-an-empty-site-to-laravel">Laravel</a> ma gotowe wiersze dla obu rodzajów, a <a href="wordpress.html">WordPress</a> potrzebuje MariaDB. Przy MariaDB działa też <code>localhost</code>: PHP łączy się wtedy przez gniazdo.</p>
+<p><strong>Dla PostgreSQL PHP potrzebuje rozszerzenia.</strong> Jeśli wersja PHP tej witryny nie ma jeszcze <strong>pgsql</strong>, zakładka o tym mówi i prowadzi na stronę <strong>PHP</strong>, gdzie je dodasz.</p>
+<p><strong>Dla aplikacji za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a> PostgreSQL ma inny port.</strong> Taka aplikacja jest osobną usługą, a nie częścią witryny, więc port 5432 jej tam nie zaprowadzi. Weź port, który pokazuje zakładka. Po przywróceniu na innym serwerze jest on inny.</p>
+<p>Użytkownik może w tej bazie wszystko, a poza nią nic. Witryna może mieć 20 baz danych, licząc oba rodzaje razem.</p>
+<h3 id="extensions-of-postgresql">Rozszerzenia PostgreSQL <a class="anchor" href="#extensions-of-postgresql" aria-label="Link do: Rozszerzenia PostgreSQL">#</a></h3>
+<p>Użytkownik bazy może dodawać te, które sam PostgreSQL uznaje za bezpieczne, na przykład <code>citext</code>, <code>hstore</code>, <code>pg_trgm</code>, <code>pgcrypto</code>, <code>unaccent</code> i <code>uuid-ossp</code>. Większość aplikacji robi to sama. Nie ma tu rozszerzeń, które nie należą do samego PostgreSQL, takich jak PostGIS i pgvector.</p>
+<p>Przez SSH witryna może też być użytkownikiem <code>postgres</code>, czyli administratorem swojego PostgreSQL. Nie dodawaj w ten sposób niczego do bazy danych, na przykład rozszerzenia <code>dblink</code>: byłoby w kopiach zapasowych, ale takiej bazy panel nie umiałby przywrócić.</p>
 <h2 id="a-lost-password">Utracone hasło <a class="anchor" href="#a-lost-password" aria-label="Link do: Utracone hasło">#</a></h2>
 <p>Wybierz <strong>Nowe hasło</strong> obok bazy danych. Programy ze starym hasłem od razu tracą połączenie, więc zaraz potem wpisz nowe w ich konfiguracji.</p>
 <h2 id="copying-data">Kopiowanie danych <a class="anchor" href="#copying-data" aria-label="Link do: Kopiowanie danych">#</a></h2>
-<p>Zaloguj się poleceniem z zakładki <strong>SSH</strong> tej witryny. W poleceniach poniżej wpisz użytkownika bazy danych zamiast <code>USER</code>, a jej nazwę zamiast <code>DATABASE</code>. To polecenie zapisuje bazę danych do pliku:</p>
+<p>Zaloguj się poleceniem z zakładki <strong>SSH</strong> tej witryny. Pierwsze z poleceń poniżej zapisuje bazę danych do pliku, a drugie wczytuje taki plik, na przykład z witryny, którą tu przenosisz. Zamiast <code>USER</code> wpisz użytkownika bazy danych, a zamiast <code>DATABASE</code> jej nazwę. Dla MariaDB:</p>
 <pre><code class="language-sh">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
+mariadb -u USER -p DATABASE &lt; dump.sql
 </code></pre>
-<p>A to wczytuje taki plik, na przykład z witryny, którą tu przenosisz:</p>
-<pre><code class="language-sh">mariadb -u USER -p DATABASE &lt; dump.sql
+<p>Dla PostgreSQL:</p>
+<pre><code class="language-sh">pg_dump --clean --if-exists --no-owner -h 127.0.0.1 -U USER DATABASE &gt; dump.sql
+psql -h 127.0.0.1 -U USER DATABASE &lt; dump.sql
 </code></pre>
-<p>Oba polecenia pytają o hasło bazy danych. Plik skopiuj przez SFTP, a potem go usuń. Nigdy nie umieszczaj go w katalogu publicznym.</p>
+<p>Każde pyta o hasło bazy danych. Plik skopiuj przez SFTP, a potem go usuń. Nigdy nie umieszczaj go w katalogu publicznym.</p>
 <h2 id="using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze <a class="anchor" href="#using-a-database-program-on-your-computer" aria-label="Link do: Program do baz danych na Twoim komputerze">#</a></h2>
-<p>Program na Twoim komputerze łączy się z MariaDB przez SSH, z dowolnego adresu i z Twoim kluczem. To najbezpieczniejszy sposób, więc <a href="databases.html#direct-access">bezpośredni dostęp</a> wybierz tylko dla programu, który tego nie potrafi.</p>
+<p>Program na Twoim komputerze łączy się z Twoimi bazami danych przez SSH, z dowolnego adresu i z Twoim kluczem. To najbezpieczniejszy sposób, więc <a href="databases.html#direct-access">bezpośredni dostęp</a> wybierz tylko dla programu, który tego nie potrafi.</p>
 <ol>
 <li>Dodaj swój klucz na zakładce <strong>SSH</strong> tej witryny, jeśli jeszcze go tam nie ma.</li>
-<li>Na zakładce <strong>Bazy danych</strong> rozwiń <strong>Program do baz danych</strong> w części <strong>Przez SSH</strong>. Są tam wartości, o które pytają programy takie jak TablePlus, DBeaver, HeidiSQL i MySQL Workbench, a przy każdej przycisk, który ją kopiuje.</li>
-<li>Wartości pod „SSH” wpisz tam, gdzie program pyta o połączenie SSH, i wskaż tam swój klucz prywatny, czyli plik bez <code>.pub</code>. W TablePlus wybierz „Over SSH” i zaznacz „Use SSH key”. W DBeaver wybierz znak plusa, a potem „SSH”. W HeidiSQL otwórz zakładkę „SSH tunnel” i zaznacz „Use SSH tunnel”. W MySQL Workbench wybierz metodę połączenia „Standard TCP/IP over SSH”. Nie ma tam pola na port SSH: jeśli nie jest to 22, dopisz go po serwerze, na przykład <code>panel.example.com:2222</code>.</li>
-<li>Wartości pod „Baza danych” wpisz w zwykłych polach połączenia, razem z hasłem użytkownika bazy danych. Serwerem jest tam <code>127.0.0.1</code>: <code>localhost</code> zostanie odrzucony.</li>
+<li>Na zakładce <strong>Bazy danych</strong> rozwiń <strong>Program do baz danych</strong> w części <strong>Przez SSH</strong>. Są tam wartości, o które pytają programy takie jak TablePlus, DBeaver, HeidiSQL, MySQL Workbench i pgAdmin, a przy każdej przycisk, który ją kopiuje.</li>
+<li>Wartości pod „SSH” wpisz tam, gdzie program pyta o połączenie SSH, i wskaż tam swój klucz prywatny, czyli plik bez <code>.pub</code>. W TablePlus wybierz „Over SSH” i zaznacz „Use SSH key”. W DBeaver wybierz znak plusa, a potem „SSH”. W HeidiSQL otwórz zakładkę „SSH tunnel” i zaznacz „Use SSH tunnel”. W MySQL Workbench wybierz metodę połączenia „Standard TCP/IP over SSH”. Nie ma tam pola na port SSH: jeśli nie jest to 22, dopisz go po serwerze, na przykład <code>panel.example.com:2222</code>. W pgAdmin otwórz zakładkę „SSH Tunnel”.</li>
+<li>Wartości pod „MariaDB” albo „PostgreSQL” wpisz w zwykłych polach połączenia, razem z hasłem użytkownika bazy danych. Serwerem jest tam <code>127.0.0.1</code>: <code>localhost</code> zostanie odrzucony.</li>
 </ol>
-<p>Jeśli Twój program nie ma pól dla SSH, rozwiń <strong>Inny program</strong>, skopiuj polecenie, wykonaj je na swoim komputerze i nie przerywaj go. Potem połącz program z <code>127.0.0.1</code>, port <code>3307</code>, używając użytkownika i hasła bazy danych.</p>
+<p>Jeśli Twój program nie ma pól dla SSH, rozwiń <strong>Inny program</strong>, skopiuj polecenie, wykonaj je na swoim komputerze i nie przerywaj go. Potem połącz program z <code>127.0.0.1</code> i portem, który jest pod poleceniem: <code>3307</code> dla MariaDB i <code>5433</code> dla PostgreSQL. Użytkownik i hasło są te same, co w bazie danych.</p>
 <h2 id="direct-access">Bezpośredni dostęp <a class="anchor" href="#direct-access" aria-label="Link do: Bezpośredni dostęp">#</a></h2>
 <p>Inny serwer albo program, który nie potrafi łączyć się przez SSH, może połączyć się z bazą danych bez niego, z podanych adresów:</p>
 <ol>
 <li>Na zakładce <strong>Bazy danych</strong> wybierz <strong>Włącz</strong> obok bazy danych w części <strong>Bezpośredni dostęp</strong>.</li>
 <li>Wpisz adresy. Ten, z którego teraz korzystasz, już tam jest. Adres domowego łącza często się zmienia: wtedy łącz się przez SSH.</li>
 <li>Wybierz, co wolno. <strong>Tylko czytać</strong> wystarczy do raportów i do przeglądania.</li>
-<li>Wybierz <strong>Dalej</strong>. Następna strona mówi, co się stanie, i prosi o kod. Jeśli żadna baza danych nie miała dotąd bezpośredniego dostępu, MariaDB zostanie uruchomiona ponownie i przez kilka sekund żadna witryna na serwerze nie połączy się ze swoją bazą.</li>
+<li>Wybierz <strong>Dalej</strong>. Następna strona mówi, co się stanie, i prosi o kod. Przy pierwszej bazie, którą otwierasz, trzeba ponownie uruchomić MariaDB albo PostgreSQL tej witryny, zobacz <a href="databases.html#what-differs-between-the-two">niżej</a>.</li>
 <li>Od razu skopiuj hasło. Jest pokazywane tylko raz, przy pierwszym włączeniu, i nie zmienia się, gdy wyłączysz dostęp i włączysz go ponownie. Jeśli hasło może znać ktoś inny, wybierz <strong>Nowe hasło</strong>, zanim włączysz dostęp ponownie: działa to także wtedy, gdy jest wyłączony. Użytkownik to nazwa bazy danych z dopiskiem <code>-remote</code>. Użytkownik i hasło aplikacji się nie zmieniają.</li>
-<li>Wpisz wartości w programie: są pod przyciskiem <strong>Zmień</strong> w wierszu bazy danych, a przy każdej jest przycisk, który ją kopiuje. Włącz w programie SSL, bo bez tego MariaDB odrzuca każdego. W DBeaver i HeidiSQL jest na początku wyłączone: oba mają w ustawieniach połączenia zakładkę „SSL”.</li>
+<li>Wpisz wartości w programie: są pod przyciskiem <strong>Zmień</strong> w wierszu bazy danych, a przy każdej jest przycisk, który ją kopiuje. Włącz w programie SSL, bo bez tego nikt nie uzyska dostępu. W DBeaver i HeidiSQL jest na początku wyłączone: oba mają w ustawieniach połączenia zakładkę „SSL”.</li>
 </ol>
+<p>Aby zmienić adresy, wybierz <strong>Zmień</strong> obok bazy danych. Są tam też <strong>Nowe hasło</strong> i <strong>Wyłącz</strong>. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie.</p>
 <p>Co warto wiedzieć:</p>
 <ul>
-<li><strong>Potrzebna jest zapora.</strong> Tylko ona chroni przed połączeniami z innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty. Tak samo jest, gdy panel nie może sprawdzić zapory: w wierszu jest wtedy <strong>Zamknięty</strong> wraz z powodem. Jeśli jest tam <strong>Nie wiadomo</strong>, reguła, którą ktoś dodał przez <code>ufw</code>, może wpuszczać na port 3306 także innych: jest na stronie <strong>Zapora</strong> w części <strong>Inne reguły</strong>.</li>
+<li><strong>Potrzebna jest zapora.</strong> Tylko ona chroni przed połączeniami z innych adresów. Dopóki jest wyłączona albo wpuszcza wszystkich, bezpośredni dostęp jest zamknięty. Gdy to naprawisz, otworzy się sam w ciągu minuty. Tak samo jest, gdy panel nie może sprawdzić zapory: w wierszu jest wtedy <strong>Zamknięty</strong> wraz z powodem. Jeśli jest tam <strong>Nie wiadomo</strong>, reguła, którą ktoś dodał przez <code>ufw</code>, może wpuszczać na ten port także innych: jest na stronie <strong>Zapora</strong> w części <strong>Inne reguły</strong>.</li>
 <li><strong>Program może sprawdzać serwer.</strong> Samo SSL chroni przed podsłuchem, ale nie zauważy, jeśli ktoś podszyje się pod Twój serwer. Zobacz <a href="databases.html#checking-the-certificate">Sprawdzanie certyfikatu</a>.</li>
-<li><strong>Adresy są wspólne dla wszystkich baz danych.</strong> Każda może mieć najwyżej 32 adresy i sieci, a wszystkie razem 100. Zapora wie tylko, kto może połączyć się z MariaDB, a nie z którą bazą. Kto może korzystać z jednej bazy, wejdzie więc też do każdej innej z bezpośrednim dostępem, do której zna hasło. Z MariaDB łączy się też każda witryna na tym serwerze. Usunięcie adresu z listy nie wystarczy więc, jeśli ktoś ma stracić dostęp na dobre: wybierz potem <strong>Nowe hasło</strong>.</li>
 <li><strong>Działa także wtedy, gdy witryna jest wyłączona.</strong> Aby zamknąć też ten dostęp, wybierz <strong>Wyłącz</strong> obok bazy danych.</li>
 <li><strong>Dowiesz się, gdy nie działa.</strong> Jeśli przez dłużej niż minutę lub dwie nikt nie może się połączyć, choć dostęp jest włączony, albo ktoś może nadal go mieć, choć jest wyłączony, zobaczysz to na stronie <strong>Pulpit</strong> i dostaniesz <a href="notifications.html">maila</a>.</li>
 <li><strong>Witryna może zobaczyć, kto się łączy.</strong> Wyzwalacz w bazie danych może zapisać, z jakiego adresu ktoś coś zmienił. Może to zrobić także ten, kto włamie się do witryny.</li>
-<li><strong>To, co powstało przez ten dostęp, potrzebuje jego praw.</strong> Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić dostępu na <strong>Tylko czytać</strong>: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.</li>
 </ul>
-<p>Aby zmienić adresy, wybierz <strong>Zmień</strong> obok bazy danych. Są tam też <strong>Nowe hasło</strong> i <strong>Wyłącz</strong>. Jeśli ktoś coś przez to traci, jego połączenia zostają przerwane. Razem z nimi mogą się przerwać połączenia innych, także z innymi bazami danych, ale oni od razu połączą się ponownie. Połączony może zostać tylko adres, który jest jeszcze na liście innej bazy danych: takie połączenie też przerywa <strong>Nowe hasło</strong>.</p>
+<h3 id="what-differs-between-the-two">Czym się różnią <a class="anchor" href="#what-differs-between-the-two" aria-label="Link do: Czym się różnią">#</a></h3>
+<div class="table-box">
+<table class="table">
+<thead>
+<tr>
+<th></th>
+<th>MariaDB</th>
+<th>PostgreSQL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Port</td>
+<td>3306 dla wszystkich witryn</td>
+<td>inny dla każdej witryny. Jest pod przyciskiem <strong>Zmień</strong></td>
+</tr>
+<tr>
+<td>Gdy otwierasz pierwszą bazę</td>
+<td>MariaDB uruchamia się ponownie i przez kilka sekund żadna witryna na serwerze nie połączy się ze swoją bazą</td>
+<td>ponownie uruchamia się tylko PostgreSQL tej witryny, a inne witryny tego nie zauważą</td>
+</tr>
+<tr>
+<td>Gdy zamykasz ostatnią</td>
+<td>nic nie uruchamia się ponownie</td>
+<td>PostgreSQL tej witryny jeszcze raz uruchamia się ponownie</td>
+</tr>
+<tr>
+<td>Dokąd prowadzi wpisany adres</td>
+<td>do logowania w każdej bazie z bezpośrednim dostępem</td>
+<td>tylko do bazy, przy której go wpisano</td>
+</tr>
+<tr>
+<td>Ile adresów i sieci</td>
+<td>32 dla jednej bazy i 100 na całym serwerze</td>
+<td>32 dla jednej bazy i 100 w całej witrynie</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>W MariaDB:</p>
+<ul>
+<li><strong>Gdy ktoś ma stracić dostęp na dobre, wybierz też Nowe hasło.</strong> Usunięcie jego adresu z listy nie wystarczy: może on być jeszcze na liście innej bazy danych, a z MariaDB łączy się też każda witryna na tym serwerze.</li>
+<li><strong>To, co powstało przez bezpośredni dostęp, potrzebuje jego praw.</strong> Dotyczy to widoków, wyzwalaczy, procedur i zdarzeń. Dopóki istnieją, nie można zmienić dostępu na <strong>Tylko czytać</strong>: operacja podaje ich nazwy. Najpierw utwórz je ponownie jako użytkownik aplikacji.</li>
+</ul>
+<p>W PostgreSQL:</p>
+<ul>
+<li><strong>Tylko czytać pokazuje każdy wiersz.</strong> Tak jest też w tabelach z regułami dla wierszy, które aplikacja mogła utworzyć celowo: nie dawaj tego dostępu nikomu, kto nie może widzieć wszystkiego. Funkcja aplikacji, która sama coś zmienia (<code>SECURITY DEFINER</code>), nadal to robi.</li>
+<li><strong>Witryna może otworzyć swój PostgreSQL szerzej.</strong> Kto się do niej włamie, może wpuścić do niego innych, także bez hasła, ale tylko z wpisanych przez Ciebie adresów i tylko do danych tej witryny.</li>
+<li><strong>Port należy do tej witryny na tym serwerze.</strong> Po przywróceniu na innym serwerze albo po przywróceniu usuniętej witryny bezpośredni dostęp jest wyłączony. Gdy go znowu włączysz, port, hasło i certyfikat będą inne, więc wpisz je w programach od nowa.</li>
+</ul>
 <h3 id="checking-the-certificate">Sprawdzanie certyfikatu <a class="anchor" href="#checking-the-certificate" aria-label="Link do: Sprawdzanie certyfikatu">#</a></h3>
-<p>Panel tworzy dla MariaDB certyfikat, który nie zmienia się przez dziesięć lat. Program, który go zna, łączy się tylko z Twoim serwerem:</p>
+<p>Panel tworzy certyfikat, który nie zmienia się przez dziesięć lat: jeden dla MariaDB i po jednym dla PostgreSQL każdej witryny. Program, który go zna, łączy się tylko z Twoim serwerem:</p>
 <ol>
 <li>Pod przyciskiem <strong>Zmień</strong> w wierszu bazy danych wybierz <strong>Pobierz</strong> obok <strong>Certyfikat CA</strong>. W tym pliku nie ma nic tajnego.</li>
 <li>Wskaż ten plik w programie i włącz w nim sprawdzanie. Wskaż go tylko w programie: Twój komputer nie musi mu ufać.</li>
@@ -155,6 +253,16 @@
 <td>„Require and Verify CA” w polu „Use SSL”</td>
 </tr>
 <tr>
+<td>pgAdmin</td>
+<td>„Root certificate” na zakładce „Parameters”</td>
+<td>„verify-ca” w polu „SSL mode”</td>
+</tr>
+<tr>
+<td><code>psql</code> w wierszu poleceń</td>
+<td><code>sslrootcert=simple-panel-ca.pem</code></td>
+<td><code>sslmode=verify-ca</code></td>
+</tr>
+<tr>
 <td><code>mariadb</code> w wierszu poleceń</td>
 <td><code>--ssl-ca=simple-panel-ca.pem</code></td>
 <td><code>--ssl-verify-server-cert</code></td>
@@ -166,26 +274,38 @@
 <p>Panel tworzy nowy certyfikat na miesiąc przed końcem ważności starego, gdy panel dostaje inną domenę, gdy bez domeny zmienia się główny adres serwera albo gdy serwer został zainstalowany od nowa. Pobierz go wtedy ponownie. Jeśli obok <strong>Certyfikat CA</strong> jest napisane, że będzie dostępny po następnym uruchomieniu MariaDB, to MariaDB używa jeszcze własnego certyfikatu, który zmienia się przy każdym uruchomieniu: tak jest, gdy bezpośredni dostęp był włączony, zanim panel miał wersję 0.8.1. MariaDB możesz uruchomić ponownie na stronie <strong>Serwer</strong>, gdy będzie Ci to pasować.</p>
 <p>Klient <code>mariadb</code> od wersji 11.4 sprawdza serwer za pomocą hasła także bez tego pliku.</p>
 <h2 id="other-databases">Inne bazy danych <a class="anchor" href="#other-databases" aria-label="Link do: Inne bazy danych">#</a></h2>
-<p>Panel zarządza tylko MariaDB. Aplikacja może jednak używać innej bazy danych, na przykład PostgreSQL, który instalujesz na tym serwerze, albo bazy na osobnym serwerze. Nowa witryna na początku nie może się z nią połączyć i dostaje „Connection refused”, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. Przy PostgreSQL pojawia się wtedy pytanie „Is the server running on that host and accepting TCP/IP connections?”, chociaż serwer bazy działa. Zezwól na to połączenie na zakładce <strong>Sieć</strong> tej witryny:</p>
+<p>Aplikacja może też używać bazy danych, którą panel nie zarządza, na przykład MongoDB na tym serwerze albo PostgreSQL na osobnym serwerze. Nowa witryna na początku nie może się z nią połączyć i dostaje „Connection refused”, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. Zezwól na to połączenie na zakładce <strong>Sieć</strong> tej witryny:</p>
 <ul>
-<li><strong>Na tym serwerze:</strong> port tej bazy, na przykład 5432.</li>
+<li><strong>Na tym serwerze:</strong> port tej bazy, na przykład 27017.</li>
 <li><strong>W kontenerze na tym serwerze:</strong> port, który publikuje kontener, a w aplikacji <code>127.0.0.1</code> jako host. Publiczny adres serwera do tego nie działa.</li>
 <li><strong>Na innym serwerze w sieci prywatnej:</strong> jego adres i port. Adresy Tailscale, z <code>100.64.0.0/10</code>, też liczą się jako sieć prywatna.</li>
 </ul>
 <p>Baza danych w internecie niczego nie wymaga.</p>
-<p>Jeśli włączysz silnik MariaDB, który łączy się z innymi serwerami, taki jak FEDERATED, CONNECT albo SPIDER, każda witryna z bazą danych może przez niego połączyć się ze wszystkim, z czym łączy się MariaDB. Te silniki są wyłączone, dopóki ich nie włączysz.</p>
+<h3 id="a-postgresql-or-mariadb-of-your-own-on-this-server">Własny PostgreSQL albo MariaDB na tym serwerze <a class="anchor" href="#a-postgresql-or-mariadb-of-your-own-on-this-server" aria-label="Link do: Własny PostgreSQL albo MariaDB na tym serwerze">#</a></h3>
+<p>Panel nigdy ich nie rusza. Umieść je w kontenerze, bo wtedy panel nadal może zainstalować swoje:</p>
+<ul>
+<li><strong>PostgreSQL w kontenerze:</strong> opublikuj go pod <code>127.0.0.1</code> na innym porcie niż 5432, na przykład 5433, i zezwól na ten port na zakładce <strong>Sieć</strong>. Przy porcie 5432 witryna ma albo ten wyjątek, albo bazy danych w PostgreSQL panelu, a panel odmawia drugiej z tych rzeczy: witryna z taką bazą pod <code>127.0.0.1</code> z tym portem zawsze trafia do swojego.</li>
+<li><strong>MariaDB albo MySQL w kontenerze:</strong> opublikuj je na innym porcie niż 3306, na przykład 3307, i zezwól na ten port. Port 3306 jest dla MariaDB panelu, której nie można zainstalować, dopóki zajmuje go coś innego.</li>
+<li><strong>Z pakietów:</strong> panel nie instaluje wtedy obok swojego serwera tego samego rodzaju, dla żadnej witryny, i podaje nazwę pakietu, który w tym przeszkadza.</li>
+</ul>
+<h3 id="engines-of-mariadb-that-connect-to-other-servers">Silniki MariaDB, które łączą się z innymi serwerami <a class="anchor" href="#engines-of-mariadb-that-connect-to-other-servers" aria-label="Link do: Silniki MariaDB, które łączą się z innymi serwerami">#</a></h3>
+<p>Jeśli włączysz któryś z nich, na przykład FEDERATED, CONNECT albo SPIDER, każda witryna z bazą danych w MariaDB może przez niego połączyć się ze wszystkim, z czym łączy się MariaDB. Te silniki są wyłączone, dopóki ich nie włączysz.</p>
 <h2 id="deleting-a-database">Usuwanie bazy danych <a class="anchor" href="#deleting-a-database" aria-label="Link do: Usuwanie bazy danych">#</a></h2>
 <p>Rozwiń <strong>Usuń bazę danych</strong> pod listą, wybierz bazę, wpisz jej nazwę i wybierz <strong>Dalej</strong>. Następna strona mówi, co przepadnie, i prosi o kod. To usuwa bazę danych ze wszystkimi danymi i jej użytkownika. Wszystko, co nadal jej używa, pokazuje od tej pory błędy, więc najpierw usuń ją z konfiguracji aplikacji. To, co było w niej przy ostatniej kopii zapasowej witryny, można <a href="backups.html#restoring-a-site">przywrócić</a>, dopóki ta kopia jest przechowywana.</p>
+<p>Gdy usuniesz ostatnią bazę danych witryny w PostgreSQL, znika też jej PostgreSQL, chyba że witryna utworzyła w nim inne bazy, których panel nie ma na liście. MariaDB i programy PostgreSQL zostają na serwerze.</p>
 <h2 id="if-a-database-does-not-work">Gdy baza danych nie działa <a class="anchor" href="#if-a-database-does-not-work" aria-label="Link do: Gdy baza danych nie działa">#</a></h2>
 <ul>
-<li><strong>„Access denied”:</strong> użytkownik, hasło albo nazwa w konfiguracji aplikacji są błędne.</li>
-<li><strong>„Can't connect” z innego adresu:</strong> adresu nie ma na liście w części <strong>Bezpośredni dostęp</strong> albo się zmienił. Jeśli coś jest nie tak na serwerze, mówi o tym wiersz tej bazy danych, także gdy zapora nie ma reguł dla IPv6: wpisz wtedy adres IPv4.</li>
-<li><strong>„Access denied” z innego adresu:</strong> w programie wyłączone jest SSL albo użytkownik lub hasło są błędne. Nazwa użytkownika kończy się na <code>-remote</code>. Jeśli komunikat mówi, że konto jest zablokowane, wyłączony jest bezpośredni dostęp albo zapora.</li>
-<li><strong>„Too many connections”:</strong> zakładka mówi, ile połączeń może mieć naraz każdy użytkownik. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej, a bezpośredni dostęp liczy się jako jeszcze jedna. PHP potrzebuje zwykle po jednym połączeniu na każde jednoczesne żądanie.</li>
-<li><strong>MariaDB nie odpowiada:</strong> strona <strong>Serwer</strong> mówi, czy MariaDB działa, i pozwala ją uruchomić. Jeśli działa, może być tylko zajęta: załaduj zakładkę ponownie po minucie.</li>
+<li><strong>„Access denied” albo „password authentication failed”:</strong> użytkownik, hasło albo nazwa w konfiguracji aplikacji są błędne.</li>
+<li><strong>„could not find driver”:</strong> PHP tej witryny nie ma rozszerzenia <strong>pgsql</strong>. Dodaj je na stronie <strong>PHP</strong>.</li>
+<li><strong>„Connection refused” pod <code>127.0.0.1</code> z portem 5432:</strong> witryna nie ma bazy danych w PostgreSQL albo jej PostgreSQL nie działa. Aplikacja za odwrotnym proxy potrzebuje innego portu, który pokazuje zakładka.</li>
+<li><strong>„Can't connect”, „Connection refused” albo przekroczony czas z innego adresu:</strong> adresu nie ma na liście w części <strong>Bezpośredni dostęp</strong> albo się zmienił. W przypadku PostgreSQL sprawdź też port. Jeśli coś jest nie tak na serwerze, mówi o tym wiersz tej bazy danych, także gdy zapora nie ma reguł dla IPv6: wpisz wtedy adres IPv4.</li>
+<li><strong>„Access denied” albo „no pg_hba.conf entry” z innego adresu:</strong> w programie wyłączone jest SSL albo użytkownik, hasło lub nazwa bazy są błędne. Nazwa użytkownika kończy się na <code>-remote</code>. Jeśli MariaDB mówi, że konto jest zablokowane, wyłączony jest bezpośredni dostęp albo zapora.</li>
+<li><strong>„Too many connections” albo „remaining connection slots are reserved”:</strong> zakładka mówi, ile połączeń może być naraz. PHP potrzebuje zwykle po jednym na każde jednoczesne żądanie. W MariaDB każdy użytkownik ma własną liczbę. Bazy danych witryny dzielą się tym, co może mieć jedna witryna, więc przy wielu bazach jest to mniej, a bezpośredni dostęp liczy się jako jeszcze jedna. W PostgreSQL wszyscy użytkownicy witryny mają jedną wspólną liczbę.</li>
+<li><strong>MariaDB albo PostgreSQL nie odpowiada:</strong> strona <strong>Serwer</strong> mówi, czy działa, i ma przycisk do uruchomienia. Jeśli działa, może mieć tylko dużo pracy: załaduj zakładkę ponownie po minucie.</li>
+<li><strong>„No space left on device”:</strong> dysk jest pełny. PostgreSQL odmawia wtedy wszystkiego, co potrzebuje więcej miejsca, albo się zatrzymuje, a jeśli serwer uruchomi się w tym czasie ponownie, nie wystartuje. Wystarczy <a href="backups.html#the-disk-is-full">zrobić miejsce</a>: w ciągu minuty lub dwóch PostgreSQL sam zacznie działać dalej, ze wszystkim, co wcześniej potwierdził.</li>
 <li><strong>Baza danych jest oznaczona „Niekompletna”:</strong> jej tworzenie zostało przerwane albo panel nie mógł zapisać, że się skończyło. <strong>Nowe hasło</strong> je dokończy.</li>
 <li><strong>Baza danych jest oznaczona „Nieusunięta”:</strong> jej ostatnie usuwanie się nie udało albo zostało przerwane. Jej użytkownika może już nie być, a wtedy programy dostają „Access denied”. Usuń ją ponownie albo ją zachowaj: <strong>Nowe hasło</strong> przywraca użytkownika.</li>
-<li><strong>Baza danych jest oznaczona „Brak”:</strong> MariaDB już jej nie ma, na przykład dlatego, że usunęła ją witryna. Jej dane wracają z kopii zapasowej. <strong>Nowe hasło</strong> utworzy ją od nowa, ale pustą.</li>
+<li><strong>Baza danych jest oznaczona „Brak”:</strong> serwer już jej nie ma, na przykład dlatego, że usunęła ją witryna. Jej dane wracają z kopii zapasowej. <strong>Nowe hasło</strong> utworzy ją od nowa, ale pustą.</li>
 </ul>
 </main>
 <nav id="pages" aria-label="Dokumentacja">
@@ -201,6 +321,7 @@
     <li><a href="php.html">PHP</a></li>
     <li><a href="databases.html" aria-current="page">Bazy danych</a>
       <ul>
+        <li><a href="#mariadb-or-postgresql">MariaDB czy PostgreSQL</a></li>
         <li><a href="#creating-a-database">Tworzenie bazy danych</a></li>
         <li><a href="#a-lost-password">Utracone hasło</a></li>
         <li><a href="#copying-data">Kopiowanie danych</a></li>
@@ -241,7 +362,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

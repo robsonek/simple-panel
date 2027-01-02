@@ -73,6 +73,11 @@
 <td>Uruchom ponownie MariaDB na stronie <strong>Serwer</strong></td>
 </tr>
 <tr>
+<td>PostgreSQL, wspólnie dla wszystkich witryn</td>
+<td><code>/etc/simple-panel/postgresql/own.conf</code></td>
+<td>Uruchom ponownie PostgreSQL witryn na stronie <strong>Serwer</strong></td>
+</tr>
+<tr>
 <td>fail2ban</td>
 <td><code>/etc/fail2ban/jail.local</code></td>
 <td>Uruchom ponownie fail2ban na stronie <strong>Serwer</strong></td>
@@ -110,7 +115,7 @@
 </tbody>
 </table>
 </div>
-<p>Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce <strong>PHP</strong> witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc <code>bind-address</code> w MariaDB: panel ustawia go sam. Dzięki niemu z bazami danych nie można połączyć się z zewnątrz, a gdy któraś ma <a href="databases.html#direct-access">bezpośredni dostęp</a>, dba o to zapora. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.</p>
+<p>Jeśli panel ustawia to samo, dla PHP, SSH i usług obowiązuje jego wartość: limity PHP są na zakładce <strong>PHP</strong> witryny, a SSH bierze pierwszą wartość, jaką znajdzie. Dla MariaDB, PostgreSQL, fail2ban, jądra systemu i aktualizacji obowiązuje Twoja. Nie zmieniaj więc <code>bind-address</code> w MariaDB ani <code>listen_addresses</code> i <code>port</code> w PostgreSQL: panel dba o nie sam. Dzięki nim z bazami danych nie można połączyć się z zewnątrz, a gdy któraś ma <a href="databases.html#direct-access">bezpośredni dostęp</a>, dba o to zapora. Ustawienia jądra, które oddzielają witryny od siebie, są włączane z powrotem.</p>
 <h2 id="directives-for-nginx">Dyrektywy dla nginx <a class="anchor" href="#directives-for-nginx" aria-label="Link do: Dyrektywy dla nginx">#</a></h2>
 <p>Dyrektywy dla jednej witryny wpisz do plików <code>/etc/nginx/simple-panel.d/DOMAIN/*.conf</code>, z Twoją domeną zamiast <code>DOMAIN</code>. Tego katalogu nie ma, dopóki go nie utworzysz:</p>
 <pre><code class="language-sh">sudo mkdir -p /etc/nginx/simple-panel.d/example.com
@@ -144,6 +149,15 @@ sudo simple-panel nginx reload
 <p>Dyrektywa, którą panel już tam ma, na przykład <code>gzip</code> albo <code>ssl_protocols</code>, nie może tam wystąpić dwa razy: nginx mówi wtedy, że to duplikat. Wpisz ją do pliku każdej witryny, która potrzebuje innej wartości.</p>
 <p>Witryna z włączoną opcją <a href="certificates.html#only-https">Tylko https</a> wysyła nagłówki z <code>add_header</code> z plików obu rodzajów. Nie ustawiaj tego samego w obu, bo przyjdzie dwa razy.</p>
 <p>Kopie zapasowe zawierają pliki obu rodzajów, ale żadne polecenie ich nie przywraca, zobacz <a href="recovery.html#after-a-recovery">Po odzyskaniu</a>.</p>
+<h2 id="settings-for-postgresql">Ustawienia PostgreSQL <a class="anchor" href="#settings-for-postgresql" aria-label="Link do: Ustawienia PostgreSQL">#</a></h2>
+<p>Każda witryna, która ma w nim bazę, ma <a href="databases.html#mariadb-or-postgresql">własny PostgreSQL</a>, ale plik jest jeden dla wszystkich. To, co w nim wpiszesz, obowiązuje w każdym z osobna. Gdy jakaś witryna ma już taką bazę, to na przykład daje każdemu PostgreSQL do 256 MB pamięci na jego dane:</p>
+<pre><code class="language-sh">echo 'shared_buffers = 256MB' | sudo tee /etc/simple-panel/postgresql/own.conf
+</code></pre>
+<p>Potem uruchom ponownie PostgreSQL witryn na stronie <strong>Serwer</strong>, w części <strong>Usługi</strong>. Plik jest przy tym najpierw sprawdzany. Jeśli jest w nim błąd, PostgreSQL działa dalej z tym, co wczytał wcześniej. Popraw go szybko, bo po ponownym uruchomieniu serwera PostgreSQL już by nie wystartował.</p>
+<p>Aby ustawić coś tylko dla jednej bazy danych, zaloguj się do witryny, połącz się jako użytkownik tej bazy i użyj <code>ALTER DATABASE</code>:</p>
+<pre><code class="language-sh">psql -h 127.0.0.1 -U USER -c &quot;ALTER DATABASE NAME SET work_mem = '32MB'&quot; NAME
+</code></pre>
+<p>Obowiązuje to od następnego połączenia i jest w kopiach zapasowych.</p>
 <h2 id="how-long-wrong-passwords-block-an-address">Jak długo błędne hasła blokują adres <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link do: Jak długo błędne hasła blokują adres">#</a></h2>
 <p>Po pięciu błędnych hasłach w ciągu dziesięciu minut adres przez godzinę nie może połączyć się z SSH. Zmienia to ten plik:</p>
 <pre><code class="language-sh">sudo nano /etc/fail2ban/jail.local
@@ -163,7 +177,7 @@ bantime = 1d
 <h2 id="programs-of-your-own">Własne programy <a class="anchor" href="#programs-of-your-own" aria-label="Link do: Własne programy">#</a></h2>
 <p>Możesz instalować inne pakiety przez <code>apt</code> i uruchamiać własne usługi. Daj każdej usłudze własnego użytkownika systemowego, poleceniem <code>sudo useradd --system NAME</code> z jego nazwą zamiast <code>NAME</code>, i niech nasłuchuje na <code>127.0.0.1</code>, jeśli odwiedzający łączą się z nią przez <a href="sites.html#a-reverse-proxy">odwrotne proxy</a>. Jak utworzyć konto dla człowieka, mówi część <a href="own-settings.html#accounts-for-people">Konta dla ludzi</a>.</p>
 <p>Nowa witryna nie może połączyć się z taką usługą bezpośrednio. Jeśli jej aplikacja tego potrzebuje, na przykład wyszukiwarki albo serwera poczty, <a href="sites.html#an-application-that-needs-more">zezwól na port tej usługi</a> dla tej jednej witryny.</p>
-<p>Nie instaluj drugiego serwera WWW, drugiej bazy danych ani drugiego panelu. Redis zainstalowany przez Ciebie działa dalej, ale wtedy żadna witryna nie może mieć <a href="redis.html">własnego</a>.</p>
+<p>Nie instaluj drugiego serwera WWW ani drugiego panelu. Własna MariaDB, MySQL albo PostgreSQL powinny być w kontenerze, zobacz <a href="databases.html#a-postgresql-or-mariadb-of-your-own-on-this-server">Własny PostgreSQL albo MariaDB</a>. Redis zainstalowany przez Ciebie działa dalej, ale wtedy żadna witryna nie może mieć <a href="redis.html">własnego</a>.</p>
 <h2 id="accounts-for-people">Konta dla ludzi <a class="anchor" href="#accounts-for-people" aria-label="Link do: Konta dla ludzi">#</a></h2>
 <p>Konto dla człowieka utwórz poleceniem <code>sudo adduser NAME</code>.</p>
 <p>Każde konto ma numer, a numery od 20000 do 29999 należą do witryn. Kto ma jeden z nich, jest traktowany jak witryna: nie może otwierać portów i ma <a href="security.html#what-a-site-cannot-do">jeszcze inne ograniczenia</a>. <code>adduser</code> bierze najniższy wolny numer od 1000, a instalator pilnuje, żeby <code>useradd</code> też nie sięgał po numery witryn, przez <code>UID_MAX</code> i <code>GID_MAX</code> w <code>/etc/login.defs</code>. Po prostu nie wybieraj samodzielnie żadnego z tych numerów. Jeśli przy przejściu na następną wersję Debian zapyta, co zrobić z tym plikiem, zachowaj swój albo wykonaj potem jeszcze raz <code>sudo simple-panel setup</code>.</p>
@@ -207,6 +221,7 @@ bantime = 1d
     <li><a href="own-settings.html" aria-current="page">Własne ustawienia</a>
       <ul>
         <li><a href="#directives-for-nginx">Dyrektywy dla nginx</a></li>
+        <li><a href="#settings-for-postgresql">Ustawienia PostgreSQL</a></li>
         <li><a href="#how-long-wrong-passwords-block-an-address">Jak długo błędne hasła blokują adres</a></li>
         <li><a href="#rules-of-nftables">Reguły nftables</a></li>
         <li><a href="#programs-of-your-own">Własne programy</a></li>
@@ -218,7 +233,7 @@ bantime = 1d
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

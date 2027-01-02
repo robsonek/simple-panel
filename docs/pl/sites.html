@@ -49,8 +49,8 @@
 <li>Wybierz, czym jest witryna (zobacz niżej), a potem <strong>Utwórz witrynę</strong>. Wiersz pod rodzajami mówi, którą wersję PHP dostanie witryna i który katalog zobaczą odwiedzający. Rozwiń go, aby to zmienić.</li>
 <li>Zakładka <strong>Przegląd</strong> witryny mówi, co zrobić dalej: dodać swój klucz SSH, skopiować pliki i utworzyć bazę danych, jeśli witryna jej potrzebuje.</li>
 </ol>
-<p>Nowa witryna ma dostęp do internetu, swoich baz danych i witryn na tym serwerze, a tutaj do niczego więcej. Jeśli jej aplikacja korzysta z czegoś jeszcze na tym serwerze albo w sieci prywatnej, na przykład z serwera poczty lub PostgreSQL, <a href="sites.html#an-application-that-needs-more">zezwól na to</a>, zanim ją wypróbujesz.</p>
-<p>Domeny witryny nie można zmienić, bo od niej pochodzą nazwy jej użytkownika i katalogu. Jeśli potrzebujesz innej, dodaj nową witrynę i skopiuj do niej pliki i bazę danych.</p>
+<p>Nowa witryna ma dostęp do internetu, swoich baz danych i witryn na tym serwerze, a tutaj do niczego więcej. Jeśli jej aplikacja korzysta z czegoś jeszcze na tym serwerze albo w sieci prywatnej, na przykład z serwera poczty, <a href="sites.html#an-application-that-needs-more">zezwól na to</a>, zanim ją wypróbujesz.</p>
+<p>Od tej domeny pochodzą nazwy użytkownika i katalogu witryny, i to się nie zmienia. Sama witryna może później dostać <a href="sites.html#another-name-for-a-site">inną nazwę</a>.</p>
 <h3 id="the-kinds-of-sites">Rodzaje witryn <a class="anchor" href="#the-kinds-of-sites" aria-label="Link do: Rodzaje witryn">#</a></h3>
 <ul>
 <li><strong>Aplikacja PHP:</strong> pasuje do większości kodu w PHP.</li>
@@ -104,7 +104,7 @@
 <p><strong>Swój adres może znać także aplikacja.</strong> Dla <a href="wordpress.html#another-name-for-the-site">WordPressa</a> strona operacji pokazuje polecenia, które go zmieniają. W <a href="laravel.html#another-name-for-the-site">Laravel</a> jest to jeden wiersz w <code>.env</code>. Do tego czasu linki na jej stronach mogą prowadzić do starej nazwy.</p>
 <p>Jeśli któreś z Twoich <a href="sites.html#redirects">własnych przekierowań</a> prowadzi do starej nazwy, zmień je, gdy ta nazwa znika. Jeśli masz wgrany własny certyfikat, najpierw wgraj taki, który obejmuje też nową nazwę. Inna witryna może dostać starą nazwę, gdy ją tutaj usuniesz.</p>
 <h3 id="turning-a-site-off">Wyłączanie witryny <a class="anchor" href="#turning-a-site-off" aria-label="Link do: Wyłączanie witryny">#</a></h3>
-<p>Usuń zaznaczenie pola <strong>Witryna jest włączona</strong> i wybierz <strong>Zapisz i zastosuj</strong>. Jeśli nic więcej nie zmieniasz, dzieje się to od razu, bez pytania i bez kodu, także gdy agent serwera akurat nie odpowiada: wtedy stanie się to, gdy tylko znów odpowie. Jeśli zmieniasz też coś innego, następna strona pyta o wszystko razem. Witryna zachowuje pliki, ale każdy odwiedzający dostaje błąd (status 503), a jej PHP i zadania crona się zatrzymują. Jej <a href="programs.html">programy</a> mają 30 sekund na dokończenie tego, co robią, a potem są przerywane. Jej Redis, jeśli go ma, działa dalej i zachowuje dane.</p>
+<p>Usuń zaznaczenie pola <strong>Witryna jest włączona</strong> i wybierz <strong>Zapisz i zastosuj</strong>. Jeśli nic więcej nie zmieniasz, dzieje się to od razu, bez pytania i bez kodu, także gdy agent serwera akurat nie odpowiada: wtedy stanie się to, gdy tylko znów odpowie. Jeśli zmieniasz też coś innego, następna strona pyta o wszystko razem. Witryna zachowuje pliki, ale każdy odwiedzający dostaje błąd (status 503), a jej PHP i zadania crona się zatrzymują. Jej <a href="programs.html">programy</a> mają 30 sekund na dokończenie tego, co robią, a potem są przerywane. Jej bazy danych zostają, a Redis, jeśli go ma, też zachowuje dane.</p>
 <p>Klucze SSH witryny nadal pozwalają się zalogować. Jeśli ktoś się do niej włamał, usuń także klucze na zakładce <strong>SSH</strong>.</p>
 <p>Serwer może odmawiać witrynie w <a href="sites.html#what-a-site-reaches">sieci</a> więcej, niż mówi panel, na przykład dlatego, że ktoś przywrócił ją na serwerze z kopii. Wyłączenie witryny nie otwiera wtedy tej sieci, a zmiana innych ustawień też tego nie robi, dopóki witryna jest wyłączona. To samo dotyczy aplikacji za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a>, jeśli panel ma inną niż serwer. Różnicę pokazuje zakładka <strong>Sieć</strong>. <strong>Zastosuj ponownie ustawienia</strong> na zakładce Przegląd oraz włączenie witryny wprowadzają także sieć z panelu: mówią, co to otwiera, i wymagają kodu.</p>
 <p>Ponowne włączenie witryny wymaga kodu. Strona, która o niego prosi, mówi, czym jest witryna, jakie ma nazwy, kto może ją otworzyć i z czym łączy się w sieci.</p>
@@ -147,13 +147,13 @@
 <p>Bez tego witryna ma dostęp tylko do:</p>
 <ul>
 <li>internetu</li>
-<li>swoich baz danych, pod adresem <code>127.0.0.1</code></li>
+<li>swoich baz danych z panelu, pod adresem <code>127.0.0.1</code></li>
 <li>witryn na tym serwerze, w tym siebie samej, przez TCP, a więc nie przez HTTP/3</li>
 <li>serwerów nazw, także tych w sieci prywatnej</li>
 <li>tego, co jej własne programy otwierają dla siebie nawzajem na porcie wybranym przez system, jak robi to przeglądarka tworząca pliki PDF</li>
 <li>w przypadku odwrotnego proxy: aplikacji za nim, jeśli w polu <strong>Przekazuj żądania do</strong> jest adres albo <code>localhost</code>, a nie nazwa</li>
 </ul>
-<p>Wszystko inne na tym serwerze jest odrzucane, na przykład serwer poczty, SSH, panel, kontenery, Redis uruchomiony przez Ciebie i aplikacje za innymi witrynami. Tak samo wszystko w sieciach prywatnych: <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>, <code>100.64.0.0/10</code>, z którego korzysta Tailscale, i ich odpowiedniki dla IPv6. Dotyczy to PHP, zadań crona, programów i sesji SSH witryny, także gdy witryna jest wyłączona. Gniazdo, które jest plikiem, takie jak gniazdo PostgreSQL w <code>/run/postgresql</code>, nie należy do sieci: o tym, kto może je otworzyć, decydują jego uprawnienia.</p>
+<p>Wszystko inne na tym serwerze jest odrzucane, na przykład serwer poczty, SSH, panel, kontenery, Redis uruchomiony przez Ciebie i aplikacje za innymi witrynami. Tak samo wszystko w sieciach prywatnych: <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>, <code>100.64.0.0/10</code>, z którego korzysta Tailscale, i ich odpowiedniki dla IPv6. Dotyczy to PHP, zadań crona, programów i sesji SSH witryny, także gdy witryna jest wyłączona. Gniazdo, które jest plikiem, takie jak gniazdo Twojego własnego programu w <code>/run</code>, nie należy do sieci: o tym, kto może je otworzyć, decydują jego uprawnienia.</p>
 <p><strong>Aplikacja za odwrotnym proxy nie ma ograniczeń.</strong> Nie jest częścią witryny: na tym serwerze jest osobną usługą, która ma dostęp do tego samego co przedtem. W takiej witrynie zamknięta sieć dotyczy tylko sesji SSH i zadań crona. Jeśli ktoś włamie się do aplikacji, zamknięta sieć witryny go nie powstrzyma. Jeśli tego potrzebujesz, ogranicz usługę aplikacji samodzielnie.</p>
 <p>Jeśli serwer nie może <a href="server.html#the-rules-for-the-network">wczytać potrzebnych do tego reguł</a>, żadna witryna nie uruchamia się bez nich i do czasu naprawy nie można utworzyć nowej.</p>
 <h3 id="an-application-that-needs-more">Aplikacja, która potrzebuje więcej <a class="anchor" href="#an-application-that-needs-more" aria-label="Link do: Aplikacja, która potrzebuje więcej">#</a></h3>
@@ -172,8 +172,8 @@
 <td>Port 25 tego serwera albo 587, jeśli taki jest w ustawieniach aplikacji. Aplikacja musi sama wysyłać przez SMTP. <code>mail()</code> w PHP uruchamia program <code>sendmail</code>, a ten z serwera poczty takiego jak Postfix nie działa w witrynie. Zobacz <a href="php.html#mails">Maile</a>, <a href="wordpress.html#mails">WordPress</a> i <a href="laravel.html#mails">Laravel</a></td>
 </tr>
 <tr>
-<td>PostgreSQL na tym serwerze</td>
-<td>Port 5432</td>
+<td>PostgreSQL zainstalowany przez Ciebie</td>
+<td>Jego port, zwykle 5432. Baza z zakładki <a href="databases.html">Bazy danych</a> niczego nie wymaga. Witryna, która ma tam bazę w PostgreSQL, nie może mieć wyjątku dla portu 5432, zobacz <a href="databases.html#a-postgresql-or-mariadb-of-your-own-on-this-server">Własny PostgreSQL albo MariaDB</a></td>
 </tr>
 <tr>
 <td>Redis uruchomiony przez Ciebie</td>
@@ -253,7 +253,7 @@
 </ul>
 <p>Aplikacja za inną witryną nie potrzebuje wyjątku, jeśli łączysz się z nią przez domenę jej witryny, na przykład <code>https://api.example.com</code>. Obowiązuje wtedy hasło tamtej witryny.</p>
 <p>Witryna może mieć 20 wyjątków. Zanim panel na coś zezwoli, prosi o kod, bo pomaga to także komuś, kto włamał się do witryny. <strong>Usuń</strong> zabiera wyjątek bez kodu. Nie można zezwolić na port z tych, które system przydziela każdemu programowi, który o jakiś poprosi, zwykle od 32768 w górę: ustaw w aplikacji niższy.</p>
-<p>Do portów 53, 80, 443 i 3306 tego serwera witryna ma dostęp bez wyjątku, więc nie można na nie zezwolić.</p>
+<p>Na porty 53, 80, 443 i 3306 tego serwera nie można zezwolić, bo do tego, co panel ma na nich, witryna ma dostęp bez wyjątku. Na porcie 3306 jest to MariaDB, gdy jest już zainstalowana.</p>
 <h3 id="what-the-tab-says">Co mówi zakładka <a class="anchor" href="#what-the-tab-says" aria-label="Link do: Co mówi zakładka">#</a></h3>
 <ul>
 <li><strong>Zamknięta:</strong> reguły są na miejscu i witryna ma dostęp tylko do tego, co jest tam napisane.</li>
@@ -326,7 +326,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

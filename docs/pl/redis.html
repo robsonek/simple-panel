@@ -82,7 +82,7 @@
 <p>Jeden Redis nie nadaje się do obu rzeczy. Jeśli witryna ma pamięć podręczną i kolejkę w tym samym, to albo zadania i sesje znikają, gdy zabraknie pamięci, albo duża pamięć podręczna nie wpuszcza nowych zadań. Dlatego witryna, która potrzebuje obu, ma dwa Redisy, o nazwach main i second. WordPress potrzebuje tylko jednego, na pamięć podręczną.</p>
 <p>Ilość pamięci i ten wybór możesz zmienić w każdej chwili: rozwiń ustawienia Redisa i wybierz <strong>Zapisz</strong>. Dane zostają. Po zmniejszeniu pamięci Redis do pamięci podręcznej usuwa to, co się już nie mieści. Redis, który odrzuca nowe dane, nie przyjmie limitu mniejszego niż to, co zajmują jego dane, a zanim zacznie dane usuwać, panel pyta, czy na pewno, i prosi o kod, bo mogą przepaść zadania i sesje. Jeśli zmniejszasz przy tym pamięć, to, co się już nie mieści, znika od razu, i pytanie o tym mówi. Ile jest zajęte, mówi zakładka.</p>
 <h2 id="how-much-memory">Ile pamięci <a class="anchor" href="#how-much-memory" aria-label="Link do: Ile pamięci">#</a></h2>
-<p>Proponowane 256 MB to dobry początek dla pamięci podręcznej. Redis zajmuje tylko tyle, ile potrzebują jego dane. Każdemu możesz dać najwyżej połowę pamięci serwera. Redis, PHP, zadania crona i programy jednej witryny mogą razem zająć 75% pamięci, zobacz <a href="php.html#limits-of-a-site">Limity witryny</a>.</p>
+<p>Proponowane 256 MB to dobry początek dla pamięci podręcznej. Redis zajmuje tylko tyle, ile potrzebują jego dane. Każdemu możesz dać najwyżej połowę pamięci serwera. Redis, PHP, zadania crona, programy i PostgreSQL jednej witryny mogą razem zająć 75% pamięci, zobacz <a href="php.html#limits-of-a-site">Limity witryny</a>.</p>
 <p>Pełna pamięć podręczna to nic złego: zakładka mówi wtedy, ile wpisów zostało usuniętych. Jeśli ta liczba szybko rośnie, więcej pamięci przyspieszy witrynę. Gdy Redis odrzuca nowe dane, panel ostrzega od 85%: na zakładce słowami „Prawie pełny”, na zakładce Przegląd i na pulpicie. Daj mu wtedy więcej pamięci albo sprawdź, dlaczego czeka tak dużo zadań.</p>
 <h2 id="what-the-states-mean">Co oznaczają stany <a class="anchor" href="#what-the-states-mean" aria-label="Link do: Co oznaczają stany">#</a></h2>
 <ul>
@@ -184,7 +184,7 @@ redis-cli -s SOCKET FLUSHALL
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

@@ -640,7 +640,8 @@ p.question,
 /* Databases */
 
 /* One click selects a value to copy. */
-.copyable {
+.copyable,
+.copyable-codes > code {
 	overflow-wrap: anywhere;
 	user-select: all;
 }

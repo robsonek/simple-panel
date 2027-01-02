@@ -81,8 +81,16 @@ APP_URL=https://example.com
 <li>
 <p><strong>Baza danych.</strong> Nowy projekt używa SQLite i nie potrzebuje niczego więcej. Jeśli wolisz MariaDB, utwórz bazę na zakładce <strong>Bazy danych</strong> i zmień te wiersze w <code>current/.env</code>. Usuń znak <code>#</code> na ich początku, a na końcu trzech ostatnich wpisz nazwę bazy, jej użytkownika i jego hasło:</p>
 <pre><code class="language-ini">DB_CONNECTION=mariadb
-DB_HOST=localhost
+DB_HOST=127.0.0.1
 DB_PORT=3306
+DB_DATABASE=the name of the database
+DB_USERNAME=its user
+DB_PASSWORD=&quot;its password&quot;
+</code></pre>
+<p>Jeśli projekt potrzebuje PostgreSQL, wybierz go jako <strong>Rodzaj</strong> bazy danych. PHP potrzebuje do niego rozszerzenia <strong>pgsql</strong>: jeśli go brakuje, zakładka o tym mówi i prowadzi na stronę, na której je dodasz. Wiersze są wtedy takie:</p>
+<pre><code class="language-ini">DB_CONNECTION=pgsql
+DB_HOST=127.0.0.1
+DB_PORT=5432
 DB_DATABASE=the name of the database
 DB_USERNAME=its user
 DB_PASSWORD=&quot;its password&quot;
@@ -229,10 +237,10 @@ simple-panel site reload
 <ul>
 <li><strong>500 albo pusta strona.</strong> Zajrzyj do <code>storage/logs/laravel.log</code> w projekcie i na zakładkę <strong>Logi</strong>.</li>
 <li><strong>404 albo 403 od nginx.</strong> Katalog publiczny witryny jest pusty albo projekt jest w innym. Który to jest, mówi zakładka <strong>Przegląd</strong>.</li>
-<li><strong>„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.</strong> Nowa witryna nie ma tam dostępu do innych usług. Zakładka <strong>Sieć</strong> wymienia takie połączenie w części <strong>Ostatnio odrzucone</strong> i tam możesz na nie zezwolić, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>. O serwerze poczty na tym serwerze mówi część <a href="laravel.html#mails">Maile</a>. Dla PostgreSQL na tym serwerze zezwól na port 5432 na zakładce <strong>Sieć</strong>. MariaDB, Redis z zakładki <strong>Redis</strong> i wszystko w internecie nie wymagają niczego.</li>
+<li><strong>„Connection refused” albo „Could not connect to server” z adresem tego serwera albo sieci prywatnej.</strong> Nowa witryna nie ma tam dostępu do innych usług. Zakładka <strong>Sieć</strong> wymienia takie połączenie w części <strong>Ostatnio odrzucone</strong> i tam możesz na nie zezwolić, zobacz <a href="sites.html#if-something-is-refused">Gdy coś jest odrzucane</a>. O serwerze poczty na tym serwerze mówi część <a href="laravel.html#mails">Maile</a>. Bazy z zakładki <strong>Bazy danych</strong>, Redis z zakładki <strong>Redis</strong> i wszystko w internecie nie wymagają niczego. O bazie danych, którą instalujesz bez pomocy panelu, mówi część <a href="databases.html#other-databases">Inne bazy danych</a>.</li>
 <li><strong>Nikt nie dostaje maili, a błędu nie ma.</strong> Zobacz <a href="laravel.html#mails">Maile</a>.</li>
 <li><strong>Przesyłany plik jest za duży.</strong> Limit to <strong>Największy przesyłany plik (MB)</strong> na zakładce <strong>PHP</strong>.</li>
-<li><strong>Polecenie mówi, że brakuje rozszerzenia PHP.</strong> Zobacz <a href="php.html#extensions">Rozszerzenia</a>.</li>
+<li><strong>Polecenie mówi, że brakuje rozszerzenia PHP, albo „could not find driver”.</strong> Zobacz <a href="php.html#extensions">Rozszerzenia</a>. Dla PostgreSQL jest to <strong>pgsql</strong>.</li>
 <li><strong>Ustawienie w <code>.env</code> nie działa.</strong> Wykonaj <code>php current/artisan config:clear</code>.</li>
 <li><strong>Zadania czekają w kolejce i nikt ich nie wykonuje.</strong> Zajrzyj na zakładkę <strong>Programy</strong>: worker kolejki albo Horizon musi tam mieć stan „Działa”. „Wstrzymany” oznacza, że wdrożenie go zatrzymało i nie uruchomiło znowu. Robi to <code>simple-panel program start</code> z jego nazwą. Jeśli kolejka jest w Redisie, worker innego połączenia nie widzi jej zadań, więc po każdej zmianie w <code>.env</code> wykonaj <code>simple-panel site reload</code>.</li>
 <li><strong><code>/horizon</code> pokazuje 403.</strong> Zobacz <a href="laravel.html#horizon">Horizon</a>: nikt nie dostał jeszcze pozwolenia, żeby tę stronę otworzyć.</li>
@@ -294,7 +302,7 @@ simple-panel site reload
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

@@ -116,7 +116,7 @@ simple-panel program restart queue
 </table>
 </div>
 <p>So if you want to delete a program that is at work, switch it off first, and delete it once it is &quot;Off&quot;.</p>
-<p>The database can still go away under a job: an update of MariaDB restarts it, which takes some seconds. A job has to cope with that, for example by being tried again.</p>
+<p>The database can still go away under a job: an update of MariaDB or PostgreSQL restarts it, which takes some seconds. A job has to cope with that, for example by being tried again.</p>
 <h3 id="which-commands-can-do-that">Which commands can do that <a class="anchor" href="#which-commands-can-do-that" aria-label="Link to: Which commands can do that">#</a></h3>
 <p>The program has to end properly when it gets the signal <code>SIGTERM</code>. <code>queue:work</code> and Horizon do. One that does nothing with the signal is ended at once, in the middle of its work.</p>
 <p>How the command starts the program does not matter. After <code>cd current &amp;&amp;</code>, with more commands behind it, in a loop, in a pipe or with <code>flock</code>, the signal still goes to the program and not to the shell around it. What would come after it in the command is not run then. Only a command with a <code>trap</code> for <code>TERM</code> of its own has to pass the signal on to the program itself, or the program works on until its time is over, and is then cut off.</p>
@@ -169,7 +169,7 @@ simple-panel program restart queue
 <li><strong>&quot;Broken&quot;, and &quot;exit code 127&quot;:</strong> the command was not found. Look at how it is written.</li>
 <li><strong>&quot;Broken&quot;, and the output names a file that is not there:</strong> the command runs in the directory of the site, and not in the one of the project. With Laravel, <code>artisan</code> is in <code>current</code>.</li>
 <li><strong>&quot;Broken&quot;, and the server cannot start it:</strong> the site has used up its processes, or its memory. It runs again once there is room.</li>
-<li><strong>&quot;by SIGKILL&quot;:</strong> it took too much memory. All programs, PHP, the cron jobs and Redis of the site share it.</li>
+<li><strong>&quot;by SIGKILL&quot;:</strong> it took too much memory. All programs, PHP, the cron jobs, Redis and PostgreSQL of the site share it.</li>
 <li><strong>It still does what the old code did:</strong> it has not started again yet. Its page says since when it runs. Run <code>simple-panel site reload</code>. If that does not name it, the tick at <strong>Restart it for new code</strong> is missing on its page.</li>
 <li><strong>It does nothing, and the panel shows no error:</strong> the site may have paused it. Its page says so, and <code>simple-panel program list</code> in an SSH session as well.</li>
 <li><strong>A job is done twice, or is cut off after a minute:</strong> that is a setting of the project, see <a href="laravel.html#jobs-that-take-long">Jobs that take long</a>.</li>
@@ -232,7 +232,7 @@ simple-panel program restart queue
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

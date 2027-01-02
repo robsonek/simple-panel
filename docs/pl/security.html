@@ -74,7 +74,10 @@
 <h3 id="its-programs">Jej programy <a class="anchor" href="#its-programs" aria-label="Link do: Jej programy">#</a></h3>
 <p><a href="programs.html">Program, który działa cały czas</a>, może tyle co zadanie crona tej witryny i nic więcej: działa jako ten sam użytkownik w tym samym sandboxie. Kto przejął witrynę, nie może dodać programu, bo do tego potrzebny jest panel i kod. Może jednak zmienić pliki, które program uruchamia, a wtedy jego kod działa cały czas. Może też wstrzymać programy tej witryny poleceniem <code>simple-panel program</code>, co panel pokazuje, ale nie programy innej witryny. Wyłączenie witryny zatrzymuje program w ciągu 30 sekund.</p>
 <h3 id="its-redis">Jej Redis <a class="anchor" href="#its-redis" aria-label="Link do: Jej Redis">#</a></h3>
-<p>Do <a href="redis.html">Redisa</a> witryny ma dostęp tylko ona sama i każdy, kto uruchamia w niej programy: Redis nie ma hasła i nie nasłuchuje na żadnym porcie, a żadna inna witryna nie może otworzyć jego gniazda ani plików. Ktoś, kto przejął witrynę, może wszystko w nim czytać, zmieniać i usuwać, także sesje odwiedzających. Może go też stale obciążać i znieść limit jego pamięci: wtedy obowiązuje już tylko limit całej witryny, czyli 75% pamięci serwera łącznie dla jej PHP, zadań crona, programów i Redisa. Redis działa jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP i bez sieci, więc nikt nie dostanie się przez niego dalej niż przez samą witrynę.</p>
+<p>Do <a href="redis.html">Redisa</a> witryny ma dostęp tylko ona sama i każdy, kto uruchamia w niej programy: Redis nie ma hasła i nie nasłuchuje na żadnym porcie, a żadna inna witryna nie może otworzyć jego gniazda ani plików. Ktoś, kto przejął witrynę, może wszystko w nim czytać, zmieniać i usuwać, także sesje odwiedzających. Może go też stale obciążać i znieść limit jego pamięci: wtedy obowiązuje już tylko limit całej witryny, czyli 75% pamięci serwera łącznie dla jej PHP, zadań crona, programów, Redisa i PostgreSQL. Redis działa jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP i bez sieci, więc nikt nie dostanie się przez niego dalej niż przez samą witrynę.</p>
+<h3 id="its-databases">Jej bazy danych <a class="anchor" href="#its-databases" aria-label="Link do: Jej bazy danych">#</a></h3>
+<p>W <strong>PostgreSQL</strong> każda witryna, która ma w nim bazę, ma własny serwer. Działa on jako użytkownik witryny, w sandboxie ostrzejszym niż ten dla PHP: nie widzi żadnych plików poza własnymi danymi i nie uruchamia innych programów. Żadna inna witryna nie ma do niego dostępu. Ktoś, kto przejął witrynę, może w nim wszystko, także jako jego administrator <code>postgres</code>, i może go zatrzymać. Nie dostanie się jednak przez niego dalej niż przez samą witrynę, a jeśli zużyje jego połączenia, blokady albo pamięć, czeka tylko ta witryna.</p>
+<p><strong>MariaDB</strong> jest jedna dla wszystkich witryn. Użytkownik bazy danych ma dostęp tylko do niej, a nigdy do baz innych witryn. Przejęta witryna może jednak stale obciążać MariaDB, a wtedy na swoje bazy czekają też inne.</p>
 <h2 id="what-remains">Co pozostaje <a class="anchor" href="#what-remains" aria-label="Link do: Co pozostaje">#</a></h2>
 <p>Witryna łączy się z usługami na serwerze i w jego sieciach prywatnych tylko wtedy, gdy <a href="sites.html#what-a-site-reaches">na to zezwolisz</a>. Aplikacji za odwrotnym proxy to nie ogranicza. Wymagaj uwierzytelniania także wtedy, gdy usługa nasłuchuje tylko na localhost. Daj każdej witrynie osobne dane logowania, z dostępem tylko do danych tej witryny.</p>
 <p>Nawet bez żadnego wyjątku witryna ma dostęp do tego:</p>
@@ -85,7 +88,7 @@
 <li><strong>Sieć prywatna za prefiksem NAT64 Twojego dostawcy.</strong> Panel zna tylko zwykłe prefiksy, <code>64:ff9b::/96</code> i <code>64:ff9b:1::/48</code>.</li>
 <li><strong>To, z czym łączy się MariaDB,</strong> jeśli włączony jest w niej silnik taki jak FEDERATED, zobacz <a href="databases.html#other-databases">Inne bazy danych</a>.</li>
 </ul>
-<p>Bazę danych z <a href="databases.html#direct-access">bezpośrednim dostępem</a> chronią tylko zapora i hasło. Wszystkie takie bazy mają wspólne adresy: kto jest wpuszczany do jednej z nich, może próbować zalogować się też do każdej innej. Wyłącz ten dostęp, gdy nikt go już nie potrzebuje.</p>
+<p>Bazę danych z <a href="databases.html#direct-access">bezpośrednim dostępem</a> chronią tylko zapora i hasło. Wszystkie takie bazy w MariaDB mają wspólne adresy: kto jest wpuszczany do jednej z nich, może próbować zalogować się też do każdej innej. W PostgreSQL każda ma własne, ale kto włamie się do witryny, może wpuścić z tych adresów innych bez hasła. Wyłącz ten dostęp, gdy nikt go już nie potrzebuje.</p>
 <p>Jądro systemu ma jedną listę połączeń wszystkich programów razem. Witryna może ją zapełnić, a wtedy nowe połączenia nie udają się nikomu, dopóki znów nie będzie na niej miejsca. <code>sudo journalctl -k</code> pokazuje wtedy „nf_conntrack: table full, dropping packet”.</p>
 <p>Witryna może się dowiedzieć, jakie inne witryny są na serwerze, a często też, co w nich działa: lista użytkowników i lista wszystkich otwartych gniazd są dostępne dla każdego programu na serwerze, a nazwy witryn są na obu. To, w jaki sposób nie udaje się połączenie, mówi jej to samo o porcie: czy ktoś na nim nasłuchuje. Nie może czytać plików, baz danych ani żądań innych witryn.</p>
 <p>Nie dawaj witrynie nazwy, która jest subdomeną domeny panelu, takiej jak <code>shop.panel.example.com</code>. Przeglądarki pozwalają takiej witrynie prosić o klucze dostępu do panelu. Tym, co dostanie, nie zaloguje się do panelu, bo przeglądarka podpisuje także adres strony. Jeśli jednak zgodzisz się na jej prośbę, może zastąpić Twój klucz dostępu takim, którego panel nie zna. Zaloguj się wtedy hasłem i kodem i dodaj nowy.</p>
@@ -94,13 +97,13 @@
 <p>Projekt jest młody. Wiele razy był przeglądany i testowany na prawdziwych maszynach z Debianem, ale nie było jeszcze niezależnego audytu bezpieczeństwa.</p>
 <h2 id="if-somebody-has-broken-into-a-site">Jeśli ktoś włamał się do witryny <a class="anchor" href="#if-somebody-has-broken-into-a-site" aria-label="Link do: Jeśli ktoś włamał się do witryny">#</a></h2>
 <ol>
-<li><a href="sites.html#turning-a-site-off">Wyłącz witrynę</a> i usuń jej klucze SSH. To zatrzymuje jej PHP, zadania crona i programy oraz kończy jej sesje SSH.</li>
+<li><a href="sites.html#turning-a-site-off">Wyłącz witrynę</a> i usuń jej klucze SSH. To zatrzymuje jej PHP, zadania crona i programy oraz kończy jej sesje SSH. Jeśli któraś z jej baz danych ma <a href="databases.html#direct-access">bezpośredni dostęp</a>, też go wyłącz.</li>
 <li>Przejrzyj zakładki <strong>Cron</strong> i <strong>Programy</strong> i usuń to, czego nie znasz.</li>
 <li>Przywróć pliki i bazy danych z kopii zapasowej sprzed włamania, zobacz <a href="recovery.html#one-site-is-broken">Jedna witryna jest zepsuta</a>.</li>
 <li>Ustaw każdej bazie danych <a href="databases.html#a-lost-password">nowe hasło</a> i zmień wszystkie inne hasła, które były w plikach witryny.</li>
 <li>Zaktualizuj aplikację i jej wtyczki, zanim znów włączysz witrynę. Inaczej włamanie się powtórzy.</li>
 </ol>
-<p>Jeśli witryna ma Redisa, przywróć nie tylko pliki, ale też bazy danych: tylko przywrócenie baz danych opróżnia Redisa. Kończą się wtedy sesje sprzed włamania.</p>
+<p>Jeśli witryna ma Redisa albo bazę danych w PostgreSQL, przywróć nie tylko pliki, ale też bazy danych. Tylko to opróżnia Redisa, więc kończą się sesje sprzed włamania, i tylko to daje witrynie nowy PostgreSQL, w którym nie ma już nic z tego, co ktoś dodał, na przykład własnego użytkownika.</p>
 <p>Z tej witryny nie można czytać innych. Jeśli jednak któraś z nich ma tę samą lukę albo te same hasła, sprawdź ją także.</p>
 <h2 id="reporting-a-security-problem">Zgłaszanie problemu z bezpieczeństwem <a class="anchor" href="#reporting-a-security-problem" aria-label="Link do: Zgłaszanie problemu z bezpieczeństwem">#</a></h2>
 <p>Użyj <a href="https://github.com/robsonek/simple-panel/security/advisories/new">prywatnego zgłoszenia</a>, a nie publicznego. We wszystkich innych sprawach <a href="https://github.com/robsonek/simple-panel/issues">otwórz zgłoszenie</a>.</p>
@@ -156,7 +159,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

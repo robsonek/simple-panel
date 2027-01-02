@@ -48,8 +48,8 @@
 <li>Choose what the site is, see below, and then <strong>Create site</strong>. The line below the kinds says which version of PHP the site gets and which directory visitors see. Unfold it to change that.</li>
 <li>The tab <strong>Overview</strong> of the site says what to do next: add your SSH key, copy the files, and create a database if the site needs one.</li>
 </ol>
-<p>A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server or PostgreSQL, <a href="sites.html#an-application-that-needs-more">allow that</a> before you try it.</p>
-<p>The domain of a site is fixed, because its user and directory are named after it. For another one, add a new site and copy the files and the database there.</p>
+<p>A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server, <a href="sites.html#an-application-that-needs-more">allow that</a> before you try it.</p>
+<p>The user and the directory of a site are named after this domain, and stay so. The site itself can get <a href="sites.html#another-name-for-a-site">another name</a> later.</p>
 <h3 id="the-kinds-of-sites">The kinds of sites <a class="anchor" href="#the-kinds-of-sites" aria-label="Link to: The kinds of sites">#</a></h3>
 <ul>
 <li><strong>PHP application:</strong> suits most PHP code.</li>
@@ -103,7 +103,7 @@
 <p><strong>The application can know its address as well.</strong> For <a href="wordpress.html#another-name-for-the-site">WordPress</a>, the page of the job shows the commands that change it. For <a href="laravel.html#another-name-for-the-site">Laravel</a>, it is a line in <code>.env</code>. Until then, links in its pages can lead to the old name.</p>
 <p>If one of your <a href="sites.html#redirects">own redirects</a> leads to the old name, change it when that name goes. If you have uploaded your own certificate, upload one first that is for the new name as well. Another site can have the old name once you have removed it here.</p>
 <h3 id="turning-a-site-off">Turning a site off <a class="anchor" href="#turning-a-site-off" aria-label="Link to: Turning a site off">#</a></h3>
-<p>Take away the tick at <strong>The site is enabled</strong> and choose <strong>Save and apply</strong>. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its <a href="programs.html">programs</a> have 30 seconds to finish what they are doing, and are ended then. Its Redis keeps running with its data, if it has any.</p>
+<p>Take away the tick at <strong>The site is enabled</strong> and choose <strong>Save and apply</strong>. If you change nothing else, this happens at once, without a question and without a code, also if the server agent does not answer right now: then it happens as soon as the agent answers again. If you change other things as well, the next page asks about all of it. The site keeps its files, but every visitor gets an error (status 503), and its PHP and cron jobs stop. Its <a href="programs.html">programs</a> have 30 seconds to finish what they are doing, and are ended then. Its databases stay, and so does its Redis with its data, if it has any.</p>
 <p>Its SSH keys still let people in. If somebody has broken into the site, delete the keys on the tab <strong>SSH</strong> as well.</p>
 <p>The server can refuse a site more of the <a href="sites.html#what-a-site-reaches">network</a> than the panel says, for example because somebody has restored it on the server. Turning the site off does not open it then, and neither does a change of other settings while it is off. The same counts for the application behind a <a href="sites.html#a-reverse-proxy">reverse proxy</a>, if the panel has another one than the server. The tab <strong>Network</strong> shows the difference. <strong>Apply the settings again</strong> on the overview, and turning the site on, bring the network of the panel as well: they say what that opens, and need a code.</p>
 <p>Turning the site on again needs a code. The page that asks for it says what the site is, which names it has, who can open it, and what it reaches in the network.</p>
@@ -146,13 +146,13 @@
 <p>Without that, a site reaches only this:</p>
 <ul>
 <li>the internet</li>
-<li>its databases, at <code>127.0.0.1</code></li>
+<li>its databases of the panel, at <code>127.0.0.1</code></li>
 <li>the websites on this server, also its own, over TCP and so not over HTTP/3</li>
 <li>name servers, also those in a private network</li>
 <li>what its own programs open for each other at a port that the system has chosen, as a browser for PDF files does</li>
 <li>for a reverse proxy, the application behind it, if <strong>Forward requests to</strong> has an address or <code>localhost</code> and no name</li>
 </ul>
-<p>Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>, <code>100.64.0.0/10</code>, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of PostgreSQL below <code>/run/postgresql</code>: who may open it, its permissions say.</p>
+<p>Everything else on this server is refused, such as a mail server, SSH, the panel, containers, a Redis that you have set up yourself and the applications behind other sites. So is everything in private networks: <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>, <code>100.64.0.0/10</code>, which Tailscale uses, and their like for IPv6. That holds for PHP, cron jobs, programs and SSH sessions of the site, and also while the site is disabled. A socket that is a file is no matter of the network, such as that of a program of your own below <code>/run</code>: who may open it, its permissions say.</p>
 <p><strong>The application behind a reverse proxy is not restricted.</strong> It is no part of the site: on this server it is a service of its own, which reaches what it reached before. For such a site, the closed network only counts for its SSH sessions and cron jobs. If somebody breaks into the application, this does not hold him up: restrict its service yourself if you need that.</p>
 <p>If the server cannot <a href="server.html#the-rules-for-the-network">load the rules for that</a>, no site starts without them, and none can be created until that is repaired.</p>
 <h3 id="an-application-that-needs-more">An application that needs more <a class="anchor" href="#an-application-that-needs-more" aria-label="Link to: An application that needs more">#</a></h3>
@@ -171,8 +171,8 @@
 <td>The port 25 of this server, or 587 if its settings have that. The application has to send over SMTP itself. <code>mail()</code> of PHP starts the program <code>sendmail</code>, and that of a mail server such as Postfix does not work in a site. See <a href="php.html#mails">Mails</a>, <a href="wordpress.html#mails">WordPress</a> and <a href="laravel.html#mails">Laravel</a></td>
 </tr>
 <tr>
-<td>PostgreSQL on this server</td>
-<td>The port 5432</td>
+<td>A PostgreSQL that you have set up yourself</td>
+<td>Its port, mostly 5432. A database from the tab <a href="databases.html">Databases</a> needs nothing. A site that has one in PostgreSQL there cannot have an exception for 5432, see <a href="databases.html#a-postgresql-or-mariadb-of-your-own-on-this-server">A PostgreSQL or MariaDB of your own</a></td>
 </tr>
 <tr>
 <td>A Redis that you have set up yourself</td>
@@ -252,7 +252,7 @@
 </ul>
 <p>The application behind another site needs no exception if you call it by the domain of its site, such as <code>https://api.example.com</code>. The password of that site counts then.</p>
 <p>A site can have 20 exceptions. The panel asks for a code before it allows something, because that also helps whoever has broken into the site. <strong>Remove</strong> takes an exception away again without a code. A port that the system gives to any program that asks for one, mostly those from 32768 on, cannot be allowed: let the application use a lower one.</p>
-<p>A site reaches the ports 53, 80, 443 and 3306 of this server without an exception, so they cannot be allowed.</p>
+<p>The ports 53, 80, 443 and 3306 of this server cannot be allowed, because a site reaches what the panel has there without an exception. At 3306, that is MariaDB, once it is installed.</p>
 <h3 id="what-the-tab-says">What the tab says <a class="anchor" href="#what-the-tab-says" aria-label="Link to: What the tab says">#</a></h3>
 <ul>
 <li><strong>Closed:</strong> the rules are in place, and the site reaches only what is said there.</li>
@@ -325,7 +325,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

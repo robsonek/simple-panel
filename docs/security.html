@@ -73,7 +73,10 @@
 <h3 id="its-programs">Its programs <a class="anchor" href="#its-programs" aria-label="Link to: Its programs">#</a></h3>
 <p>A <a href="programs.html">program that runs all the time</a> can do what a cron job of the site can do, and no more: it runs as the same user in the same sandbox. Whoever has taken over the site cannot add one, because that needs the panel and a code. But he can change the files that a program runs, and then his code runs all the time. He can also pause the programs of this site with <code>simple-panel program</code>, which the panel shows, and none of another site. Disabling the site ends it within 30 seconds.</p>
 <h3 id="its-redis">Its Redis <a class="anchor" href="#its-redis" aria-label="Link to: Its Redis">#</a></h3>
-<p>Only the site itself reaches its <a href="redis.html">Redis</a>, and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs and Redis together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.</p>
+<p>Only the site itself reaches its <a href="redis.html">Redis</a>, and whoever runs programs in the site: it has no password and listens on no port, and no other site can open its socket or its files. Somebody who has taken over the site can read, change and delete everything in it, including the sessions of visitors. He can also keep it busy, and lift the limit of its memory: then only the limit for the whole site holds, which is 75 % of the memory of the server for its PHP, cron jobs, programs, Redis and PostgreSQL together. It runs as the user of the site in a sandbox that is stricter than that of PHP and has no network, so he gets no further with it than with the site.</p>
+<h3 id="its-databases">Its databases <a class="anchor" href="#its-databases" aria-label="Link to: Its databases">#</a></h3>
+<p>In <strong>PostgreSQL</strong>, each site with a database has a server of its own. It runs as the user of the site in a sandbox that is stricter than that of PHP: it sees no files but its own data, and starts no other programs. No other site reaches it. Somebody who has taken over the site can do everything in it, also as its administrator <code>postgres</code>, and stop it. But he gets no further with it than with the site, and if he uses up its connections, its locks or its memory, only this site has to wait.</p>
+<p><strong>MariaDB</strong> is there once for all sites. The user of a database reaches only that one, and never those of other sites. But a site that was taken over can keep MariaDB busy, and then the others wait for their databases as well.</p>
 <h2 id="what-remains">What remains <a class="anchor" href="#what-remains" aria-label="Link to: What remains">#</a></h2>
 <p>A site connects to services on the server and in its private networks only if you <a href="sites.html#what-a-site-reaches">allow it</a>. The application behind a reverse proxy is not restricted by that. Require authentication even when a service listens only on localhost. Give each site its own credentials and grant them access only to that site's data.</p>
 <p>Without any exception, a site still reaches this:</p>
@@ -84,7 +87,7 @@
 <li><strong>A private network behind a NAT64 prefix of your provider.</strong> The panel knows only the usual prefixes, <code>64:ff9b::/96</code> and <code>64:ff9b:1::/48</code>.</li>
 <li><strong>What MariaDB reaches,</strong> if you have turned on an engine such as FEDERATED, see <a href="databases.html#other-databases">Other databases</a>.</li>
 </ul>
-<p>A database with <a href="databases.html#direct-access">direct access</a> is only protected by the firewall and its password. All such databases share their addresses: whoever is let in for one of them reaches the sign-in of each other one. Turn the access off once nobody needs it any more.</p>
+<p>A database with <a href="databases.html#direct-access">direct access</a> is only protected by the firewall and its password. All such databases in MariaDB share their addresses: whoever is let in for one of them reaches the sign-in of each other one. In PostgreSQL, each has its own, but whoever breaks into the site can let in others from these addresses without a password. Turn the access off once nobody needs it any more.</p>
 <p>The kernel keeps one list of the connections of all programs together. A site can fill it, and then new connections fail for everybody until there is room again. <code>sudo journalctl -k</code> has &quot;nf_conntrack: table full, dropping packet&quot; then.</p>
 <p>A site can find out which other sites are on the server, and often what they run: the list of users and the list of all open sockets are for every program of a server, and the names of sites are in both. The way in which a connection fails tells it the same about a port: whether somebody listens there. It cannot read their files, databases or requests.</p>
 <p>Do not give a site a name below the domain of the panel, such as <code>shop.panel.example.com</code>. Browsers let such a site ask for passkeys of the panel. It cannot sign in with what it gets, because the browser signs the address of the page as well. But if you agree to its question, it could replace your passkey with one that the panel does not know. Then you sign in with your password and a code, and add a new one.</p>
@@ -93,13 +96,13 @@
 <p>The project is young. Many reviews and tests on real Debian machines have gone into it, but no independent security audit yet.</p>
 <h2 id="if-somebody-has-broken-into-a-site">If somebody has broken into a site <a class="anchor" href="#if-somebody-has-broken-into-a-site" aria-label="Link to: If somebody has broken into a site">#</a></h2>
 <ol>
-<li><a href="sites.html#turning-a-site-off">Turn the site off</a>, and delete its SSH keys. That stops its PHP, its cron jobs and its programs, and ends its SSH sessions.</li>
+<li><a href="sites.html#turning-a-site-off">Turn the site off</a>, and delete its SSH keys. That stops its PHP, its cron jobs and its programs, and ends its SSH sessions. If one of its databases has <a href="databases.html#direct-access">direct access</a>, turn that off as well.</li>
 <li>Look at the tabs <strong>Cron</strong> and <strong>Programs</strong>, and delete what you do not know.</li>
 <li>Restore the files and databases from a backup of before the break-in, see <a href="recovery.html#one-site-is-broken">One site is broken</a>.</li>
 <li>Give each database a <a href="databases.html#a-lost-password">new password</a>, and change all other passwords that were in the files of the site.</li>
 <li>Update the application and its plugins before you turn the site on again. Otherwise it happens again.</li>
 </ol>
-<p>If the site has Redis, restore the databases as well and not only the files: only a restore of the databases empties Redis. Sessions of the time before the break-in end with that.</p>
+<p>If the site has Redis or a database in PostgreSQL, restore the databases as well and not only the files. Only that empties Redis, so that the sessions of the time before the break-in end, and only that gives the site a new PostgreSQL, in which nothing is left of what somebody has added, such as a user of his own.</p>
 <p>Other sites cannot be read from there. But if one of them has the same hole or the same passwords, look at it as well.</p>
 <h2 id="reporting-a-security-problem">Reporting a security problem <a class="anchor" href="#reporting-a-security-problem" aria-label="Link to: Reporting a security problem">#</a></h2>
 <p>Use <a href="https://github.com/robsonek/simple-panel/security/advisories/new">a private report</a> and not a public issue. For everything else, <a href="https://github.com/robsonek/simple-panel/issues">open an issue</a>.</p>
@@ -155,7 +158,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

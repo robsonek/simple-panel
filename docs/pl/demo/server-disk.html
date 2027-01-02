@@ -62,7 +62,7 @@
   <div class="row-line">
     <span><a href="sites-6.html" id="use-wiki.example.com">wiki.example.com</a></span>
     <div class="fact">
-      <strong>10,7 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+4,2 GB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 10,4 GB, logi 228,0 MB, bazy danych 116,0 MB</span>
+      <strong>10,7 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+4,2 GB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 10,4 GB, logi 228,0 MB, MariaDB 116,0 MB</span>
       
     </div>
   </div>
@@ -70,7 +70,7 @@
   <div class="row-line">
     <span><a href="sites-5.html" id="use-shop.example.com">shop.example.com</a></span>
     <div class="fact">
-      <strong>7,8 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+2,7 GB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 6,9 GB, bazy danych 765,0 MB, logi 190,0 MB</span>
+      <strong>7,8 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+2,7 GB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 6,9 GB, MariaDB 765,0 MB, logi 190,0 MB</span>
       
     </div>
   </div>
@@ -78,7 +78,7 @@
   <div class="row-line">
     <span><a href="sites-3.html" id="use-blog.example.com">blog.example.com</a></span>
     <div class="fact">
-      <strong>2,5 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+680,0 MB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 2,2 GB, bazy danych 224,6 MB, logi 114,0 MB</span>
+      <strong>2,6 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+680,0 MB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 2,2 GB, MariaDB 224,6 MB, logi 114,0 MB, PostgreSQL 68,4 MB</span>
       
     </div>
   </div>
@@ -86,7 +86,7 @@
   <div class="row-line">
     <span><a href="sites-4.html" id="use-autumn.example.com">autumn.example.com</a></span>
     <div class="fact">
-      <strong>1,1 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+170,0 MB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 1,0 GB, logi 76,0 MB, bazy danych 3,4 MB</span>
+      <strong>1,1 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span>+170,0 MB w 7 dni</span><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">pliki 1,0 GB, logi 76,0 MB, MariaDB 3,4 MB</span>
       
     </div>
   </div>
@@ -126,7 +126,7 @@
   <div class="row-line">
     <span>Wszystko inne</span>
     <div class="fact">
-      <strong>15,2 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">system, jego programy, logi i pliki tymczasowe</span>
+      <strong>15,1 GB</strong><span class="visually-hidden">, </span><span class="dot"></span> <span class="quiet">system, jego programy, logi i pliki tymczasowe</span>
       
     </div>
   </div>
@@ -149,7 +149,7 @@
       <li>
         <details class="fold">
           <summary>Bazy danych</summary>
-          <p class="mb-0">Usuń stare wiersze, na przykład z logów albo sesji. MariaDB zwalnia miejsce dopiero po <code>OPTIMIZE TABLE</code>, a to polecenie w trakcie działania potrzebuje miejsca na kopię tabeli.</p>
+          <p class="mb-0">Usuń stare wiersze, na przykład z logów albo sesji. MariaDB zwalnia miejsce dopiero po <code>OPTIMIZE TABLE</code>, a to polecenie w trakcie działania potrzebuje miejsca na kopię tabeli. PostgreSQL zwalnia miejsce dopiero po <code>VACUUM FULL</code>, a to polecenie w trakcie działania potrzebuje miejsca na kopię tabeli.</p>
         </details>
       </li>
       <li>

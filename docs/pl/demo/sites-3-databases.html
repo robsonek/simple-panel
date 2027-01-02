@@ -75,7 +75,7 @@
         <div class="row-line">
           <span class="copyable">blog_example_com</span>
           <div class="fact">
-            <span>Użytkownik <code class="copyable">blog_example_com</code></span><span class="visually-hidden">, </span><span class="dot"></span> <span>179,7 MB</span>
+            <span>MariaDB</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Użytkownik <code class="copyable">blog_example_com</code></span><span class="visually-hidden">, </span><span class="dot"></span> <span>179,7 MB</span>
             
             
             
@@ -91,13 +91,36 @@
           </form>
         </div>
       </li>
+      <li>
+        <div class="row-line">
+          <span class="copyable">stats</span>
+          <div class="fact">
+            <span>PostgreSQL</span><span class="visually-hidden">, </span><span class="dot"></span> <span>Użytkownik <code class="copyable">stats</code></span><span class="visually-hidden">, </span><span class="dot"></span> <span>12,4 MB</span>
+            
+            
+            
+          </div>
+          <form method="get" action="nothing.html" data-demo="" novalidate="">
+            <fieldset>
+              
+              
+              
+              
+              <button class="btn btn-sm">Nowe hasło<span class="visually-hidden">: stats</span></button>
+            </fieldset>
+          </form>
+        </div>
+      </li>
       </ul>
     <div class="below">
       <p>Aplikacja tej witryny potrzebuje nazwy bazy, użytkownika i jego hasła, a także:</p>
-      <dl class="facts facts-wide mb-2"><div><dt>Host</dt><dd><code class="copyable">localhost</code></dd></div>
-<div><dt>Port</dt><dd><code class="copyable">3306</code></dd></div>
-<div><dt>Gniazdo</dt><dd><code class="copyable">/run/mysqld/mysqld.sock</code></dd></div></dl>
-      <p class="quiet mb-0">Każdy użytkownik może mieć naraz 75 połączeń.</p>
+      <dl class="facts facts-wide mb-2">
+        <div><dt>MariaDB</dt><dd class="copyable-codes"><code>127.0.0.1</code> port <code>3306</code> albo gniazdo <code>/run/mysqld/mysqld.sock</code></dd></div>
+        <div><dt>PostgreSQL</dt><dd class="copyable-codes"><code>127.0.0.1</code> port <code>5432</code></dd></div>
+        </dl>
+      
+      <p class="quiet mb-0">Połączenia naraz: 75 na każdego użytkownika w MariaDB, 97 na wszystkich użytkowników razem w PostgreSQL.</p>
+      
     </div>
     <div class="below">
     <details class="fold" id="add">
@@ -105,6 +128,19 @@
       <form method="get" action="nothing.html" data-demo="" novalidate="">
         <fieldset>
           
+          <fieldset class="mb-3 choices">
+            <legend class="form-label">Rodzaj</legend>
+            <label class="form-check" for="kind-mariadb">
+              <input class="form-check-input" type="radio" id="kind-mariadb" name="kind" value="mariadb" checked=""/>
+              <span class="form-check-label">MariaDB</span>
+              <span class="form-check-description">Dla WordPressa i większości aplikacji PHP.</span>
+            </label>
+            <label class="form-check" for="kind-postgresql">
+              <input class="form-check-input" type="radio" id="kind-postgresql" name="kind" value="postgresql"/>
+              <span class="form-check-label">PostgreSQL</span>
+              <span class="form-check-description">Dla aplikacji, które go wymagają.</span>
+            </label>
+            </fieldset>
           <div class="two mb-3">
             <div class="mb-3">
   <label class="form-label" for="new_name">Nazwa bazy danych</label>
@@ -136,6 +172,7 @@
               <label class="form-label" for="database">Baza danych</label>
               <select class="form-select" id="database" required="">
                 <option value="blog_example_com 1" selected="">blog_example_com</option>
+                <option value="stats 2">stats</option>
                 </select>
             </div>
             <div class="mb-3">
@@ -201,6 +238,49 @@
 </form>
         </details>
       </li>
+      <li>
+        <details class="fold-row">
+          <summary><span class="row-line"><span class="copyable">stats</span> <span class="fact"><span class="status status-green"><span class="status-dot" aria-hidden="true"></span>Włączony</span> <span>Tylko 198.51.100.24</span><span class="visually-hidden">, </span><span class="dot"></span> <span>tylko odczyt</span></span> <span class="btn btn-sm">Zmień</span></span></summary>
+          <dl class="values">
+  <div><dt>Serwer</dt><dd><code class="copyable" id="direct-server-stats">panel.example.com</code> <button type="button" class="btn btn-sm btn-link" data-copy="direct-server-stats" data-js="" hidden="" aria-describedby="direct-server-stats">Kopiuj</button></dd></div>
+  <div><dt>Port</dt><dd><code class="copyable" id="direct-port-stats">20000</code> <button type="button" class="btn btn-sm btn-link" data-copy="direct-port-stats" data-js="" hidden="" aria-describedby="direct-port-stats">Kopiuj</button></dd></div>
+  <div><dt>Baza danych</dt><dd><code class="copyable" id="direct-name-stats">stats</code> <button type="button" class="btn btn-sm btn-link" data-copy="direct-name-stats" data-js="" hidden="" aria-describedby="direct-name-stats">Kopiuj</button></dd></div>
+  <div><dt>Użytkownik</dt><dd><code class="copyable" id="direct-user-stats">stats-remote</code> <button type="button" class="btn btn-sm btn-link" data-copy="direct-user-stats" data-js="" hidden="" aria-describedby="direct-user-stats">Kopiuj</button></dd></div>
+  <div><dt>Certyfikat CA</dt><dd><a class="btn btn-sm btn-link" href="nothing.html" data-demo="">Pobierz<span class="visually-hidden">: Certyfikat CA</span></a></dd></div>
+</dl>
+<p class="quiet">Hasło zostało pokazane tylko raz. Włącz w programie SSL, inaczej PostgreSQL odrzuci połączenie.</p>
+<form method="get" action="nothing.html" data-demo="" novalidate="">
+  <fieldset>
+    
+
+
+
+    <div class="mb-3">
+  <label class="form-label" for="addresses-stats">Adresy</label>
+  <textarea class="form-control" rows="3" autocapitalize="none" autocorrect="off" spellcheck="false" id="addresses-stats" required="" aria-describedby="addresses-stats-hint">198.51.100.24</textarea>
+  
+  <p class="form-hint" id="addresses-stats-hint">Adresy i zakresy, na przykład <code>192.0.2.7</code>, <code>198.51.100.0/24</code> lub <code>2001:db8::/32</code>, oddzielone spacjami albo w osobnych wierszach. Twój obecny adres to 192.0.2.17.</p>
+</div>
+    <fieldset class="mb-3 choices">
+      <legend class="form-label">Co wolno</legend>
+      <label class="form-check" for="writes-stats">
+        <input class="form-check-input" type="radio" id="writes-stats" name="rights" value="write"/>
+        <span class="form-check-label">Czytać i zmieniać wszystko w bazie danych</span>
+      </label>
+      <label class="form-check" for="reads-stats">
+        <input class="form-check-input" type="radio" id="reads-stats" name="rights" value="read" checked=""/>
+        <span class="form-check-label">Tylko czytać</span>
+      </label>
+    </fieldset>
+    <div class="btn-list">
+      <button class="btn btn-primary">Dalej</button>
+      <button class="btn" formnovalidate="">Nowe hasło</button>
+      <button class="btn" formnovalidate="">Wyłącz</button>
+    </div>
+  </fieldset>
+</form>
+        </details>
+      </li>
       </ul>
   </div>
 </section>
@@ -212,7 +292,7 @@
     <ul class="rows">
       <li>
         <details class="fold-row" id="program">
-          <summary><span class="row-line"><span>Program do baz danych</span> <span class="fact">TablePlus, DBeaver, HeidiSQL, MySQL Workbench</span> <span class="btn btn-sm">Pokaż</span></span></summary>
+          <summary><span class="row-line"><span>Program do baz danych</span> <span class="fact">TablePlus, DBeaver, HeidiSQL, MySQL Workbench, pgAdmin</span> <span class="btn btn-sm">Pokaż</span></span></summary>
           <h3 class="rows-title">SSH</h3>
           <dl class="values">
             <div><dt>Serwer</dt><dd><code class="copyable" id="ssh-server">panel.example.com</code> <button type="button" class="btn btn-sm btn-link" data-copy="ssh-server" data-js="" hidden="" aria-describedby="ssh-server">Kopiuj</button></dd></div>
@@ -220,32 +300,48 @@
             <div><dt>Użytkownik</dt><dd><code class="copyable" id="ssh-user">sp_blog_example_com_bd0054</code> <button type="button" class="btn btn-sm btn-link" data-copy="ssh-user" data-js="" hidden="" aria-describedby="ssh-user">Kopiuj</button></dd></div>
             <div><dt>Klucz</dt><dd><span>Twój klucz prywatny: plik bez <code>.pub</code></span></dd></div>
           </dl>
-          <h3 class="rows-title">Baza danych</h3>
+          <h3 class="rows-title">MariaDB</h3>
           <dl class="values">
-            <div><dt>Serwer</dt><dd><code class="copyable" id="database-server">127.0.0.1</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-server" data-js="" hidden="" aria-describedby="database-server">Kopiuj</button></dd></div>
-            <div><dt>Port</dt><dd><code class="copyable" id="database-port">3306</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-port" data-js="" hidden="" aria-describedby="database-port">Kopiuj</button></dd></div>
+            <div><dt>Serwer</dt><dd><code class="copyable" id="database-server-mariadb">127.0.0.1</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-server-mariadb" data-js="" hidden="" aria-describedby="database-server-mariadb">Kopiuj</button></dd></div>
+            <div><dt>Port</dt><dd><code class="copyable" id="database-port-mariadb">3306</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-port-mariadb" data-js="" hidden="" aria-describedby="database-port-mariadb">Kopiuj</button></dd></div>
             <div><dt>Baza danych</dt><dd><code class="copyable" id="name-blog_example_com">blog_example_com</code> <button type="button" class="btn btn-sm btn-link" data-copy="name-blog_example_com" data-js="" hidden="" aria-describedby="name-blog_example_com">Kopiuj</button></dd></div>
             <div><dt>Użytkownik</dt><dd><code class="copyable" id="user-blog_example_com">blog_example_com</code> <button type="button" class="btn btn-sm btn-link" data-copy="user-blog_example_com" data-js="" hidden="" aria-describedby="user-blog_example_com">Kopiuj</button></dd></div>
             </dl>
           
-          <p class="quiet mb-0">Gdzie wpisać wartości dla SSH: w TablePlus <strong>Over SSH</strong>, w DBeaver znak plusa i <strong>SSH</strong>, w HeidiSQL <strong>SSH tunnel</strong>, w MySQL Workbench <strong>Standard TCP/IP over SSH</strong>.</p>
+          <h3 class="rows-title">PostgreSQL</h3>
+          <dl class="values">
+            <div><dt>Serwer</dt><dd><code class="copyable" id="database-server-postgresql">127.0.0.1</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-server-postgresql" data-js="" hidden="" aria-describedby="database-server-postgresql">Kopiuj</button></dd></div>
+            <div><dt>Port</dt><dd><code class="copyable" id="database-port-postgresql">5432</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-port-postgresql" data-js="" hidden="" aria-describedby="database-port-postgresql">Kopiuj</button></dd></div>
+            <div><dt>Baza danych</dt><dd><code class="copyable" id="name-stats">stats</code> <button type="button" class="btn btn-sm btn-link" data-copy="name-stats" data-js="" hidden="" aria-describedby="name-stats">Kopiuj</button></dd></div>
+            <div><dt>Użytkownik</dt><dd><code class="copyable" id="user-stats">stats</code> <button type="button" class="btn btn-sm btn-link" data-copy="user-stats" data-js="" hidden="" aria-describedby="user-stats">Kopiuj</button></dd></div>
+            </dl>
+          
+          <p class="quiet mb-0">Gdzie wpisać wartości dla SSH: w TablePlus <strong>Over SSH</strong>, w DBeaver znak plusa i <strong>SSH</strong>, w HeidiSQL <strong>SSH tunnel</strong>. W MySQL Workbench wybierz <strong>Standard TCP/IP over SSH</strong>. W pgAdmin otwórz zakładkę <strong>SSH Tunnel</strong>.</p>
         </details>
       </li>
       <li>
         <details class="fold-row">
           <summary><span class="row-line"><span>Inny program</span> <span class="fact">Przez polecenie, które cały czas działa</span> <span class="btn btn-sm">Pokaż</span></span></summary>
-          <p>Zostaw to polecenie uruchomione na swoim komputerze. Potem połącz się z <code>127.0.0.1</code>, port <code>3307</code>, podając użytkownika bazy danych i jego hasło.</p>
-          <code class="cron-command" id="tunnel">ssh -N -L 3307:127.0.0.1:3306 sp_blog_example_com_bd0054@panel.example.com</code>
+          <p>Zostaw to polecenie uruchomione na swoim komputerze. Bazy danych są wtedy pod adresem poniżej. Zaloguj się tam jako użytkownik bazy danych, z jego hasłem.</p>
+          <code class="cron-command" id="tunnel">ssh -N -L 3307:127.0.0.1:3306 -L 5433:127.0.0.1:5432 sp_blog_example_com_bd0054@panel.example.com</code>
           <button type="button" class="btn btn-sm" data-copy="tunnel" data-js="" hidden="" aria-describedby="tunnel">Kopiuj polecenie</button>
+          <dl class="facts facts-wide mt-3 mb-0">
+            <div><dt>MariaDB</dt><dd class="copyable-codes"><code>127.0.0.1</code> port <code>3307</code></dd></div>
+            <div><dt>PostgreSQL</dt><dd class="copyable-codes"><code>127.0.0.1</code> port <code>5433</code></dd></div>
+            </dl>
         </details>
       </li>
       <li>
         <details class="fold-row">
           <summary><span class="row-line"><span>Eksport albo import</span> <span class="fact">Jako plik, na serwerze</span> <span class="btn btn-sm">Pokaż</span></span></summary>
           <p>Zaloguj się poleceniem <code>ssh sp_blog_example_com_bd0054@panel.example.com</code> i wykonaj tam jedno z poniższych. Zapytają o hasło. Pliki skopiuj przez SFTP.</p>
-          <pre class="commands mb-0">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
+          <h3 class="rows-title">MariaDB</h3>
+          <pre class="commands">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
 mariadb -u USER -p DATABASE &lt; dump.sql</pre>
-        </details>
+          <h3 class="rows-title">PostgreSQL</h3>
+          <pre class="commands">pg_dump --clean --if-exists --no-owner -h 127.0.0.1 -U USER DATABASE &gt; dump.sql
+psql -h 127.0.0.1 -U USER DATABASE &lt; dump.sql</pre>
+          </details>
       </li>
     </ul>
   </div>

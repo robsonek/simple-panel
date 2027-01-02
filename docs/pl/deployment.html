@@ -81,12 +81,12 @@ APP_DEBUG=false
 APP_URL=https://example.com
 
 DB_CONNECTION=mariadb
-DB_HOST=localhost
+DB_HOST=127.0.0.1
 DB_DATABASE=the name of the database
 DB_USERNAME=its user
 DB_PASSWORD=&quot;its password&quot;
 </code></pre>
-<p>Użyj MariaDB, a nie SQLite: baza danych w katalogu wydania zostaje w nim, gdy pojawia się następne. Jeśli witryna ma <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Redisa</a>, jego wiersze też należą do tego pliku, a Redis działa dalej przy każdym wydaniu. Tak samo <a href="programs.html">programy</a> witryny, na przykład Horizon albo worker kolejki, które po każdym wdrożeniu uruchamiają się ponownie z nowym kodem.</p>
+<p>Nie używaj SQLite: baza danych w katalogu wydania zostaje w nim, gdy pojawia się następne. Dla PostgreSQL wpisz <a href="laravel.html#from-an-empty-site-to-laravel">jego wiersze</a> zamiast tych, które zaczynają się od <code>DB_</code>. Jeśli witryna ma <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Redisa</a>, jego wiersze też należą do tego pliku, a Redis działa dalej przy każdym wydaniu. Tak samo <a href="programs.html">programy</a> witryny, na przykład Horizon albo worker kolejki, które po każdym wdrożeniu uruchamiają się ponownie z nowym kodem.</p>
 </li>
 </ol>
 <h3 id="if-the-site-is-in-use-already">Jeśli witryna jest już używana <a class="anchor" href="#if-the-site-is-in-use-already" aria-label="Link do: Jeśli witryna jest już używana">#</a></h3>
@@ -322,7 +322,7 @@ set('shared_dirs', ['public/uploads']);
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

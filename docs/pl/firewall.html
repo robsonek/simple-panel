@@ -65,15 +65,15 @@
 <td>witryny przez HTTP/3</td>
 </tr>
 <tr>
-<td>3306/tcp, tylko gdy jakaś baza danych ma <a href="databases.html#direct-access">bezpośredni dostęp</a>, i tylko dla jego adresów</td>
-<td>bazy danych</td>
+<td>3306/tcp i osobny port dla PostgreSQL każdej witryny, tylko gdy jakaś baza danych ma tam <a href="databases.html#direct-access">bezpośredni dostęp</a>, i tylko dla jego adresów</td>
+<td>MariaDB, PostgreSQL</td>
 </tr>
 </tbody>
 </table>
 </div>
 <p>Są w części <strong>Porty serwera</strong> i nie można ich tam zamknąć, ale możesz wybrać, <a href="firewall.html#who-reaches-ssh">kto łączy się przez SSH</a>. W wierszu baz danych są witryny, w których ten port otwiera się i zamyka na zakładce <strong>Bazy danych</strong>. Jeśli któryś z portów nie jest <strong>Otwarty</strong>, wiersz pod nim mówi, co zrobić, albo prowadzi tam, gdzie widać przyczynę.</p>
 <h2 id="opening-a-port">Otwieranie portu <a class="anchor" href="#opening-a-port" aria-label="Link do: Otwieranie portu">#</a></h2>
-<p>Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a> nie potrzebuje portu, podobnie jak baza danych, z którą <a href="databases.html#using-a-database-program-on-your-computer">łączysz się przez SSH</a>. Dla <a href="databases.html#direct-access">bezpośredniego dostępu</a> do bazy danych panel sam otwiera port 3306, tylko dla adresów tego dostępu, więc tutaj nie da się go dodać.</p>
+<p>Potrzebujesz tego tylko dla własnego programu, z którym inni mają łączyć się bezpośrednio. Program za <a href="sites.html#a-reverse-proxy">odwrotnym proxy</a> nie potrzebuje portu, podobnie jak baza danych, z którą <a href="databases.html#using-a-database-program-on-your-computer">łączysz się przez SSH</a>. Dla <a href="databases.html#direct-access">bezpośredniego dostępu</a> do bazy danych panel sam otwiera port, tylko dla adresów tego dostępu, więc tutaj nie da się go dodać.</p>
 <ol>
 <li>Wybierz <strong>Otwórz port</strong> na stronie <strong>Zapora</strong> i wpisz port oraz protokół. Większość programów używa TCP.</li>
 <li>W części <strong>Kto może się połączyć</strong> wybierz <strong>Tylko te adresy</strong> i wpisz jeden lub więcej, na przykład <code>192.0.2.7</code> albo <code>198.51.100.0/24</code>, lub wybierz <strong>Wszyscy w internecie</strong>. Twój adres jest tam jako propozycja.</li>
@@ -176,7 +176,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

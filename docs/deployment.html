@@ -80,12 +80,12 @@ APP_DEBUG=false
 APP_URL=https://example.com
 
 DB_CONNECTION=mariadb
-DB_HOST=localhost
+DB_HOST=127.0.0.1
 DB_DATABASE=the name of the database
 DB_USERNAME=its user
 DB_PASSWORD=&quot;its password&quot;
 </code></pre>
-<p>Use MariaDB and not SQLite: a database in the directory of a release stays behind with it. If the site has <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Redis</a>, its lines belong into this file as well, and it goes on with every release. So do its <a href="programs.html">programs</a>, such as Horizon or a queue worker, which start again with the new code after each deployment.</p>
+<p>Do not use SQLite: a database in the directory of a release stays behind with it. For PostgreSQL, take the <a href="laravel.html#from-an-empty-site-to-laravel">lines for that</a> in place of those that begin with <code>DB_</code>. If the site has <a href="laravel.html#a-cache-a-queue-and-sessions-in-redis">Redis</a>, its lines belong into this file as well, and it goes on with every release. So do its <a href="programs.html">programs</a>, such as Horizon or a queue worker, which start again with the new code after each deployment.</p>
 </li>
 </ol>
 <h3 id="if-the-site-is-in-use-already">If the site is in use already <a class="anchor" href="#if-the-site-is-in-use-already" aria-label="Link to: If the site is in use already">#</a></h3>
@@ -321,7 +321,7 @@ set('shared_dirs', ['public/uploads']);
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

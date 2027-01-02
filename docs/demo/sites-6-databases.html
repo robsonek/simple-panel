@@ -75,7 +75,7 @@
         <div class="row-line">
           <span class="copyable">wiki_example_com</span>
           <div class="fact">
-            <span>User <code class="copyable">wiki_example_com</code></span><span class="visually-hidden">, </span><span class="dot"></span> <span>92.8 MB</span>
+            <span>MariaDB</span><span class="visually-hidden">, </span><span class="dot"></span> <span>User <code class="copyable">wiki_example_com</code></span><span class="visually-hidden">, </span><span class="dot"></span> <span>92.8 MB</span>
             
             
             
@@ -94,10 +94,12 @@
       </ul>
     <div class="below">
       <p>An application of this site needs the name, the user and its password, and:</p>
-      <dl class="facts facts-wide mb-2"><div><dt>Host</dt><dd><code class="copyable">localhost</code></dd></div>
-<div><dt>Port</dt><dd><code class="copyable">3306</code></dd></div>
-<div><dt>Socket</dt><dd><code class="copyable">/run/mysqld/mysqld.sock</code></dd></div></dl>
+      <dl class="facts facts-wide mb-2">
+        <div><dt>MariaDB</dt><dd class="copyable-codes"><code>127.0.0.1</code> port <code>3306</code>, or the socket <code>/run/mysqld/mysqld.sock</code></dd></div>
+        </dl>
+      
       <p class="quiet mb-0">Each user can have 75 connections at once.</p>
+      
     </div>
     <div class="below">
     <details class="fold" id="add">
@@ -105,6 +107,19 @@
       <form method="get" action="nothing.html" data-demo="" novalidate="">
         <fieldset>
           
+          <fieldset class="mb-3 choices">
+            <legend class="form-label">Kind</legend>
+            <label class="form-check" for="kind-mariadb">
+              <input class="form-check-input" type="radio" id="kind-mariadb" name="kind" value="mariadb" checked=""/>
+              <span class="form-check-label">MariaDB</span>
+              <span class="form-check-description">For WordPress and most PHP applications.</span>
+            </label>
+            <label class="form-check" for="kind-postgresql">
+              <input class="form-check-input" type="radio" id="kind-postgresql" name="kind" value="postgresql"/>
+              <span class="form-check-label">PostgreSQL</span>
+              <span class="form-check-description">For applications that need it.</span>
+            </label>
+            </fieldset>
           <div class="two mb-3">
             <div class="mb-3">
   <label class="form-label" for="new_name">Database name</label>
@@ -212,32 +227,36 @@
             <div><dt>User</dt><dd><code class="copyable" id="ssh-user">sp_wiki_example_com_9fc228</code> <button type="button" class="btn btn-sm btn-link" data-copy="ssh-user" data-js="" hidden="" aria-describedby="ssh-user">Copy</button></dd></div>
             <div><dt>Key</dt><dd><span>Your private key: the file without <code>.pub</code></span></dd></div>
           </dl>
-          <h3 class="rows-title">Database</h3>
+          <h3 class="rows-title">MariaDB</h3>
           <dl class="values">
-            <div><dt>Server</dt><dd><code class="copyable" id="database-server">127.0.0.1</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-server" data-js="" hidden="" aria-describedby="database-server">Copy</button></dd></div>
-            <div><dt>Port</dt><dd><code class="copyable" id="database-port">3306</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-port" data-js="" hidden="" aria-describedby="database-port">Copy</button></dd></div>
+            <div><dt>Server</dt><dd><code class="copyable" id="database-server-mariadb">127.0.0.1</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-server-mariadb" data-js="" hidden="" aria-describedby="database-server-mariadb">Copy</button></dd></div>
+            <div><dt>Port</dt><dd><code class="copyable" id="database-port-mariadb">3306</code> <button type="button" class="btn btn-sm btn-link" data-copy="database-port-mariadb" data-js="" hidden="" aria-describedby="database-port-mariadb">Copy</button></dd></div>
             <div><dt>Database</dt><dd><code class="copyable" id="name-wiki_example_com">wiki_example_com</code> <button type="button" class="btn btn-sm btn-link" data-copy="name-wiki_example_com" data-js="" hidden="" aria-describedby="name-wiki_example_com">Copy</button></dd></div>
             <div><dt>User</dt><dd><code class="copyable" id="user-wiki_example_com">wiki_example_com</code> <button type="button" class="btn btn-sm btn-link" data-copy="user-wiki_example_com" data-js="" hidden="" aria-describedby="user-wiki_example_com">Copy</button></dd></div>
             </dl>
           
-          <p class="quiet mb-0">Where to enter the values for SSH: in TablePlus <strong>Over SSH</strong>, in DBeaver the plus sign and <strong>SSH</strong>, in HeidiSQL <strong>SSH tunnel</strong>, in MySQL Workbench <strong>Standard TCP/IP over SSH</strong>.</p>
+          <p class="quiet mb-0">Where to enter the values for SSH: in TablePlus <strong>Over SSH</strong>, in DBeaver the plus sign and <strong>SSH</strong>, in HeidiSQL <strong>SSH tunnel</strong>. In MySQL Workbench, choose <strong>Standard TCP/IP over SSH</strong>.</p>
         </details>
       </li>
       <li>
         <details class="fold-row">
           <summary><span class="row-line"><span>Another program</span> <span class="fact">Through a command that keeps running</span> <span class="btn btn-sm">Show</span></span></summary>
-          <p>Leave this running on your computer. Then connect to <code>127.0.0.1</code>, port <code>3307</code>, with the user of the database and its password.</p>
+          <p>Leave this running on your computer. The databases are then at the address below. Sign in there with the user of the database and its password.</p>
           <code class="cron-command" id="tunnel">ssh -N -L 3307:127.0.0.1:3306 sp_wiki_example_com_9fc228@panel.example.com</code>
           <button type="button" class="btn btn-sm" data-copy="tunnel" data-js="" hidden="" aria-describedby="tunnel">Copy the command</button>
+          <dl class="facts facts-wide mt-3 mb-0">
+            <div><dt>MariaDB</dt><dd class="copyable-codes"><code>127.0.0.1</code> port <code>3307</code></dd></div>
+            </dl>
         </details>
       </li>
       <li>
         <details class="fold-row">
           <summary><span class="row-line"><span>Export or import</span> <span class="fact">As a file, on the server</span> <span class="btn btn-sm">Show</span></span></summary>
           <p>Log in with <code>ssh sp_wiki_example_com_9fc228@panel.example.com</code> and run one of these there. They ask for the password. Copy the files over SFTP.</p>
-          <pre class="commands mb-0">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
+          <h3 class="rows-title">MariaDB</h3>
+          <pre class="commands">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
 mariadb -u USER -p DATABASE &lt; dump.sql</pre>
-        </details>
+          </details>
       </li>
     </ul>
   </div>

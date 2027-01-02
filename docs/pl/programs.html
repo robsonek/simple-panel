@@ -117,7 +117,7 @@ simple-panel program restart queue
 </table>
 </div>
 <p>Jeśli więc chcesz usunąć program, który pracuje, najpierw go wyłącz, a usuń dopiero wtedy, gdy ma stan „Wyłączony”.</p>
-<p>W trakcie zadania może jednak zniknąć połączenie z bazą danych: aktualizacja MariaDB uruchamia ją ponownie, co trwa kilka sekund. Zadanie musi sobie z tym radzić, na przykład przez ponowienie próby.</p>
+<p>W trakcie zadania może jednak zniknąć połączenie z bazą danych: aktualizacja MariaDB albo PostgreSQL uruchamia ten serwer ponownie, co trwa kilka sekund. Zadanie musi sobie z tym radzić, na przykład przez ponowienie próby.</p>
 <h3 id="which-commands-can-do-that">Które polecenia to potrafią <a class="anchor" href="#which-commands-can-do-that" aria-label="Link do: Które polecenia to potrafią">#</a></h3>
 <p>Program musi się prawidłowo zakończyć, gdy dostanie sygnał <code>SIGTERM</code>. <code>queue:work</code> i Horizon to robią. Program, który nie reaguje na ten sygnał w żaden sposób, kończy się od razu, w środku pracy.</p>
 <p>Nie ma znaczenia, jak polecenie uruchamia program. Po <code>cd current &amp;&amp;</code>, gdy za nim są dalsze polecenia, w pętli, w potoku albo z <code>flock</code>, sygnał i tak trafia do programu, a nie do powłoki wokół niego. To, co w poleceniu jest dalej, już się wtedy nie wykona. Tylko polecenie z własnym <code>trap</code> dla <code>TERM</code> musi samo przekazać sygnał programowi. Inaczej program pracuje dalej, aż skończy się jego czas, i zostaje przerwany.</p>
@@ -170,7 +170,7 @@ simple-panel program restart queue
 <li><strong>„Nie daje się uruchomić” i „z kodem wyjścia 127”:</strong> nie znaleziono polecenia. Sprawdź, czy jest dobrze zapisane.</li>
 <li><strong>„Nie daje się uruchomić”, a program wypisał nazwę pliku, którego nie ma:</strong> polecenie wykonuje się w katalogu witryny, a nie projektu. W Laravelu <code>artisan</code> jest w <code>current</code>.</li>
 <li><strong>„Nie daje się uruchomić”, z uwagą, że serwer nie może go uruchomić:</strong> witryna wyczerpała swój limit procesów albo pamięci. Program zadziała znowu, gdy będzie ich dość.</li>
-<li><strong>„sygnałem SIGKILL”:</strong> program zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona i Redis witryny.</li>
+<li><strong>„sygnałem SIGKILL”:</strong> program zajął za dużo pamięci. Dzielą ją wszystkie programy, PHP, zadania crona, Redis i PostgreSQL witryny.</li>
 <li><strong>Nadal robi to, co stary kod:</strong> jeszcze nie uruchomił się ponownie. Jego strona mówi, od kiedy działa. Wykonaj <code>simple-panel site reload</code>. Jeśli to polecenie go nie wymienia, na jego stronie nie jest zaznaczone <strong>Uruchamiaj ponownie, gdy pojawi się nowy kod</strong>.</li>
 <li><strong>Nic nie robi, a panel nie pokazuje błędu:</strong> być może witryna go wstrzymała. Mówi o tym jego strona, a także <code>simple-panel program list</code> w sesji SSH.</li>
 <li><strong>Zadanie z kolejki wykonuje się dwa razy albo zostaje przerwane po minucie:</strong> to ustawienie projektu, zobacz <a href="laravel.html#jobs-that-take-long">Zadania, które trwają długo</a>.</li>
@@ -233,7 +233,7 @@ simple-panel program restart queue
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

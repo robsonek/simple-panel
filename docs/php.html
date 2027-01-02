@@ -99,7 +99,7 @@
 </div>
 <ul>
 <li><strong>&quot;Allowed memory size exhausted&quot; in the log:</strong> raise <strong>Memory limit (MB)</strong>.</li>
-<li><strong>The site is slow when many people are there:</strong> raise <strong>Processes</strong>. PHP, the cron jobs, the <a href="programs.html">programs</a> and the <a href="redis.html">Redis</a> of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.</li>
+<li><strong>The site is slow when many people are there:</strong> raise <strong>Processes</strong>. PHP, the cron jobs, the <a href="programs.html">programs</a>, the <a href="redis.html">Redis</a> and the PostgreSQL of a site together can have 75% of the memory of the server, and the panel warns if the processes of PHP alone can be more than that.</li>
 </ul>
 <p><strong>On the server</strong>, at the top of the tab, says whether this is what counts. If several things are so at once, the worst comes first:</p>
 <ul>
@@ -111,7 +111,7 @@
 </ul>
 <p>After a change of the limits, requests that PHP is answering have up to 10 seconds to end, and new ones wait for that long. What takes longer is cut off, so change limits at a quiet time.</p>
 <h2 id="extensions">Extensions <a class="anchor" href="#extensions" aria-label="Link to: Extensions">#</a></h2>
-<p>Each version has what WordPress and Laravel need. On the page <strong>PHP</strong>, the line below a version says how many extensions it has, and which of them were added. It unfolds: first what is installed, with what comes with each version, and then what can be added, with what each of them is for. Choose <strong>Add</strong> beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.</p>
+<p>Each version has what WordPress and Laravel need. On the page <strong>PHP</strong>, the line below a version says how many extensions it has, and which of them were added. It unfolds: first what is installed, with what comes with each version, and then what can be added, with what each of them is for. Choose <strong>Add</strong> beside it. All sites with this version get it, also in their cron jobs, programs and SSH sessions, and their PHP is restarted for that. A site with a <a href="databases.html#creating-a-database">database in PostgreSQL</a> needs <strong>pgsql</strong>. What PHP always has, such as JSON, OpenSSL and PDO, is not in the list. A version that is installed later begins without what you have added to another one.</p>
 <p>Think twice about imagick if a site accepts uploads: it reads hundreds of formats, and security holes are found in it again and again. It is worse if Ghostscript is on the server, because ImageMagick runs it for PDF files. The line has an orange dot if a version has imagick and the server has Ghostscript, or if it is not known whether it has.</p>
 <p>If the page says that not all sites use the extensions of their version yet, restart the PHP of those that it names, on the page <strong>Server</strong> under <strong>Services</strong>.</p>
 <p>Others can only be installed on the server. This lists all that there are for PHP 8.5:</p>
@@ -192,7 +192,7 @@
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

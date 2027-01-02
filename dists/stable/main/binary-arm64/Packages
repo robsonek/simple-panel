@@ -1,24 +1,5 @@
 Package: simple-panel
 Architecture: arm64
-Version: 0.8.2
-Priority: optional
-Section: admin
-Maintainer: SimplePanel maintainers <maintainers@simple-panel.invalid>
-Installed-Size: 30684
-Depends: apt, bubblewrap, ca-certificates, gpg, libpam-systemd, logrotate, passwd, procps, sudo, systemd
-Filename: pool/main/s/simple-panel/simple-panel_0.8.2_arm64.deb
-Size: 11980176
-MD5sum: ca763df1d400fbba21b2d5d3ab727b48
-SHA1: 21b60df4c51935c6c32db742fe11f8fa17c4bd3d
-SHA256: d81c3cbc76a5c2aea44116befbecc2f37c4f041bc3c3af2d0e830a60e224bd12
-SHA512: cb8e88a81a80582c58eea084e07340918c0edbceabeee7de38e62d62573b51de5ef5c8764798a229472c10dc47e15756ac7c9bbc8abf5ca488556b4f1ba26e6e
-Homepage: https://github.com/robsonek/simple-panel
-Description: Hosting control panel for websites with PHP, nginx and MariaDB.
- This package brings the program and its services; "simple-panel setup" installs
- the web server, the database and the firewall.
-
-Package: simple-panel
-Architecture: arm64
 Version: 0.8.3
 Priority: optional
 Section: admin
@@ -50,6 +31,25 @@ MD5sum: a111900619b4cb54518c77ad7fea5533
 SHA1: 1d9c6c65a5097a99d031781841785dfe7418dc94
 SHA256: c009d1a3c734f84dbe6eb6d849b42243c82fa1859fb056f2410af766a84668d4
 SHA512: 23f7584846c39433dda8764fb7d6988c414281d6e71de00615aa2fc0264bba567904949de1cb8c718c416369b0ebea7bc1be6a5709b993ef56926dfe107ca55a
+Homepage: https://github.com/robsonek/simple-panel
+Description: Hosting control panel for websites with PHP, nginx and MariaDB.
+ This package brings the program and its services; "simple-panel setup" installs
+ the web server, the database and the firewall.
+
+Package: simple-panel
+Architecture: arm64
+Version: 0.9.0
+Priority: optional
+Section: admin
+Maintainer: SimplePanel maintainers <maintainers@simple-panel.invalid>
+Installed-Size: 31644
+Depends: apt, bubblewrap, ca-certificates, gpg, iproute2, libpam-systemd, logrotate, passwd, procps, sudo, systemd
+Filename: pool/main/s/simple-panel/simple-panel_0.9.0_arm64.deb
+Size: 12338694
+MD5sum: b1f54d1678dabeb1cbbc8ff17eefbeb8
+SHA1: e9c6d33ee7912ce5a1f34a1129554f33e0200103
+SHA256: 8da703cd39493bc4acac17a9e49e46a80fa72d1f0b3e38f73bdf8d865b700fd7
+SHA512: ee83a39234df60023defbe0cb63f7ed3e140dd21d08e3b15c494597add27065e4e0a45fede85994a7af6cbf72a3660e3e8a7338bac5ccc751847ee9b3d18a7ed
 Homepage: https://github.com/robsonek/simple-panel
 Description: Hosting control panel for websites with PHP, nginx and MariaDB.
  This package brings the program and its services; "simple-panel setup" installs

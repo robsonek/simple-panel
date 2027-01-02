@@ -72,6 +72,11 @@
 <td>Restart MariaDB on the page <strong>Server</strong></td>
 </tr>
 <tr>
+<td>PostgreSQL, for all sites together</td>
+<td><code>/etc/simple-panel/postgresql/own.conf</code></td>
+<td>Restart the PostgreSQL of the sites on the page <strong>Server</strong></td>
+</tr>
+<tr>
 <td>fail2ban</td>
 <td><code>/etc/fail2ban/jail.local</code></td>
 <td>Restart fail2ban on the page <strong>Server</strong></td>
@@ -109,7 +114,7 @@
 </tbody>
 </table>
 </div>
-<p>If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab <strong>PHP</strong> of a site, and SSH takes the first value that it finds. For MariaDB, fail2ban, the kernel and updates, yours counts. So leave <code>bind-address</code> of MariaDB alone: the panel changes it itself. It keeps the databases from being reached from outside, or, once one has <a href="databases.html#direct-access">direct access</a>, the firewall does. Settings of the kernel that keep sites apart are turned on again.</p>
+<p>If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab <strong>PHP</strong> of a site, and SSH takes the first value that it finds. For MariaDB, PostgreSQL, fail2ban, the kernel and updates, yours counts. So leave <code>bind-address</code> of MariaDB and <code>listen_addresses</code> and <code>port</code> of PostgreSQL alone: the panel looks after them itself. They keep the databases from being reached from outside, or, once one has <a href="databases.html#direct-access">direct access</a>, the firewall does. Settings of the kernel that keep sites apart are turned on again.</p>
 <h2 id="directives-for-nginx">Directives for nginx <a class="anchor" href="#directives-for-nginx" aria-label="Link to: Directives for nginx">#</a></h2>
 <p>Those for one site belong in <code>/etc/nginx/simple-panel.d/DOMAIN/*.conf</code>. The directory does not exist until you make it:</p>
 <pre><code class="language-sh">sudo mkdir -p /etc/nginx/simple-panel.d/example.com
@@ -143,6 +148,15 @@ sudo simple-panel nginx reload
 <p>A directive that the panel has there already, such as <code>gzip</code> or <code>ssl_protocols</code>, cannot be there twice: nginx says that it is a duplicate. Write that into the file of each site that needs another value.</p>
 <p>A site that has <a href="certificates.html#only-https">Only https</a> turned on sends the headers of <code>add_header</code> from both kinds of files. Do not set the same one in both: it would come twice.</p>
 <p>Backups have the files of both kinds, but no command brings them back, see <a href="recovery.html#after-a-recovery">After a recovery</a>.</p>
+<h2 id="settings-for-postgresql">Settings for PostgreSQL <a class="anchor" href="#settings-for-postgresql" aria-label="Link to: Settings for PostgreSQL">#</a></h2>
+<p>Each site with a database there has a <a href="databases.html#mariadb-or-postgresql">PostgreSQL of its own</a>, but there is one file for all of them. What you write into it counts for each one by itself. Once a site has such a database, this for example gives each PostgreSQL up to 256 MB of memory for its data:</p>
+<pre><code class="language-sh">echo 'shared_buffers = 256MB' | sudo tee /etc/simple-panel/postgresql/own.conf
+</code></pre>
+<p>Then restart the PostgreSQL of the sites on the page <strong>Server</strong>, under <strong>Services</strong>. That tests the file first. If something in it is wrong, PostgreSQL goes on with what it has read before. Correct it soon, because it would not start again after a restart of the server.</p>
+<p>To set something for a single database only, log in to the site, connect as the user of the database, and use <code>ALTER DATABASE</code>:</p>
+<pre><code class="language-sh">psql -h 127.0.0.1 -U USER -c &quot;ALTER DATABASE NAME SET work_mem = '32MB'&quot; NAME
+</code></pre>
+<p>It counts from the next connection on, and is in the backups.</p>
 <h2 id="how-long-wrong-passwords-block-an-address">How long wrong passwords block an address <a class="anchor" href="#how-long-wrong-passwords-block-an-address" aria-label="Link to: How long wrong passwords block an address">#</a></h2>
 <p>An address cannot reach SSH for an hour after five wrong passwords within ten minutes. This file changes that:</p>
 <pre><code class="language-sh">sudo nano /etc/fail2ban/jail.local
@@ -162,7 +176,7 @@ bantime = 1d
 <h2 id="programs-of-your-own">Programs of your own <a class="anchor" href="#programs-of-your-own" aria-label="Link to: Programs of your own">#</a></h2>
 <p>You can install other packages with <code>apt</code>, and run services of your own. Give each service a system user of its own, with <code>sudo useradd --system NAME</code>, and let it listen at <code>127.0.0.1</code> if visitors reach it through a <a href="sites.html#a-reverse-proxy">reverse proxy</a>. For a person, see <a href="own-settings.html#accounts-for-people">Accounts for people</a>.</p>
 <p>A new site does not reach such a service directly. If its application needs that, such as a search engine or a mail server, <a href="sites.html#an-application-that-needs-more">allow its port</a> for this one site.</p>
-<p>Do not install another web server, another database or another panel. A Redis that you have installed yourself goes on, but then no site can have <a href="redis.html">one of its own</a>.</p>
+<p>Do not install another web server or another panel. A MariaDB, MySQL or PostgreSQL of your own belongs into a container, see <a href="databases.html#a-postgresql-or-mariadb-of-your-own-on-this-server">A PostgreSQL or MariaDB of your own</a>. A Redis that you have installed yourself goes on, but then no site can have <a href="redis.html">one of its own</a>.</p>
 <h2 id="accounts-for-people">Accounts for people <a class="anchor" href="#accounts-for-people" aria-label="Link to: Accounts for people">#</a></h2>
 <p>Create an account for a person with <code>sudo adduser NAME</code>.</p>
 <p>Every account has a number, and those from 20000 to 29999 belong to the sites. Whoever has one counts as a site: he cannot open ports, and is <a href="security.html#what-a-site-cannot-do">kept from more than that</a>. <code>adduser</code> takes the lowest number from 1000 on that is free, and the setup keeps <code>useradd</code> below them as well, with <code>UID_MAX</code> and <code>GID_MAX</code> in <code>/etc/login.defs</code>. So only choose none of these numbers yourself. If Debian asks what to do with that file when you upgrade it to its next version, keep yours, or run <code>sudo simple-panel setup</code> again afterwards.</p>
@@ -206,6 +220,7 @@ bantime = 1d
     <li><a href="own-settings.html" aria-current="page">Settings of your own</a>
       <ul>
         <li><a href="#directives-for-nginx">Directives for nginx</a></li>
+        <li><a href="#settings-for-postgresql">Settings for PostgreSQL</a></li>
         <li><a href="#how-long-wrong-passwords-block-an-address">How long wrong passwords block an address</a></li>
         <li><a href="#rules-of-nftables">Rules of nftables</a></li>
         <li><a href="#programs-of-your-own">Programs of your own</a></li>
@@ -217,7 +232,7 @@ bantime = 1d
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

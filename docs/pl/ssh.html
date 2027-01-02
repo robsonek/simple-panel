@@ -73,7 +73,7 @@ sftp sp_example_com_0123ab@example.com
 <li>Sesja widzi pliki swojej witryny i żadnej innej, a procesów spoza sesji nie widzi wcale.</li>
 <li>Programy, które uruchomisz, kończą się razem z połączeniem, także te w tle. To, co ma uruchamiać się samo, dodaj na zakładce <strong>Cron</strong>, a to, co ma działać cały czas, na zakładce <strong>Programy</strong>.</li>
 <li>Sesja ma dostęp do tego samego co witryna, zobacz <a href="sites.html#what-a-site-reaches">Z czym łączy się witryna</a>. <code>git</code>, <code>curl</code> i <code>ssh</code> łączą się z internetem. W nowej witrynie dostają „Connection refused” albo „Could not connect to server”, gdy łączą się z samym tym serwerem albo z siecią prywatną, na przykład z tamtejszym serwerem git, dopóki nie zezwolisz na to na zakładce <strong>Sieć</strong>.</li>
-<li>Sesja nie może wybrać portu, na którym chce nasłuchiwać. Jedyny tunel to ten do MariaDB pod <code>127.0.0.1</code>, na porcie 3306, zobacz <a href="databases.html#using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze</a>.</li>
+<li>Sesja nie może wybrać portu, na którym chce nasłuchiwać. Jedyne tunele to te do jej baz danych: pod <code>127.0.0.1</code>, na porcie 3306 dla MariaDB i 5432 dla PostgreSQL, zobacz <a href="databases.html#using-a-database-program-on-your-computer">Program do baz danych na Twoim komputerze</a>.</li>
 </ul>
 <h2 id="taking-access-away">Odbieranie dostępu <a class="anchor" href="#taking-access-away" aria-label="Link do: Odbieranie dostępu">#</a></h2>
 <p>Wybierz <strong>Usuń</strong> obok klucza. Kończą się wtedy wszystkie otwarte sesje tej witryny, bez względu na to, kto je otworzył.</p>
@@ -181,7 +181,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>Dotyczy SimplePanel 0.8.4. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
+  <p>Dotyczy SimplePanel 0.9.0. Panel na Twoim serwerze ma strony dla swojej wersji: wybierz Dokumentacja na dole jego stron.</p>
 </div></footer>
 </body>
 </html>

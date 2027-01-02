@@ -72,7 +72,7 @@ sftp sp_example_com_0123ab@example.com
 <li>It sees the files of its own site and of no other one, and no processes outside of the session.</li>
 <li>Programs that you start end with the connection, also in the background. What has to run by itself belongs on the tab <strong>Cron</strong>, and what has to run all the time on the tab <strong>Programs</strong>.</li>
 <li>It reaches the same as the site, see <a href="sites.html#what-a-site-reaches">What a site reaches</a>. <code>git</code>, <code>curl</code> and <code>ssh</code> get to the internet. In a new site they get &quot;Connection refused&quot; or &quot;Could not connect to server&quot; for this server itself and for a private network, for example for a git server there, until you allow it on the tab <strong>Network</strong>.</li>
-<li>It cannot choose a port to listen on. The only tunnel is the one to MariaDB at <code>127.0.0.1</code>, port 3306, see <a href="databases.html#using-a-database-program-on-your-computer">Using a database program on your computer</a>.</li>
+<li>It cannot choose a port to listen on. The only tunnels are those to its databases: to <code>127.0.0.1</code>, port 3306 for MariaDB and 5432 for PostgreSQL, see <a href="databases.html#using-a-database-program-on-your-computer">Using a database program on your computer</a>.</li>
 </ul>
 <h2 id="taking-access-away">Taking access away <a class="anchor" href="#taking-access-away" aria-label="Link to: Taking access away">#</a></h2>
 <p>Choose <strong>Delete</strong> beside the key. All open sessions of the site end, whoever has opened them.</p>
@@ -180,7 +180,7 @@ sftp sp_example_com_0123ab@example.com
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

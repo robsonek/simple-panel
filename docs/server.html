@@ -63,11 +63,12 @@
 <li>If the disk is full already, go to <a href="backups.html#the-disk-is-full">The disk is full</a>.</li>
 </ol>
 <h2 id="what-takes-space-on-the-disk">What takes space on the disk <a class="anchor" href="#what-takes-space-on-the-disk" aria-label="Link to: What takes space on the disk">#</a></h2>
-<p>The page <strong>Disk space</strong> says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, the backups on this server and everything else. <strong>Dashboard</strong>, <strong>Server</strong> and <strong>Sites</strong> lead there. The tab <strong>Overview</strong> of a site shows it for that site.</p>
+<p>The page <strong>Disk space</strong> says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, if it is installed, the backups on this server and everything else. <strong>Dashboard</strong>, <strong>Server</strong> and <strong>Sites</strong> lead there. The tab <strong>Overview</strong> of a site shows it for that site.</p>
 <p>Each time that you open or reload one of these pages, the sizes are measured anew, but not again within a minute. Until that is done, the last number stays there, and the new one takes its place by itself. The page says when everything was counted, and at a number only if that was earlier. That takes some seconds, and with hundreds of thousands of files some minutes, because the panel works slowly on purpose, so that visitors do not notice it. Once a night everything is measured without you. So a number also says how much it has changed: &quot;+1.2 GB in 7 days&quot;.</p>
 <ul>
 <li><strong>Files:</strong> everything in the directory of the site, with sessions and temporary files of PHP.</li>
-<li><strong>Databases:</strong> the files of MariaDB. They stay as large as they were when rows are deleted, so the tab <strong>Databases</strong> can show less.</li>
+<li><strong>MariaDB:</strong> the files of the databases of the site there. They stay as large as they were when rows are deleted, so the tab <strong>Databases</strong> can show less.</li>
+<li><strong>PostgreSQL:</strong> everything that the PostgreSQL of the site has. That is more than the tab <strong>Databases</strong> shows: about 40 MB without any data, and the log of the last changes, which can grow to 1 GB and more while much is written. Its files stay as large as they were as well.</li>
 <li><strong>Logs:</strong> those of the web server and of PHP.</li>
 <li><strong>At least:</strong> something could not be counted, for example because the site has closed a directory, or because it took more than ten minutes.</li>
 <li><strong>Everything else:</strong> what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If it is large, look on the server.</li>
@@ -88,9 +89,9 @@
 </ul>
 <p>Nobody can stop a job in the panel, also not one that waits. Without JavaScript, reload the page to see how it goes on.</p>
 <h2 id="restarting-services">Restarting services <a class="anchor" href="#restarting-services" aria-label="Link to: Restarting services">#</a></h2>
-<p>The page <strong>Server</strong> lists the web server, the database, the PHP of each site and others under <strong>Services</strong>. The PHP of all sites where it runs as usual is in one line, which unfolds.</p>
+<p>The page <strong>Server</strong> lists the web server, the PHP of each site and others under <strong>Services</strong>, and MariaDB once it is installed. The PHP of all sites where it runs as usual is in one line, which unfolds. So is the PostgreSQL of the sites, because each site with a <a href="databases.html">database</a> there has one of its own.</p>
 <p><strong>Restart</strong> first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is <strong>Start</strong>. That interrupts nothing, so it begins at once. If the service has come back by itself before the job begins, it is restarted.</p>
-<p>A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has <a href="deployment.html#why-the-reload-comes-last">a command of its own</a> for that. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.</p>
+<p>A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has <a href="deployment.html#why-the-reload-comes-last">a command of its own</a> for that. A restart of MariaDB takes its databases away from all sites for some seconds, and one of PostgreSQL only those of its own site. Neither waits for the programs of the sites, so a job that is at work has to cope with that.</p>
 <p>The <a href="redis.html">Redis</a> and the <a href="programs.html">programs</a> of a site are on their tabs of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.</p>
 <h2 id="restarting-the-server">Restarting the server <a class="anchor" href="#restarting-the-server" aria-label="Link to: Restarting the server">#</a></h2>
 <p>Some updates only take effect after a restart of the server. The dashboard says when that is so. Open the page <strong>Server</strong>, choose <strong>Restart the server</strong> and enter a code. For a minute or two, neither the sites nor the panel can be reached.</p>
@@ -119,25 +120,31 @@
 <h2 id="what-the-setup-sets">What the setup sets <a class="anchor" href="#what-the-setup-sets" aria-label="Link to: What the setup sets">#</a></h2>
 <ul>
 <li><strong>The clock:</strong> a program sets it by the time of the internet, because nobody can sign in once it is too far off. If the dashboard says that the clock is not synchronized, run <code>sudo simple-panel setup</code>, which turns that program on again. If it still says so after ten minutes, the network of the server lets no time through: that is NTP, port 123 over UDP. Ask your provider about it.</li>
-<li><strong>Swap:</strong> the file <code>/swapfile</code> with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then <a href="backups.html#the-disk-is-full">make room</a> and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs and Redis together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.</li>
+<li><strong>Swap:</strong> the file <code>/swapfile</code> with 2 GB helps out when the memory is full. A disk with less than 6 GB left gets none. Then <a href="backups.html#the-disk-is-full">make room</a> and run the setup again. Each site can use at most 512 MB of the swap for its PHP, cron jobs, programs, Redis and PostgreSQL together, and as much again for its SSH sessions. So one that wants too much memory cannot fill it for all others.</li>
 <li><strong>A site that wants too much memory:</strong> the system ends its program rather than let all others wait. Without swap this happens earlier. It can then hit one that only needs much for a moment, such as a script that reads a large file as a whole: if nothing else runs on a server with 2 GB, there is room for about 600 MB, and for more than 1 GB with the swap above. It can also hit one that has had much memory for long, such as a large Redis, for example every night while the backup runs. Redis and programs start again by themselves. Then make room and run the setup again for the swap, or give the server more memory.</li>
-<li><strong>The memory of MariaDB:</strong> a quarter of the memory of the server is for its data. If the server gets more memory, restart MariaDB on the page <strong>Server</strong> afterwards.</li>
 <li><strong>Memory for Redis:</strong> when <a href="redis.html">Redis</a> writes its data to the disk, a second process does that, which shares the memory of the first one. With <code>vm.overcommit_memory = 1</code>, Linux never refuses to start it.</li>
 </ul>
-<p>If MariaDB is to have more or less memory, write that into a file of your own, <code>/etc/mysql/mariadb.conf.d/99-own.cnf</code>, and restart MariaDB on the page <strong>Server</strong>. The panel never changes this file:</p>
+<h2 id="the-memory-of-the-databases">The memory of the databases <a class="anchor" href="#the-memory-of-the-databases" aria-label="Link to: The memory of the databases">#</a></h2>
+<p>The setup installs no database server: MariaDB and PostgreSQL come with the <a href="databases.html">first database</a> that needs them. Each then keeps a part of its data in the memory, which makes it fast:</p>
+<ul>
+<li><strong>MariaDB:</strong> up to a quarter of the memory of the server. If the server gets more memory, restart MariaDB on the page <strong>Server</strong> afterwards.</li>
+<li><strong>PostgreSQL:</strong> much less, because each site with a database there has one of its own: from 32 MB to 128 MB for each, by the size of the server.</li>
+</ul>
+<p>For more or less than that, write it into a file of your own, which the panel never changes. For MariaDB, this is <code>/etc/mysql/mariadb.conf.d/99-own.cnf</code>. Restart MariaDB on the page <strong>Server</strong> afterwards:</p>
 <pre><code class="language-ini">[mariadbd]
 innodb_buffer_pool_size = 2G
 </code></pre>
+<p>For PostgreSQL, see <a href="own-settings.html#settings-for-postgresql">Settings for PostgreSQL</a>.</p>
 <h2 id="the-time-zone">The time zone <a class="anchor" href="#the-time-zone" aria-label="Link to: The time zone">#</a></h2>
 <p>The schedules of <a href="cron.html">cron jobs</a> are in the time zone of the server. The page <strong>Server</strong> shows it under <strong>State</strong>. To change it, run this on the server, with a name such as <code>Europe/Warsaw</code> in place of <code>Area/City</code>:</p>
 <pre><code class="language-sh">sudo timedatectl set-timezone Area/City &amp;&amp; sudo systemctl restart cron
 </code></pre>
-<p><code>timedatectl list-timezones</code> lists all names. Without the restart, cron goes on in the previous zone. MariaDB takes the new one at its next restart.</p>
+<p><code>timedatectl list-timezones</code> lists all names. Without the restart, cron goes on in the previous zone. MariaDB takes the new one at its next restart. PostgreSQL of the sites takes it within six hours, and restarts for that.</p>
 <p>The panel itself shows times in the time zone of your browser, except for those of cron jobs.</p>
 <h2 id="updates">Updates <a class="anchor" href="#updates" aria-label="Link to: Updates">#</a></h2>
 <p>Updates are installed by themselves every day, also those of the panel. You do not have to do anything.</p>
 <p>During an update of the panel, its pages are away for some seconds. The websites go on. If a new version changes the settings of PHP, PHP reads them again: requests that it is answering have up to 10 seconds to end, and new ones wait for that long.</p>
-<p>The server looks for updates every 6 hours, and before an installation. Under <strong>Updates</strong>, the page <strong>Server</strong> shows what waits, and <strong>Install</strong> installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, and PHP lets requests that it is answering end for up to 10 seconds. If a service cannot be restarted, its line under <strong>Services</strong> says why, and the server tries it again. How an installation went is on the page <strong>Jobs</strong>.</p>
+<p>The server looks for updates every 6 hours, and before an installation. Under <strong>Updates</strong>, the page <strong>Server</strong> shows what waits, and <strong>Install</strong> installs that at once. Your own changes to configuration files stay, and nothing is ever removed. Services that use a replaced file are restarted by themselves shortly afterwards: nginx is away for a moment, which cuts off downloads, PHP lets requests that it is answering end for up to 10 seconds, and PostgreSQL restarts for one site after the other. If a service cannot be restarted, its line under <strong>Services</strong> says why, and the server tries it again. How an installation went is on the page <strong>Jobs</strong>.</p>
 <p>A package that is held back is not installed: somebody holds it with <code>apt-mark hold</code>, or others would have to be removed for it. The page names it.</p>
 <p>If you want to choose the moment, for example because an update of MariaDB stops the databases for some seconds, unfold <strong>Automatic updates</strong> and choose <strong>Turn off</strong> beside the source from which the update comes, here MariaDB. Security updates from there wait then as well, until you install them on this page. Those of Debian itself cannot be turned off in the panel.</p>
 <p>If you have added a repository of your own, for example that of Docker, the panel does not have its packages updated by themselves. Once something from there is pending, the page lists it as &quot;Other repositories&quot;, and <strong>Install</strong> installs it.</p>
@@ -169,11 +176,15 @@ sudo apt-get update &amp;&amp; sudo apt-get install simple-panel
 <td><a href="https://nginx.org">nginx.org</a></td>
 </tr>
 <tr>
-<td>MariaDB</td>
+<td>MariaDB, once a site has wanted a database there</td>
 <td><a href="https://mariadb.org">mariadb.org</a></td>
 </tr>
 <tr>
-<td>Redis, once a site has it</td>
+<td>PostgreSQL, once a site has wanted a database there</td>
+<td><a href="https://www.postgresql.org">postgresql.org</a></td>
+</tr>
+<tr>
+<td>Redis, once a site has wanted it</td>
 <td><a href="https://packages.redis.io">packages.redis.io</a></td>
 </tr>
 <tr>
@@ -281,6 +292,7 @@ sudo systemctl start simple-panel.socket simple-panel.service
         <li><a href="#the-rules-for-the-network">The rules for the network</a></li>
         <li><a href="#recommendations">Recommendations</a></li>
         <li><a href="#what-the-setup-sets">What the setup sets</a></li>
+        <li><a href="#the-memory-of-the-databases">The memory of the databases</a></li>
         <li><a href="#the-time-zone">The time zone</a></li>
         <li><a href="#updates">Updates</a></li>
         <li><a href="#files-of-the-panel">Files of the panel</a></li>
@@ -297,7 +309,7 @@ sudo systemctl start simple-panel.socket simple-panel.service
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>

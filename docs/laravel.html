@@ -80,8 +80,16 @@ APP_URL=https://example.com
 <li>
 <p><strong>The database.</strong> A new project uses SQLite, which needs nothing else. For MariaDB, create a database on the tab <strong>Databases</strong>, and change these lines in <code>current/.env</code>. Remove the <code>#</code> before them:</p>
 <pre><code class="language-ini">DB_CONNECTION=mariadb
-DB_HOST=localhost
+DB_HOST=127.0.0.1
 DB_PORT=3306
+DB_DATABASE=the name of the database
+DB_USERNAME=its user
+DB_PASSWORD=&quot;its password&quot;
+</code></pre>
+<p>If the project needs PostgreSQL, choose that as the <strong>Kind</strong> of the database. PHP needs the extension <strong>pgsql</strong> for it: the tab says so if it is missing, and leads to the page where you add it. The lines are these then:</p>
+<pre><code class="language-ini">DB_CONNECTION=pgsql
+DB_HOST=127.0.0.1
+DB_PORT=5432
 DB_DATABASE=the name of the database
 DB_USERNAME=its user
 DB_PASSWORD=&quot;its password&quot;
@@ -228,10 +236,10 @@ simple-panel site reload
 <ul>
 <li><strong>500, or an empty page.</strong> Look at <code>storage/logs/laravel.log</code> in the project, and at the tab <strong>Logs</strong>.</li>
 <li><strong>404 or 403 from nginx.</strong> The public directory of the site is empty, or the project is in another one. The tab <strong>Overview</strong> says which one it is.</li>
-<li><strong>&quot;Connection refused&quot; or &quot;Could not connect to server&quot;, with an address of this server or of a private network.</strong> A new site does not reach other services there. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong>, and you allow it there, see <a href="sites.html#if-something-is-refused">If something is refused</a>. For the mail server on this server, see <a href="laravel.html#mails">Mails</a>. For PostgreSQL on this server, allow the port 5432 on the tab <strong>Network</strong>. MariaDB, the Redis on the tab <strong>Redis</strong> and everything in the internet need nothing.</li>
+<li><strong>&quot;Connection refused&quot; or &quot;Could not connect to server&quot;, with an address of this server or of a private network.</strong> A new site does not reach other services there. The tab <strong>Network</strong> lists it under <strong>Refused lately</strong>, and you allow it there, see <a href="sites.html#if-something-is-refused">If something is refused</a>. For the mail server on this server, see <a href="laravel.html#mails">Mails</a>. The databases on the tab <strong>Databases</strong>, the Redis on the tab <strong>Redis</strong> and everything in the internet need nothing. For a database that you have set up yourself, see <a href="databases.html#other-databases">Other databases</a>.</li>
 <li><strong>Nobody gets a mail, and there is no error.</strong> See <a href="laravel.html#mails">Mails</a>.</li>
 <li><strong>An upload is too large.</strong> The limit is <strong>Largest upload (MB)</strong> on the tab <strong>PHP</strong>.</li>
-<li><strong>A command says that a PHP extension is missing.</strong> See <a href="php.html#extensions">Extensions</a>.</li>
+<li><strong>A command says that a PHP extension is missing, or &quot;could not find driver&quot;.</strong> See <a href="php.html#extensions">Extensions</a>. For PostgreSQL, that is <strong>pgsql</strong>.</li>
 <li><strong>A setting in <code>.env</code> has no effect.</strong> Run <code>php current/artisan config:clear</code>.</li>
 <li><strong>Jobs wait and nothing does them.</strong> Look at the tab <strong>Programs</strong>: a queue worker or Horizon has to be &quot;Running&quot; there. &quot;Paused&quot; means that a deployment has stopped it and not started it again, and <code>simple-panel program start</code> with its name does that. If the queue is in Redis, a worker for another connection does not see its jobs, so run <code>simple-panel site reload</code> after each change of <code>.env</code>.</li>
 <li><strong><code>/horizon</code> says 403.</strong> See <a href="laravel.html#horizon">Horizon</a>: nobody was allowed to open it yet.</li>
@@ -293,7 +301,7 @@ simple-panel site reload
   </nav>
 </div>
 <footer><div>
-  <p>This is about SimplePanel 0.8.4. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
+  <p>This is about SimplePanel 0.9.0. The panel on your server has the pages for its own version: choose Documentation at the bottom of its pages.</p>
 </div></footer>
 </body>
 </html>
