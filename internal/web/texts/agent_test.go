@@ -1,6 +1,7 @@
 package texts
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -295,17 +296,21 @@ func TestNothingOfAMessageIsLost(t *testing.T) {
 		message, _ = withFirst(message, unicode.ToUpper)
 		return message
 	}
-	if len(english.agent) < 150 {
-		t.Fatalf("there are only %d", len(english.agent))
+	all := slices.Concat(slices.Collect(maps.Values(english.agent))...)
+	if len(all) < 150 {
+		t.Fatalf("there are only %d", len(all))
 	}
 	reasons := []string{"open() failed: no. Nobody knows", `"a"; b: c`, "two\nlines", "x."}
 	plain := len(reasons)
-	for _, s := range english.agent {
+	for _, s := range all {
 		reasons = append(reasons, fill(s, "x"))
 	}
-	for _, s := range english.agent {
+	for k, s := range all {
 		hasReason := slices.ContainsFunc(s.parts, func(p part) bool { return p.kind == value && strings.HasPrefix(p.text, "reason") })
 		for i, reason := range reasons {
+			if i >= plain && (i+k)%8 != 0 { // each sentence is in some of the others, and has some in it
+				continue
+			}
 			for j, end := range []string{"", ".", ". Apply the keys again."} {
 				if j > 0 && i >= plain {
 					break

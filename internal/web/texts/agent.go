@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"iter"
 	"regexp"
 	"slices"
 	"strconv"
@@ -90,8 +91,36 @@ type heard struct {
 	large, stop bool // it has a large letter at its beginning, a full stop at its end
 }
 
-// readAgent takes the English sentences of the agent apart, those with the most words of their own first.
+// agentSentences are all of them by their first word, and by "" those that begin with a value or with only a part of a word. In each
+// list, those with the most words of their own come first.
+type agentSentences map[string][]*sentence
+
+// of returns the sentences that a message can be, as its first word is one of theirs or a value, in the order of the lists.
+func (all agentSentences) of(message string) iter.Seq[*sentence] {
+	first, _, _ := strings.Cut(message, " ")
+	return func(yield func(*sentence) bool) {
+		some, others := all[first], all[""]
+		for len(some)+len(others) > 0 {
+			from := &some
+			if len(some) == 0 || len(others) > 0 && moreWords(others[0], some[0]) < 0 {
+				from = &others
+			}
+			if !yield((*from)[0]) {
+				return
+			}
+			*from = (*from)[1:]
+		}
+	}
+}
+
+// moreWords sorts the sentence with more words of its own before the other one.
+func moreWords(a, b *sentence) int {
+	return cmp.Or(b.fixed-a.fixed, strings.Compare(a.key, b.key), strings.Compare(a.form, b.form))
+}
+
+// readAgent takes the English sentences of the agent apart.
 func (l *Language) readAgent() error {
+	l.agent = agentSentences{}
 	var wrong []error
 	for key, e := range l.entries {
 		if !strings.HasPrefix(key, agentFile) {
@@ -104,12 +133,18 @@ func (l *Language) readAgent() error {
 				continue
 			}
 			s.key, s.form = key, form
-			l.agent = append(l.agent, s)
+			first := ""
+			if s.parts[0].kind == words {
+				if word, _, whole := strings.Cut(s.parts[0].text, " "); whole || len(s.parts) == 1 {
+					first = word
+				}
+			}
+			l.agent[first] = append(l.agent[first], s)
 		}
 	}
-	slices.SortFunc(l.agent, func(a, b *sentence) int {
-		return cmp.Or(b.fixed-a.fixed, strings.Compare(a.key+" "+a.form, b.key+" "+b.form))
-	})
+	for _, some := range l.agent {
+		slices.SortFunc(some, moreWords)
+	}
 	return errors.Join(wrong...)
 }
 
@@ -207,7 +242,7 @@ next:
 func (l *Language) hear(a fromAgent) (heard, bool) {
 	message, stop := strings.CutSuffix(a.words, ".")
 	small, isSmall := withFirst(message, unicode.ToLower)
-	for _, s := range l.agent {
+	for s := range l.agent.of(small) {
 		said := message
 		if s.parts[0].kind == words {
 			said = small
@@ -235,7 +270,8 @@ func (l *Language) hear(a fromAgent) (heard, bool) {
 // fit returns the values if the message is this sentence. Each value ends where the next words of the sentence begin for the
 // first time, and the last ones are at the end.
 func (s *sentence) fit(rest string, within int) (pairs []any, ok bool) {
-	if first := s.parts[0]; first.kind == words && !strings.HasPrefix(rest, first.text) { // most of them
+	first, last := s.parts[0], s.parts[len(s.parts)-1]
+	if first.kind == words && !strings.HasPrefix(rest, first.text) || last.kind == words && !strings.HasSuffix(rest, last.text) { // most of them
 		return nil, false
 	}
 	var found map[string]string

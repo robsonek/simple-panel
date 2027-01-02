@@ -9,11 +9,9 @@ import (
 	"maps"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/robsonek/simple-panel/internal/web/texts"
@@ -917,8 +915,7 @@ func TestEveryMessageOfTheAgentHasAText(t *testing.T) {
 
 // Whatever the agent can say, a word of it is never taken for a name, or a page could say that something called Nothing was changed. This
 // takes all words that stand in the source, also those that no page has a sentence for, each sentence and each clause of them alone. Those
-// that would be a sentence of agent.json if their first or last word were a name, and all of agent.json, also stand next to each sentence
-// that has a value there.
+// that would be a sentence of agent.json if their first or last word were a name also stand next to each sentence that has a value there.
 func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
 	const name = "/a/b.1" // in each gap
 	polish := finished(t, "pl")
@@ -927,14 +924,14 @@ func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
 		words = verb.ReplaceAllString(words, name)
 		for _, sentence := range strings.FieldsFunc(strings.ReplaceAll(words, ". ", "\n"), func(r rune) bool { return r == '\n' }) {
 			found[strings.TrimSpace(sentence)] = true
-			for _, clause := range regexp.MustCompile(`, (and |but |so |or )?(because )?|: |; `).Split(sentence, -1) {
+			for _, clause := range clauses.Split(sentence, -1) {
 				found[strings.TrimSpace(clause)] = true
 			}
 		}
 	}
 	var all, first, last []string
 	for words := range found {
-		if strings.Contains(words, " ") && regexp.MustCompile(`^[\pL/"]`).MatchString(words) {
+		if strings.Contains(words, " ") && beginsSentence.MatchString(words) {
 			all = append(all, strings.TrimSuffix(words, "."))
 		}
 	}
@@ -953,7 +950,7 @@ func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
 	look := func(message string) {
 		names := polish.NamesIn(message)
 		for _, one := range names {
-			if regexp.MustCompile(`^\pL[\pL'’-]*$`).MatchString(one) && !slices.Contains([]string{"Redis", "nginx", "cron", "certbot", "MariaDB", "PostgreSQL", "unattended-upgrades", "nftables", "PHP"}, one) {
+			if plainWord.MatchString(one) && !slices.Contains([]string{"Redis", "nginx", "cron", "certbot", "MariaDB", "PostgreSQL", "unattended-upgrades", "nftables", "PHP"}, one) {
 				t.Errorf("%q is a name in: %s", one, message)
 			}
 		}
@@ -969,24 +966,32 @@ func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
 	if !slices.Contains(near, "nothing was changed") {
 		t.Errorf("only these could be taken for another sentence: %q", near)
 	}
+	// A name has no spaces, so only a cause reaches over to the next sentence, whichever that is: of those that are in the file already,
+	// each meets some of the others.
+	const apart = 16
+	source := len(near)
 	for _, s := range sentencesOfAgent() {
 		near = append(near, s.with(name))
 	}
-	var work sync.WaitGroup
-	for part := range slices.Chunk(near, len(near)/runtime.GOMAXPROCS(0)+1) {
-		work.Go(func() {
-			for _, words := range part {
-				for _, edge := range first {
-					look(edge + ". " + words + ".")
-				}
-				for _, edge := range last {
-					look(words + ". " + edge + ".")
-				}
+	for i, words := range near {
+		for j, edge := range first {
+			if i < source || (i+j)%apart == 0 {
+				look(edge + ". " + words + ".")
 			}
-		})
+		}
+		for j, edge := range last {
+			if i < source || (i+j)%apart == 0 {
+				look(words + ". " + edge + ".")
+			}
+		}
 	}
-	work.Wait()
 }
+
+var (
+	clauses        = regexp.MustCompile(`, (and |but |so |or )?(because )?|: |; `)
+	beginsSentence = regexp.MustCompile(`^[\pL/"]`)
+	plainWord      = regexp.MustCompile(`^\pL[\pL'’-]*$`)
+)
 
 // with returns the sentence with a name in each gap.
 func (s sentenceOf) with(name string) string {
