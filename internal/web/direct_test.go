@@ -422,6 +422,53 @@ func TestDirectAccessWithTrouble(t *testing.T) {
 	}
 }
 
+// PostgreSQL has its own port and certificate, and only this site notices a restart of it.
+func TestDirectAccessToPostgres(t *testing.T) {
+	const certificate = "-----BEGIN CERTIFICATE-----\nMA==\n-----END CERTIFICATE-----\n"
+	p := newDBPanel(t)
+	_, path, _ := p.open("a.example", "kind", "static")
+	p.withPostgres("shop")
+	p.has("a.example", "blog")
+	p.agentHas(func() { p.restart = true })
+	wantText(t, "off", p.get(path), "Direct access Without SSH, for a program at the addresses that you enter: your computer or another server. shop Off Turn on Addresses")
+	question := p.wants(path, "203.0.113.9")
+	wantText(t, "the question", question, "sign in to the database shop of a.example, and read and change everything in it: 203.0.113.9.",
+		"PostgreSQL of this site is restarted for this. For a moment, the site does not reach its databases there. No other site notices anything. The next page shows a password")
+	if want := `{"Site":"a.example","Kind":"postgresql"}`; p.outsideOf != want || strings.Contains(question.text(), "MariaDB") {
+		t.Errorf("asked about %s: %s", p.outsideOf, question.text())
+	}
+	wantText(t, "the password", p.confirm(question), "Password "+dbPassword+" Copy User shop-remote Copy Server example.com Copy Port 20007 Copy Database shop Copy", "Turn on SSL in the program, or PostgreSQL refuses the connection.")
+	if got, want := p.lastRequest(), `db.remote {"Site":"a.example","Name":"shop","ID":"id-shop","Kind":"postgresql","From":["203.0.113.9/32"],"Restart":true}`; got != want {
+		t.Errorf("the job: %s", got)
+	}
+	p.finish(store.JobSucceeded, "")
+
+	// Each kind has its own certificate.
+	p.change(func(db *api.Database) { db.Remote = &api.RemoteAccess{From: networks("203.0.113.9"), Passwords: 1} })
+	if p.postgresCertificate = certificate; strings.Contains(p.get(path).body, "certificate/mariadb") {
+		t.Error("a certificate for MariaDB, although none of its databases is open")
+	}
+	page := p.get(path)
+	wantText(t, "on", page, "shop On Only 203.0.113.9 Change Server example.com Copy Port 20007 Copy Database shop Copy User shop-remote Copy CA certificate Download")
+	for kind, want := range map[string]int{"postgresql": 200, "mariadb": 409, "x": 404} {
+		file := p.get(path + "/direct/certificate/" + kind)
+		if file.StatusCode != want || want == 200 && file.body != certificate {
+			t.Errorf("the certificate of %s: %s, %s", kind, file.Status, file.text())
+		}
+	}
+	p.change(func(db *api.Database) { db.Remote.Trouble = api.RemoteNotListening })
+	wantText(t, "it does not listen", p.get(path), "Closed Only 203.0.113.9 PostgreSQL has not been restarted for direct access, so nobody gets in.")
+	p.agentHas(func() { p.firewallOff = true })
+	wantText(t, "no firewall", p.wants(path, "203.0.113.10"), "everybody could reach PostgreSQL. Nothing was changed.")
+	p.speaks(anotherLanguage(t))
+	p.agentHas(func() { p.firewallOff = false })
+	for _, page := range []response{p.get(path), p.wants(path, "203.0.113.10")} {
+		if found := englishOn(page, "shop_u", "shop", "blog_u", "blog", "a.example", "admin", "localhost", "SSH", "SFTP", "SSL", "KB", "MB", "remote"); len(found) > 0 {
+			t.Errorf("in English: %q", found)
+		}
+	}
+}
+
 func TestDirectAccessInAnotherLanguage(t *testing.T) {
 	for _, before := range [][]string{nil, {"203.0.113.9"}} {
 		for name, change := range map[string]func(p *dbPanel){
@@ -507,13 +554,13 @@ func TestTheCertificateForDirectAccess(t *testing.T) {
 	p.certificateLater = true
 	const later = "CA certificate Available after the next restart of MariaDB"
 	wantText(t, "MariaDB goes on with one of its own", p.get(path), later)
-	if res := p.get(path + "/direct/certificate"); res.StatusCode != 409 || !strings.Contains(res.text(), later) {
+	if res := p.get(path + "/direct/certificate/mariadb"); res.StatusCode != 409 || !strings.Contains(res.text(), later) {
 		t.Errorf("without one: %s", res.Status)
 	}
 	p.certificate, p.certificateLater = certificate, false
 	res := p.get(path)
 	wantText(t, "with one", res, "CA certificate Download")
-	link := regexp.MustCompile(`href="([^"]*certificate)" download>`).FindStringSubmatch(res.body)
+	link := regexp.MustCompile(`href="([^"]*certificate/mariadb)" download>`).FindStringSubmatch(res.body)
 	if link == nil {
 		t.Fatal(res.body)
 	}

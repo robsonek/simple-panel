@@ -57,9 +57,7 @@
         <li>
           <div class="row-line">
             <span>{{text "sites_ssh.database"}}</span>
-            <div class="fact"><code class="user-select-all" id="connect-database">{{$tab.Target.Tunnel}}</code>
-              <div class="quiet">{{text "sites_ssh.database_at"}}</div></div>
-            {{template "copy" (args "id" "connect-database")}}
+            <div class="fact">{{text "sites_ssh.database_at" "databases" (printf "/sites/%d/databases#ssh-title" .ID)}}</div>
           </div>
         </li>
       </ul>

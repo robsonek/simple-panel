@@ -41,7 +41,7 @@ const (
 	// yet, or if the firewall is off.
 	OpDBRemote = "db.remote"
 
-	// OpDBOutside takes nothing and returns a DBOutside.
+	// OpDBOutside takes a DBOutsideOf and returns a DBOutside.
 	OpDBOutside = "db.outside"
 
 	// OpDBRemotePassword takes a DBReset, whose Passwords are those of the RemoteAccess, and returns a DBSecret: the password for
@@ -128,12 +128,18 @@ type DBDrop struct {
 	ID   string // Database.ID
 }
 
+// DBOutsideOf names the server of a database: each site has a PostgreSQL of its own.
+type DBOutsideOf struct {
+	Site ident.Domain
+	Kind DatabaseKind `json:",omitempty"`
+}
+
 // DBOutside is what somebody has to know before a database is opened to other addresses.
 type DBOutside struct {
 	// Others are accounts that somebody has made on the server and that can sign in from other addresses once MariaDB listens for
-	// them, such as "admin@%".
+	// them, such as "admin@%". In PostgreSQL there are none, because the panel names everybody who gets in.
 	Others []string
-	// Restart: MariaDB has to be restarted before anybody gets in from other addresses.
+	// Restart: MariaDB, or the PostgreSQL of the site, has to be restarted before anybody gets in from other addresses.
 	Restart bool
 }
 
@@ -150,12 +156,13 @@ const MaxRemoteAddresses = 32
 type DBRemote struct {
 	Site ident.Domain
 	Name ident.DBName
-	ID   string // Database.ID
+	ID   string       // Database.ID
+	Kind DatabaseKind `json:",omitempty"` // for the queue: only MariaDB is there for all sites. The agent goes by its record
 
 	Off      bool           `json:",omitempty"` // or else only From
 	From     []netip.Prefix `json:",omitempty"`
 	ReadOnly bool           `json:",omitempty"` // whoever comes in can change nothing
-	Restart  bool           `json:",omitempty"` // somebody has confirmed that MariaDB is restarted if it has to be
+	Restart  bool           `json:",omitempty"` // somebody has confirmed that the server is restarted if it has to be
 }
 
 // Check returns what is wrong with it by itself, or nil.
@@ -184,6 +191,10 @@ type DBList struct {
 	CertificateLater bool
 	// PostgresSilent: PostgreSQL does not answer, so Size and Missing of its databases are not known. It is only asked if the site has any.
 	PostgresSilent bool
+	// PostgresCertificate is as Certificate. PostgresPort is where the PostgreSQL of the site
+	// listens, for whoever comes from another address and for an application on this server that runs outside of the site.
+	PostgresCertificate string
+	PostgresPort        int
 	// NotInstalled are the kinds whose server does not come before somebody wants the first database of it.
 	NotInstalled []DatabaseKind
 	// PostgresConnections is how many connections all users of the site together can have to its PostgreSQL. They do not get fewer

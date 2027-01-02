@@ -122,7 +122,7 @@ func TestSSHTabOfEveryKindOfSite(t *testing.T) {
 		}
 		user := site.Spec.User.String()
 		wantText(t, "commands", page, "This site has no SSH key, so nobody can log in",
-			"ssh "+user+"@example.com", "sftp "+user+"@example.com", "ssh -N -L 3307:127.0.0.1:3306 "+user+"@example.com", "127.0.0.1 , port 3307")
+			"ssh "+user+"@example.com", "sftp "+user+"@example.com")
 	}
 }
 
@@ -148,7 +148,9 @@ func TestSSHCommandsNameTheServer(t *testing.T) {
 			if strings.Contains(res.body, "reboot") {
 				t.Errorf("%s: the name was not checked", host)
 			}
-			if page != path {
+			if page == path {
+				want = slices.DeleteFunc(slices.Clone(want), func(s string) bool { return strings.Contains(s, "-L") }) // which the other tab has
+			} else {
 				_, name, _ := strings.Cut(want[0], "@")
 				values := "Server " + name + " Copy Port 2222 Copy User " + user + " Copy"
 				if want = want[len(want)-1:]; !strings.Contains(want[0], "-L") {

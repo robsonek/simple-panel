@@ -41,11 +41,14 @@ type dbPanel struct {
 	postgresConnections int
 	extensions          map[string][]string // see api.PHPList
 	certificate         string
+	postgresCertificate string
 	certificateLater    bool
 	// answer handles db.create and db.reset_password instead of returning
 	// dbPassword.
 	answer   func(progress rpc.Progress) (any, error)
 	requests []string // "op request"
+	// outsideOf is the last request about who else gets in.
+	outsideOf string
 }
 
 func newDBPanel(t *testing.T) *dbPanel {
@@ -66,9 +69,12 @@ func newDBPanel(t *testing.T) *dbPanel {
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
 		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Certificate: p.certificate, CertificateLater: p.certificateLater, Connections: p.connections, NextConnections: p.next,
-			PostgresSilent: p.postgresSilent, PostgresConnections: p.postgresConnections, NotInstalled: p.absent}
-		if op == api.OpDBOutside && p.outside != nil {
-			p.outside()
+			PostgresSilent: p.postgresSilent, PostgresConnections: p.postgresConnections, NotInstalled: p.absent, PostgresCertificate: p.postgresCertificate, PostgresPort: 20007}
+		if op == api.OpDBOutside {
+			p.outsideOf = string(req)
+			if p.outside != nil {
+				p.outside()
+			}
 		}
 		outside := api.DBOutside{Restart: p.restart, Others: p.others}
 		firewall := api.FirewallStatus{Installed: true, Active: !p.firewallOff, Refuses: !p.lets}
@@ -641,7 +647,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 		reflect.TypeFor[api.DBList](): {
 			"Databases":   {func(p *dbPanel) { p.list["a.example"] = nil }, "This site has no database."},
 			"Silent":      {func(p *dbPanel) { p.silent = true }, "MariaDB does not answer, so it is not known"},
-			"Certificate": {},
+			"Certificate": {}, "PostgresCertificate": {}, "PostgresPort": {},
 			"CertificateLater": {func(p *dbPanel) {
 				p.list["a.example"][0].Remote, p.certificateLater = &api.RemoteAccess{From: networks("203.0.113.9")}, true
 			}, "CA certificate Available after the next restart of MariaDB"},
@@ -1194,7 +1200,7 @@ func TestTheValuesForADatabaseProgram(t *testing.T) {
 
 	// Nobody says that there is no database if the server has not answered.
 	p.setAgent(func(string, json.RawMessage, rpc.Progress) (any, error) { return nil, rpc.Failed("no", nil) })
-	if page = p.get(sitePath(site) + "/databases"); strings.Contains(page.text(), "This site has no database") || len(of(page)) != 0 {
+	if page = p.get(sitePath(site) + "/databases"); strings.Contains(page.text(), "This site has no database") || !slices.Equal(of(page), []string{"127.0.0.1", "5432"}) {
 		t.Errorf("without an answer: %s", page.text())
 	}
 }

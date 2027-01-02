@@ -95,7 +95,7 @@ var inserted = []struct{ data, fields, why string }{
 	{"redisTemplate", "Conf Socket Data State", "the names of the account and of the instance, which is an ident.RedisName"},
 	{"redisTemplate", "Program Client", constant},
 
-	{"postgresTemplate", "User Slice Data Conf HBA Ident Import", ofAccount},
+	{"postgresTemplate", "User Slice Data Conf HBA Ident Open TLS Import", ofAccount},
 	{"postgresTemplate", "Group Programs Own", constant},
 	{"postgresTemplate", "Zone", "a name under which Go has found a time zone in the files of the system"},
 

@@ -642,7 +642,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 	if has, err := a.hasPostgres(spec); err != nil {
 		return nil, err
 	} else if has {
-		files = append(files, a.postgresFiles(spec, acct.UID)...)
+		instance, err := a.postgresFiles(spec, acct.UID)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, instance...)
 	}
 	files = append(files, programFilesOf(spec, programs)...)
 	files = append(files, statusFiles(spec)...)

@@ -13,9 +13,17 @@ User={{.User}}
 # Nothing else of any site has this group. It lets the kernel tell PostgreSQL from the other programs of the site, which can
 # choose no port. It gives no right to any file but the configuration.
 Group={{.Group}}
+{{- if .Open}}
+# The file about other addresses has the group of the site, so that no other site can read it.
+SupplementaryGroups={{.User}}
+{{- end}}
 # Shared with the PHP and the cron jobs of the site, whose limits hold for all of them together.
 Slice={{.Slice}}
 ExecStart={{.Programs}}/bin/postgres -D {{.Data}} -c config_file={{.Conf}}
+{{- if .TLS}}
+# With its key, which no other PostgreSQL may have.
+LoadCredential=certificate:{{.TLS}}
+{{- end}}
 # It throws everybody out, writes what it has, and has ended when this returns. A signal alone is not enough: because of
 # PrivatePIDs systemd often does not take PostgreSQL for its child, and then kills it right after the signal. With "+" this
 # sees its number, and is no program that the site can have changed. What it has confirmed is safe also if it has to be
@@ -44,7 +52,7 @@ LimitNOFILE=16384
 LogRateLimitIntervalSec=30s
 LogRateLimitBurst=50
 SocketBindDeny=1-65535
-SocketBindAllow=ipv4:tcp:{{.Port}}
+SocketBindAllow=tcp:{{.Port}}
 NoNewPrivileges=yes
 ProtectSystem=strict
 # Not StateDirectory: if the data are on a disk that is not there, that would make an empty directory in their place.
@@ -57,7 +65,7 @@ BindPaths={{.}}:{{$.Data}}
 ProtectHome=yes
 InaccessiblePaths=-/var/www
 {{template "hidden" "noexec"}}
-RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 CapabilityBoundingSet=
 LockPersonality=yes
 MemoryDenyWriteExecute=yes

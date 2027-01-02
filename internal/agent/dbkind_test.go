@@ -75,17 +75,14 @@ func TestTheKindInTheRecord(t *testing.T) {
 func TestWhatIsForMariaDBLeavesOutPostgres(t *testing.T) {
 	s, m := remoteServer(t)
 	site := domain(t, "a.test")
-	s.reset()
-	s.mustDo(s.settleRemote(t.Context(), quiet))
-	calls := len(s.Calls())
 	s.withBooks()
 	if DatabasesListen(s.root) {
 		t.Error("MariaDB is to listen for others because of PostgreSQL")
 	}
 	s.reset()
 	s.mustDo(s.settleRemote(t.Context(), quiet))
-	if got := s.Calls(); len(got) != calls {
-		t.Errorf("the look has more to do than without the other database: %v", got)
+	if said := s.statements(); said != "" {
+		t.Errorf("without an access there, MariaDB was told\n%s", said)
 	}
 	books := s.books()
 
@@ -132,7 +129,7 @@ func TestWhatIsForMariaDBLeavesOutPostgres(t *testing.T) {
 	s.mu.Lock()
 	looks := s.remoteLooks
 	s.mu.Unlock()
-	if len(looks.last)+len(looks.lasting) > 0 || looks.isUnknown {
+	if only := []api.DatabaseTrouble{{Site: site, Name: "books"}}; !slices.Equal(looks.lasting, only) || looks.isUnknown { // which has no PostgreSQL here
 		t.Errorf("the look has found %+v", looks)
 	}
 	step("the look", nil)
@@ -142,7 +139,7 @@ func TestWhatIsForMariaDBLeavesOutPostgres(t *testing.T) {
 		t.Fatalf("%+v, %v", list, err)
 	}
 	for _, db := range list.Databases {
-		if isBooks := db.Name.String() == "books"; isBooks != (db.Kind == api.PostgreSQL) || isBooks && (db.Missing || db.Size != -1 || db.Remote != nil) {
+		if isBooks := db.Name.String() == "books"; isBooks != (db.Kind == api.PostgreSQL) || isBooks && (db.Missing || db.Size != -1 || db.Remote == nil) {
 			t.Errorf("the list has %+v", db)
 		}
 	}
@@ -150,7 +147,7 @@ func TestWhatIsForMariaDBLeavesOutPostgres(t *testing.T) {
 
 	// An account of MariaDB that somebody else has made, although its name looks like one of the panel.
 	m.others = "books-remote@%\n"
-	if of, err := s.outsideDatabases(t.Context(), struct{}{}, quiet); err != nil || !slices.Equal(of.Others, []string{"books-remote@%"}) {
+	if of, err := s.outsideDatabases(t.Context(), api.DBOutsideOf{Site: site}, quiet); err != nil || !slices.Equal(of.Others, []string{"books-remote@%"}) {
 		t.Errorf("who can sign in from other addresses: %+v, %v", of, err)
 	}
 	m.others = ""
@@ -175,10 +172,7 @@ func TestWhatIsForMariaDBLeavesOutPostgres(t *testing.T) {
 	step("a backup", nil)
 
 	for name, err := range map[string]error{
-		"a new password":       second(s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "books"), quiet)),
-		"a password elsewhere": second(s.remotePassword("books")),
-		"an access":            s.openTo("books", false, "203.0.113.10"),
-		"no access":            s.openTo("books", false),
+		"a new password": second(s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "books"), quiet)),
 	} {
 		if err == nil || !strings.Contains(err.Error(), "PostgreSQL") {
 			t.Errorf("%s: %v", name, err)

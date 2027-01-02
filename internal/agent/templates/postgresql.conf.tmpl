@@ -5,11 +5,21 @@ hba_file = '{{.HBA}}'
 ident_file = '{{.Ident}}'
 
 # The site finds it at 127.0.0.1:5432. A rule of the kernel leads each site from there to its own port.
+{{- if .TLS}}
+# A database is open to other addresses. The firewall lets in only those, and {{.Open}} says who reaches which.
+listen_addresses = '*'
+{{- else}}
 listen_addresses = '127.0.0.1'
+{{- end}}
 port = {{.Port}}
 unix_socket_directories = '{{.Data}}'
 unix_socket_permissions = 0700
 max_connections = 100
+{{- if .TLS}}
+ssl = on
+ssl_cert_file = '/run/credentials/sp-postgresql-{{.User}}.service/certificate'
+ssl_key_file = '/run/credentials/sp-postgresql-{{.User}}.service/certificate'
+{{- end}}
 
 # What it keeps of its data in the memory. It is taken as it is used and never given back.
 shared_buffers = {{.BuffersMB}}MB

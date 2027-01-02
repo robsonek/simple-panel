@@ -119,7 +119,7 @@ func (f *firewallForm) access(ipv6 bool) (port store.FirewallPort) {
 		f.Errors["port"] = ruleText(err)
 	}
 	if f.Port == api.MariaDBPort && f.Proto == "tcp" {
-		f.Errors["port"] = texts.Of("firewall.port_of_databases")
+		f.Errors["port"] = texts.Of("firewall.port_of_databases", "port", f.Port)
 	}
 	if f.Proto != "tcp" && f.Proto != "udp" {
 		f.Errors["proto"] = texts.Of("firewall.proto_missing")
@@ -174,7 +174,6 @@ func (s *server) renderFirewall(w http.ResponseWriter, r *http.Request, status i
 	if storeErr != nil {
 		return storeErr
 	}
-	sites = slices.DeleteFunc(sites, func(site store.Site) bool { return !slices.Contains(state.DatabaseSites, site.Spec.Domain) })
 	view := newFirewallView(state, err, list, sites, form, usualNetwork(visitOf(r).addr))
 	if view.Notice = notice; view.Kept && notice == firewallChanged {
 		view.Notice = texts.Sentences(notice, texts.Of("firewall.still_in_form"))
@@ -311,6 +310,9 @@ func (s *server) prepareOpening(w http.ResponseWriter, r *http.Request) (questio
 func portProblem(state api.FirewallStatus, list store.FirewallPorts, port store.FirewallPort) texts.Text {
 	if slices.ContainsFunc(list.Ports, func(there store.FirewallPort) bool { return there.Name() == port.Name() }) {
 		return texts.Of("firewall.port_in_list")
+	}
+	if port.Proto == "tcp" && slices.Contains(state.PostgresPorts, port.Port.String()) {
+		return texts.Of("firewall.port_of_databases", "port", port.Port)
 	}
 	// Those that never change, in case that the agent does not answer.
 	state.Fixed = append(slices.Clone(state.Fixed),

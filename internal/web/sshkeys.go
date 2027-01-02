@@ -81,9 +81,13 @@ func (t sshTarget) SFTP() string {
 	return t.command("sftp", "-P", "", host)
 }
 
-// Tunnel leads port 3307 of the user's computer to MariaDB.
-func (t sshTarget) Tunnel() string {
-	return t.command("ssh", "-p", " -N -L 3307:127.0.0.1:3306", t.Host)
+// Tunnel leads a port of the user's computer to each of these servers.
+func (t sshTarget) Tunnel(kinds []kindView) string {
+	options := " -N"
+	for _, k := range kinds {
+		options += " -L " + k.TunnelPort() + ":127.0.0.1:" + k.Port()
+	}
+	return t.command("ssh", "-p", options, t.Host)
 }
 
 // sshForm is the form for a key.

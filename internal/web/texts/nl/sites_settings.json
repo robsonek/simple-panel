@@ -66,7 +66,7 @@
   "rest_disabled": "**Uitgeschakeld:** elk verzoek wordt beantwoord met status 503. PHP en de cronjobs van de website stoppen. De programma’s hebben 30 seconden om af te maken wat ze doen, en wat langer duurt, wordt afgebroken. De bestanden blijven.",
   "rest_disabled_proxy": "**Uitgeschakeld:** elk verzoek wordt beantwoord met status 503. De cronjobs van de website stoppen. De bestanden blijven, en de applicatie op {target} draait door.",
   "rest_disabled_static": "**Uitgeschakeld:** elk verzoek wordt beantwoord met status 503. De cronjobs van de website stoppen. De bestanden blijven.",
-  "rest_keys_stay": "**SSH blijft werken:** de sleutels van de website geven nog steeds toegang, en open sessies en tunnels naar MariaDB lopen door. Heeft iemand ingebroken, verwijder dan ook de sleutels op het tabblad SSH.",
+  "rest_keys_stay": "**SSH blijft werken:** de sleutels van de website geven nog steeds toegang, en open sessies en tunnels naar de databases lopen door. Heeft iemand ingebroken, verwijder dan ook de sleutels op het tabblad SSH.",
   "ask_name": "{site} krijgt de naam {name}.",
   "ask_name_runs": "**Zonder onderbreking:** de website krijgt de naam pas als alles ervoor klaar is, zoals het certificaat, en als dat mislukt, blijft alles zoals het is.",
   "ask_name_unknown": "**Nog niet bekend:** of {name} naar deze server leidt, wat tijdens de bewerking blijkt.",

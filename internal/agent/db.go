@@ -688,7 +688,7 @@ func (a *Agent) dropSiteDatabases(ctx context.Context, domain ident.Domain) erro
 	if len(dbs.of(domain)) == 0 {
 		return nil
 	}
-	return a.forgetPostgres(dbs, domain)
+	return a.forgetPostgres(ctx, dbs, domain)
 }
 
 // listDatabases implements api.OpDBList.
@@ -718,6 +718,9 @@ func (a *Agent) listDatabases(ctx context.Context, ref api.SiteRef, _ rpc.Progre
 	users := dbs.ofKind(api.MariaDB).users(ref.Domain)
 	list.Connections, list.NextConnections = connectionsEach(users), connectionsEach(users+1)
 	list.PostgresConnections = postgresConnections
+	if _, uid, err := a.createdSite(ref.Domain); err == nil { // also before there is one, and while it does not answer
+		list.PostgresPort = portOf(uid)
+	}
 	// Both at once: the panel does not wait long, and one that does not answer takes no time from the other. Each only
 	// writes what is about its own databases.
 	var both sync.WaitGroup

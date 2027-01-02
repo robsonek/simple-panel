@@ -1,6 +1,6 @@
 # Databases
 
-A database is on MariaDB or on PostgreSQL. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site. MariaDB and PostgreSQL come to the server with the first database that needs them, and then stay. So far, only programs of the site reach a database in PostgreSQL, neither SSH nor other computers.
+A database is on MariaDB or on PostgreSQL. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site. MariaDB and PostgreSQL come to the server with the first database that needs them, and then stay.
 
 ## Creating a database
 
@@ -21,6 +21,8 @@ Your application needs these:
 
 The tab **Databases** has the host, the port and the socket below the list. The name and the user are in the row of the database.
 
+Behind a [reverse proxy](sites.md#a-reverse-proxy), the application runs outside of the site, so it finds PostgreSQL at another port: take the one that the tab shows. After a restore on another server it is another one again.
+
 The user can do everything in this database and nothing outside of it. A site can have 20 databases.
 
 Over SSH, the site can also be the user `postgres` of its PostgreSQL, who may do everything there. What only he can add to a database, for example the extension `dblink`, is in the backups, but the panel cannot restore a database that has it: the restore stops, and the site is as it was before. So do without that.
@@ -33,30 +35,32 @@ Choose **New password** beside the database. Programs with the old password are 
 
 ## Copying data
 
-Log in with the command from the tab **SSH** of the site. This writes a database into a file:
+Log in with the command from the tab **SSH** of the site. The first of these commands writes a database into a file, and the second one reads such a file, for example that of a site that you move here. For MariaDB:
 
 ```sh
 mariadb-dump --single-transaction --routines --events -u USER -p DATABASE > dump.sql
-```
-
-This reads such a file, for example the one of a site that you move here:
-
-```sh
 mariadb -u USER -p DATABASE < dump.sql
 ```
 
-Both ask for the password of the database. Copy the file over SFTP, and delete it afterwards. Never put it into the public directory.
+For PostgreSQL:
+
+```sh
+pg_dump --clean --if-exists --no-owner -h 127.0.0.1 -U USER DATABASE > dump.sql
+psql -h 127.0.0.1 -U USER DATABASE < dump.sql
+```
+
+Each asks for the password of the database. Copy the file over SFTP, and delete it afterwards. Never put it into the public directory.
 
 ## Using a database program on your computer
 
-A program on your computer reaches MariaDB through SSH, from any address and with your key. That is the safest way, so take [direct access](#direct-access) only for a program that cannot do this.
+A program on your computer reaches your databases through SSH, from any address and with your key. That is the safest way, so take [direct access](#direct-access) only for a program that cannot do this.
 
 1. Add your key on the tab **SSH** of the site, if it is not there yet.
-2. On the tab **Databases**, unfold **A database program** under **Through SSH**. It has the values that programs such as TablePlus, DBeaver, HeidiSQL and MySQL Workbench ask for, each with a button that copies it.
-3. Enter the values below "SSH" where the program asks for an SSH connection, and choose your private key there, the file without `.pub`. In TablePlus, choose "Over SSH" and tick "Use SSH key". In DBeaver, choose the plus sign and then "SSH". In HeidiSQL, open the tab "SSH tunnel" and tick "Use SSH tunnel". In MySQL Workbench, choose the connection method "Standard TCP/IP over SSH". It has no field for the port of SSH: if that is not 22, write it after the server, for example `panel.example.com:2222`.
-4. Enter the values below "Database" in the usual fields of the connection, with the password of the database user. The server is `127.0.0.1` there: `localhost` is refused.
+2. On the tab **Databases**, unfold **A database program** under **Through SSH**. It has the values that programs such as TablePlus, DBeaver, HeidiSQL, MySQL Workbench and pgAdmin ask for, each with a button that copies it.
+3. Enter the values below "SSH" where the program asks for an SSH connection, and choose your private key there, the file without `.pub`. In TablePlus, choose "Over SSH" and tick "Use SSH key". In DBeaver, choose the plus sign and then "SSH". In HeidiSQL, open the tab "SSH tunnel" and tick "Use SSH tunnel". In MySQL Workbench, choose the connection method "Standard TCP/IP over SSH". It has no field for the port of SSH: if that is not 22, write it after the server, for example `panel.example.com:2222`. In pgAdmin, open the tab "SSH Tunnel".
+4. Enter the values below "MariaDB" or "PostgreSQL" in the usual fields of the connection, with the password of the database user. The server is `127.0.0.1` there: `localhost` is refused.
 
-If your program has no fields for SSH, unfold **Another program**, copy the command, run it on your computer, and leave it running. Then connect the program to `127.0.0.1`, port `3307`, with the user and the password of the database.
+If your program has no fields for SSH, unfold **Another program**, copy the command, run it on your computer, and leave it running. Then connect the program to `127.0.0.1`, with the port that stands below the command: `3307` for MariaDB and `5433` for PostgreSQL. The user and the password are those of the database.
 
 ## Direct access
 
@@ -65,25 +69,29 @@ Another server, or a program that cannot go through SSH, can reach a database wi
 1. On the tab **Databases**, choose **Turn on** beside the database under **Direct access**.
 2. Enter the addresses. The one that you are using now is there already. The address of a connection at home often changes: go through SSH then.
 3. Choose what they can do. **Only read** is enough for reports and for looking around.
-4. Choose **Continue**. The next page says what happens, and asks for a code. If no database had direct access before, MariaDB is restarted, and for some seconds no site on the server reaches its database.
+4. Choose **Continue**. The next page says what happens, and asks for a code. If no database on MariaDB had direct access before, MariaDB is restarted, and for some seconds no site on the server reaches its database. With PostgreSQL, only that of this site is restarted, and only the site itself can notice it.
 5. Copy the password now. It is shown only once, the first time, and stays the same if you turn the access off and on again. If somebody else may know it, choose **New password** before you turn it on again: that works while the access is off as well. The user is the name of the database with `-remote` behind it. The user and the password of the application stay as they are.
-6. Enter the values in the program: they are behind **Change** in the row of the database, each with a button that copies it. Turn on SSL there, because MariaDB refuses everybody without it. In DBeaver and HeidiSQL it is off at first: both have a tab "SSL" in the settings of the connection.
+6. Enter the values in the program: they are behind **Change** in the row of the database, each with a button that copies it. The port is 3306 for MariaDB. For PostgreSQL, each site has another one. Turn on SSL there, because nobody gets in without it. In DBeaver and HeidiSQL it is off at first: both have a tab "SSL" in the settings of the connection.
 
 What to know about it:
 
-- **It needs the firewall.** Only the firewall keeps other addresses out. As long as it is off, or lets everybody in, direct access is closed. It opens again by itself within a minute after that is solved. The same holds if the panel cannot check the firewall: the row says **Closed** then, and why. If it says **Not known**, a rule that somebody has made with `ufw` can let in others at port 3306 as well: it is on the page **Firewall** under **Other rules**.
+- **It needs the firewall.** Only the firewall keeps other addresses out. As long as it is off, or lets everybody in, direct access is closed. It opens again by itself within a minute after that is solved. The same holds if the panel cannot check the firewall: the row says **Closed** then, and why. If it says **Not known**, a rule that somebody has made with `ufw` can let in others at the port as well: it is on the page **Firewall** under **Other rules**.
 - **The program can check the server.** SSL alone keeps others from reading along, but does not notice if somebody poses as your server. See [Checking the certificate](#checking-the-certificate).
-- **All databases share the addresses.** Each can have at most 32 addresses and networks, and all together 100. The firewall only knows who may reach MariaDB, and not which database he wants. So whoever may use one database also gets into any other one with direct access whose password he knows. Every site on this server reaches MariaDB as well. So taking an address off the list is not enough if somebody is to be out for good: choose **New password** after that.
+- **On MariaDB, all databases share the addresses.** Each can have at most 32 addresses and networks, and all together 100. The firewall only knows who may reach MariaDB, and not which database he wants. So whoever may use one database also gets into any other one with direct access whose password he knows. Every site on this server reaches MariaDB as well. So taking an address off the list is not enough if somebody is to be out for good: choose **New password** after that.
+- **On PostgreSQL, each database has its own addresses.** Whoever is let in for one reaches no other one, and no other site. The limits are the same, for each site by itself.
+- **On PostgreSQL, Only read reads every row.** That is so also in tables with rules for rows, which the application may have made on purpose: give nobody this access who must not see all. A function of the application that changes something by itself (`SECURITY DEFINER`) still does that.
+- **The port for PostgreSQL belongs to this site on this server.** After a restore on another server, or of a site that was deleted, direct access is off. Once you turn it on again, the port, the password and the certificate are other ones.
+- **The site can open its own PostgreSQL further.** Whoever breaks into it can let in others there, also without a password, but only from the addresses that you have entered, and only to the data of this site.
 - **It goes on while the site is disabled.** To close it as well, choose **Turn off** beside the database.
 - **You hear of it if it does not work.** If nobody gets in for longer than a minute or two although it is on, or if somebody may still get in although it is off, the **Dashboard** says so, and a [mail](notifications.md) as well.
 - **The site can see who comes.** A trigger in the database can write down from which address somebody has changed something. Whoever breaks into the site can do that as well.
-- **What is made through it needs its rights.** That is so for views, triggers, routines and events. As long as there are any, it cannot be changed to **Only read**: the job names them. Create them again as the user of the application first.
+- **On MariaDB, what is made through it needs its rights.** That is so for views, triggers, routines and events. As long as there are any, it cannot be changed to **Only read**: the job names them. Create them again as the user of the application first.
 
-To change the addresses, choose **Change** beside the database. **New password** and **Turn off** are there as well. If one of these takes something away from somebody, his connections end. Those of others can end with them, also at other databases, and connect again at once. Only an address that is still on the list of another database can stay connected: **New password** ends that as well.
+To change the addresses, choose **Change** beside the database. **New password** and **Turn off** are there as well. If one of these takes something away from somebody, his connections end. Those of others can end with them, also at other databases, and connect again at once. On MariaDB, an address that is still on the list of another database can stay connected: **New password** ends that as well. Once the last database on PostgreSQL is closed, that of this site is restarted again.
 
 ### Checking the certificate
 
-The panel makes a certificate for MariaDB that stays the same for ten years. With it, a program connects only to your server:
+The panel makes a certificate for MariaDB, and one for the PostgreSQL of each site, that stays the same for ten years. With it, a program connects only to your server:
 
 1. Behind **Change** in the row of the database, choose **Download** beside **CA certificate**. The file has no secret in it.
 2. Choose this file in the program, and turn on the check there. Choose it only in the program: your computer does not need to trust it.
@@ -94,6 +102,8 @@ The panel makes a certificate for MariaDB that stays the same for ten years. Wit
 | DBeaver | "CA certificate" on the tab "SSL" | "Verify server certificate" |
 | HeidiSQL | "SSL CA certificate" on the tab "SSL" | the check of the CA |
 | MySQL Workbench | "SSL CA File" on the tab "SSL" | "Require and Verify CA" for "Use SSL" |
+| pgAdmin | "Root certificate" on the tab "Parameters" | "verify-ca" for "SSL mode" |
+| `psql` on a command line | `sslrootcert=simple-panel-ca.pem` | `sslmode=verify-ca` |
 | `mariadb` on a command line | `--ssl-ca=simple-panel-ca.pem` | `--ssl-verify-server-cert` |
 
 If the program also compares the name, connect to the domain of the panel. Without a domain, the certificate has the addresses that the server has when it is made, but none that is added later or that only your provider knows. For such an address, take a check without the name.

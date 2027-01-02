@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/api"
@@ -23,13 +24,35 @@ import (
 const Path = "/etc/simple-panel/firewall.json"
 
 // Wanted is what the firewall is to have: everybody at the ports of the websites, whoever SSH is for at the ports of sshd, the list of the
-// panel, and whoever a database is open to at the port of MariaDB.
+// panel, and whoever a database is open to at the port of its server.
 type Wanted struct {
 	SSH   []netip.Prefix // or everybody, if there is none
 	Rules []api.FirewallRule
 
 	// Databases is for whom MariaDB is open, and nobody if there is none.
 	Databases []netip.Prefix `json:",omitempty"`
+	// Postgres is the same for the PostgreSQL of a site, by its port, which is there only while somebody is let in.
+	Postgres map[int][]netip.Prefix `json:",omitempty"`
+}
+
+// forDatabases is who gets in at the port of each server of databases that is open to somebody.
+func (w Wanted) forDatabases() map[string][]netip.Prefix {
+	ports := map[string][]netip.Prefix{}
+	if len(w.Databases) > 0 {
+		ports[api.MariaDBPort] = w.Databases
+	}
+	for port, networks := range w.Postgres {
+		if len(networks) > 0 { // or it would be everybody
+			ports[strconv.Itoa(port)] = networks
+		}
+	}
+	return ports
+}
+
+// IsForDatabases reports whether a rule is about the port of a server of databases, which the agent looks after.
+func (w Wanted) IsForDatabases(r api.FirewallRule) bool {
+	_, open := w.forDatabases()[r.Port.String()]
+	return r.Proto == "tcp" && (open || r.Port.String() == api.MariaDBPort)
 }
 
 // Server is the firewall of this server, for the agent and for the setup.
@@ -67,9 +90,11 @@ func (w *Wanted) parse(data []byte) error {
 
 // check returns what is wrong with what the file says or is to say, or nil.
 func (w Wanted) check() error {
-	for _, network := range slices.Concat(w.SSH, w.Databases) {
-		if err := ident.CheckNetwork(network); err != nil {
-			return err
+	for _, networks := range append(slices.Collect(maps.Values(w.Postgres)), w.SSH, w.Databases) {
+		for _, network := range networks {
+			if err := ident.CheckNetwork(network); err != nil {
+				return err
+			}
 		}
 	}
 	for _, r := range w.Rules {
@@ -135,11 +160,12 @@ func (w Wanted) lines(ssh []int, ipv6 bool) (lines []line) {
 	add("80", "tcp", webComment, nil)
 	add("443", "tcp", webComment, nil)
 	add("443", "udp", webComment, nil)
-	if len(w.Databases) > 0 { // or it would be everybody
-		add(api.MariaDBPort, "tcp", dbComment, w.Databases)
+	databases := w.forDatabases()
+	for _, port := range slices.Sorted(maps.Keys(databases)) {
+		add(port, "tcp", dbComment, databases[port])
 	}
 	for _, r := range w.Rules {
-		if !isFixed(r, ssh) {
+		if !w.isFixed(r, ssh) {
 			lines = append(lines, linesOf(r, commentOf(r.Note), ipv6)...)
 		}
 	}
@@ -147,9 +173,9 @@ func (w Wanted) lines(ssh []int, ipv6 bool) (lines []line) {
 }
 
 // isFixed reports whether this server itself uses a port. ssh are the ports of sshd.
-func isFixed(r api.FirewallRule, ssh []int) bool {
+func (w Wanted) isFixed(r api.FirewallRule, ssh []int) bool {
 	port := r.Port.String()
-	return port == "443" || r.Proto == "tcp" && (port == "80" || port == api.MariaDBPort || slices.ContainsFunc(ssh, func(at int) bool { return fmt.Sprint(at) == port }))
+	return port == "443" || w.IsForDatabases(r) || r.Proto == "tcp" && (port == "80" || slices.ContainsFunc(ssh, func(at int) bool { return fmt.Sprint(at) == port }))
 }
 
 // UnnamedError says that there is a rule of somebody else that nobody was asked about.
@@ -198,16 +224,16 @@ func (s Server) Change(ctx context.Context, want Wanted, going []string, ssh []i
 	return s.bring(ctx, want, ssh, run{going: going, asked: true, deletes: true})
 }
 
-// OpenDatabases has MariaDB open for these and nobody else, by what ufw has now. It touches no other rule.
-func (s Server) OpenDatabases(ctx context.Context, networks []netip.Prefix, ssh []int) error {
+// OpenDatabases has MariaDB and each PostgreSQL open for these and nobody else, by what ufw has now. It touches no other rule.
+func (s Server) OpenDatabases(ctx context.Context, mariadb []netip.Prefix, postgres map[int][]netip.Prefix, ssh []int) error {
 	want, there, err := s.Read()
 	if err != nil {
 		return err
 	} else if !there {
 		return errors.New(Path + " is missing. Run on the server: sudo simple-panel setup")
 	}
-	if !slices.Equal(want.Databases, networks) {
-		want.Databases = networks
+	if !slices.Equal(want.Databases, mariadb) || !maps.EqualFunc(want.Postgres, postgres, slices.Equal) {
+		want.Databases, want.Postgres = mariadb, postgres
 		if err := s.save(want); err != nil {
 			return err
 		}
@@ -218,10 +244,10 @@ func (s Server) OpenDatabases(ctx context.Context, networks []netip.Prefix, ssh 
 // ErrNoIPv6 is that ufw has no rules for IPv6, so nobody gets in that way, whatever is wanted.
 var ErrNoIPv6 = errors.New("the firewall has no rules for IPv6")
 
-// LetsIntoDatabases reports whether the firewall is on and refuses whatever no rule lets in, and whether these get in at the port of MariaDB.
+// LetsIntoDatabases reports whether the firewall is on and refuses whatever no rule lets in, and whether these get in at the port of a server of databases.
 // If a rule of somebody else could keep one of them out or let in others, or the kernel still has one about that port that is gone from the
 // files, that is not known. With ErrNoIPv6, those of IPv4 get in.
-func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) (on, open bool, err error) {
+func (s Server) LetsIntoDatabases(ctx context.Context, port int, networks []netip.Prefix) (on, open bool, err error) {
 	if on, err = s.Closes(ctx); err != nil || !on {
 		return false, false, err
 	}
@@ -234,9 +260,9 @@ func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) 
 		return on, false, err
 	}
 	lost, left := compare(f.lines, kernel)
-	wanted := (Wanted{Databases: networks}).lines(nil, f.ipv6)
+	wanted := (Wanted{Postgres: map[int][]netip.Prefix{port: networks}}).lines(nil, f.ipv6)
 	for _, l := range slices.Concat(f.lines, left) {
-		if !slices.Contains(wanted, l) && l.touches(api.MariaDBPort, "tcp", networks) {
+		if !slices.Contains(wanted, l) && l.touches(strconv.Itoa(port), "tcp", networks) {
 			return on, false, fmt.Errorf("a rule can keep them out or let in others: %s", l)
 		}
 	}
@@ -253,7 +279,7 @@ func (s Server) LetsIntoDatabases(ctx context.Context, networks []netip.Prefix) 
 
 // HasDatabases reports whether the firewall has a rule for that, or is to have one.
 func (s Server) HasDatabases() (bool, error) {
-	if want, _, err := s.Read(); err != nil || len(want.Databases) > 0 {
+	if want, _, err := s.Read(); err != nil || len(want.forDatabases()) > 0 {
 		return true, err
 	}
 	f, err := readFiles(s.Root)

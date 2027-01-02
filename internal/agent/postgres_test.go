@@ -21,7 +21,7 @@ import (
 func TestPostgresGolden(t *testing.T) {
 	s := newServer(t)
 	spec := phpSite(t, "general.test")
-	for _, f := range s.postgresFiles(spec, 20001) {
+	for _, f := range s.instanceFiles(spec, 20001) {
 		switch f.path {
 		case postgresConf(spec.User.String()):
 			golden(t, "postgresql.conf", f.data)
@@ -90,7 +90,7 @@ func TestTheFilesOfPostgresAreKept(t *testing.T) {
 	s.mustCreatePG("a.test", "shop", "clerk")
 	a := phpSite(t, "a.test")
 	s.write(postgresOwn, "work_mem = 64MB\n")
-	for _, f := range s.postgresFiles(a, s.recordedUID(a.User.String())) {
+	for _, f := range s.instanceFiles(a, s.recordedUID(a.User.String())) {
 		if f.path == slicePath(a.User.String()) {
 			continue
 		}

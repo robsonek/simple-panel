@@ -116,7 +116,7 @@ var siteSSHSettings = []struct{ name, want string }{
 	{"permituserrc", "no"},
 	{"exposeauthinfo", "no"},
 	{"allowtcpforwarding", "local"},
-	{"permitopen", "127.0.0.1:3306"},
+	{"permitopen", "127.0.0.1:" + api.MariaDBPort + " 127.0.0.1:" + api.PostgreSQLPort},
 	{"permitlisten", "none"},
 	{"allowstreamlocalforwarding", "no"},
 	{"allowagentforwarding", "no"},

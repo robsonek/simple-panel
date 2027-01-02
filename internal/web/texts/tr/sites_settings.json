@@ -69,7 +69,7 @@
   "rest_disabled": "**Devre dışı:** Her istek 503 durumuyla yanıtlanır. Sitenin PHP’si ve cron görevleri durur. Programlarının ellerindeki işi bitirmek için 30 saniyesi vardır, daha uzun süren yarıda kesilir. Dosyaları kalır.",
   "rest_disabled_proxy": "**Devre dışı:** Her istek 503 durumuyla yanıtlanır. Sitenin cron görevleri durur. Dosyaları kalır, {target} adresindeki uygulama devam eder.",
   "rest_disabled_static": "**Devre dışı:** Her istek 503 durumuyla yanıtlanır. Sitenin cron görevleri durur. Dosyaları kalır.",
-  "rest_keys_stay": "**SSH devam eder:** Anahtarları hâlâ giriş sağlar, açık oturumlar ve MariaDB tünelleri de devam eder. Biri sızdıysa SSH sekmesinden anahtarları da silin.",
+  "rest_keys_stay": "**SSH devam eder:** Anahtarları hâlâ giriş sağlar, açık oturumlar ve veritabanlarına giden tüneller de devam eder. Biri sızdıysa SSH sekmesinden anahtarları da silin.",
   "ask_name": "{site} sitesinin adı {name} olacak.",
   "ask_name_runs": "**Kesinti olmadan:** Site adı ancak sertifika gibi her şey hazır olunca alır; bu başarısız olursa her şey olduğu gibi kalır.",
   "ask_name_unknown": "**Henüz bilinmiyor:** {name} adının bu sunucuya yönlendirip yönlendirmediği; bu, işlem sırasında belli olur.",

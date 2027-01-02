@@ -64,6 +64,7 @@ func (a *Agent) importFiles(spec api.SiteSpec, uid int) []file {
 	user := spec.User.String()
 	data := a.postgresTemplateOf(spec, uid)
 	data.Data, data.Import, data.Group = importInside, importData(user), strconv.Itoa(nobody)
+	data.Open = "" // nobody comes from other addresses, so it gets no group of the site either
 	data.Conf, data.HBA, data.Ident = postgresConf(user+".import"), postgresHBA(user+".import"), postgresIdent(user+".import")
 	return []file{
 		{path: data.Conf, data: append(render("postgresql.conf", data), "\nlisten_addresses = ''\n"...), mode: 0o640, gid: nobody},
@@ -85,7 +86,7 @@ func besideImport(of postgresOf, command ...string) sysrun.Cmd {
 
 // inImport is postgresSQL for the new one of a site.
 func (a *Agent) inImport(ctx context.Context, of postgresOf, limit time.Duration, statements ...string) (string, error) {
-	return a.psql(ctx, besideImport(of, psqlAt(importInside, of.uid)...), limit, statements...)
+	return a.psql(ctx, besideImport(of, psqlAt(importInside, of.uid, "postgres")...), limit, statements...)
 }
 
 // startImport makes the new PostgreSQL of a site, and returns once it answers.

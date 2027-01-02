@@ -27,11 +27,11 @@
       {{template "value" (args "label" (text "sites_databases.database") "id" "made-name" "value" .Name)}}
       {{template "value" (args "label" (text "sites_databases.user") "id" "made-user" "value" .User)}}
       {{template "value" (args "label" (text "sites_databases.host") "id" "made-host" "value" .Host)}}
-      {{template "value" (args "label" (text "sites_databases.port") "id" "made-port" "value" .Port)}}
+      {{with .Port}}{{template "value" (args "label" (text "sites_databases.port") "id" "made-port" "value" .)}}{{end}}
       {{- end}}
     </dl>
     {{if .Direct -}}
-    <p{{if not .Job}} class="mb-0"{{end}}>{{text "sites_databases.direct_ssl"}}</p>
+    <p{{if not .Job}} class="mb-0"{{end}}>{{text "sites_databases.direct_ssl" "server" .Kind.String}}</p>
     {{with .Job}}<p class="mb-0">{{template "status-label" (args "Label" (text "sites_databases.direct_turned_on") "Class" "status-blue")}} <a href="/jobs/{{.}}">{{text "common.show_progress"}}</a></p>{{end}}
     {{- else if eq .Kind.String "PostgreSQL"}}{{template "no-pgsql" $tab.NoPgsql}}
     {{- end}}
@@ -74,9 +74,10 @@
     <div class="below">
       <p>{{text "sites_databases.application_needs"}}</p>
       <dl class="facts facts-wide mb-2">
-        {{range $tab.Kinds}}{{if .Has}}<div><dt>{{.Kind}}</dt><dd class="copyable-codes">{{if eq .Value "mariadb"}}{{text "sites_databases.at_port_or_socket" "host" .Host "port" .Port "socket" "/run/mysqld/mysqld.sock"}}{{else}}{{text "sites_databases.at_port" "host" .Host "port" .Port}}{{end}}</dd></div>
+        {{range $tab.Kinds}}{{if .Has}}<div><dt>{{.Kind}}</dt><dd class="copyable-codes">{{if eq .Value "mariadb"}}{{text "sites_databases.at_port_or_socket" "host" .Host "port" .AppPort "socket" "/run/mysqld/mysqld.sock"}}{{else}}{{text "sites_databases.at_port" "host" .Host "port" .AppPort}}{{end}}</dd></div>
         {{end}}{{end -}}
       </dl>
+      {{if .Spec.Proxy}}{{range $tab.Kinds}}{{if and .Has (eq .Value "postgresql")}}<p>{{text "sites_databases.application_port"}}</p>{{end}}{{end}}{{end}}
       {{with $tab.Connections}}<p class="quiet mb-0">{{say .}}</p>{{end}}
       {{if not (and $tab.Secret (not $tab.Secret.Direct) (eq $tab.Secret.Kind.String "PostgreSQL"))}}{{with $tab.NoPgsql}}<div class="mt-3">{{template "no-pgsql" .}}</div>{{end}}{{end}}
     </div>
@@ -158,7 +159,7 @@
         {{- else -}}
         <details class="fold-row"{{if .Open}} open{{end}}>
           <summary><span class="row-line">{{template "direct-line" .}} <span class="btn btn-sm">{{if .On}}{{text "sites_databases.direct_change"}}{{else}}{{text "sites_databases.direct_turn_on"}}{{end}}</span></span></summary>
-          {{template "direct-form" (args "row" . "site" $site "disabled" $disabled "address" $tab.Address "server" $tab.Target.Host "certificate" $tab.Certificate "later" $tab.CertificateLater)}}
+          {{template "direct-form" (args "row" . "site" $site "disabled" $disabled "address" $tab.Address "server" $tab.Target.Host)}}
         </details>
         {{- end}}
       </li>
@@ -167,19 +168,20 @@
   </div>
 </section>
 {{- end}}
-{{if $tab.ThroughSSH -}}
+{{with $tab.ThroughSSH -}}
+{{$kinds := . -}}
 <section class="card form-card" aria-labelledby="ssh-title">
   <div class="card-body">
     <h2 id="ssh-title">{{text "sites_databases.over_ssh"}}</h2>
-    <p>{{if $tab.NoKey}}{{text "sites_databases.no_key" "ssh" (printf "/sites/%d/ssh" .ID)}}
+    <p>{{if $tab.NoKey}}{{text "sites_databases.no_key" "ssh" (printf "/sites/%d/ssh" $site.ID)}}
       {{- else if $tab.Way.Unknown}}{{text "sites_databases.ssh_unknown"}}
-      {{- else if $tab.WayTrouble}}{{text "sites_databases.ssh_trouble" "ssh" (printf "/sites/%d/ssh" .ID)}}
-      {{- else}}{{text "sites_databases.with_key" "ssh" (printf "/sites/%d/ssh" .ID)}}{{end}}</p>
+      {{- else if $tab.WayTrouble}}{{text "sites_databases.ssh_trouble" "ssh" (printf "/sites/%d/ssh" $site.ID)}}
+      {{- else}}{{text "sites_databases.with_key" "ssh" (printf "/sites/%d/ssh" $site.ID)}}{{end}}</p>
     {{if $tab.Target.PortUnknown}}<p>{{text "sites_databases.port_unknown" "port" $tab.Target.Port}}</p>{{end}}
     <ul class="rows">
       <li>
         <details class="fold-row" id="program">
-          <summary><span class="row-line"><span>{{text "sites_databases.program"}}</span> <span class="fact">{{text "sites_databases.programs"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
+          <summary><span class="row-line"><span>{{text "sites_databases.program"}}</span> <span class="fact">{{say $tab.Programs}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
           <h3 class="rows-title">{{text "site_blocks.tab_ssh"}}</h3>
           <dl class="values">
             {{template "value" (args "label" (text "sites_databases.server") "id" "ssh-server" "value" $tab.Target.Host)}}
@@ -187,34 +189,49 @@
             {{template "value" (args "label" (text "sites_databases.user") "id" "ssh-user" "value" $tab.Target.User)}}
             <div><dt>{{text "sites_databases.key"}}</dt><dd><span>{{text "sites_databases.key_file"}}</span></dd></div>
           </dl>
-          <h3 class="rows-title">{{text "sites_databases.database"}}</h3>
+          {{range $kinds -}}
+          <h3 class="rows-title">{{.Kind}}</h3>
           <dl class="values">
-            {{template "value" (args "label" (text "sites_databases.server") "id" "database-server" "value" "127.0.0.1")}}
-            {{template "value" (args "label" (text "sites_databases.port") "id" "database-port" "value" 3306)}}
-            {{range $tab.Usable -}}
+            {{template "value" (args "label" (text "sites_databases.server") "id" "database-server" "of" .Value "value" "127.0.0.1")}}
+            {{template "value" (args "label" (text "sites_databases.port") "id" "database-port" "of" .Value "value" .Port)}}
+            {{range $tab.Usable .Kind -}}
             {{template "value" (args "label" (text "sites_databases.database") "id" "name" "of" .Name "value" .Name)}}
             {{template "value" (args "label" (text "sites_databases.user") "id" "user" "of" .Name "value" .User)}}
             {{end -}}
           </dl>
-          {{if $tab.Rows}}{{if not $tab.Usable}}<p>{{text "sites_databases.none_usable"}}</p>{{end}}
+          {{if $tab.Rows}}{{if not ($tab.Usable .Kind)}}<p>{{text "sites_databases.none_usable" "server" .Kind.String}}</p>{{end}}
           {{- else if not $tab.Unlisted}}<p>{{text "sites_databases.none"}}</p>{{end}}
-          <p class="quiet mb-0">{{text "sites_databases.where"}}{{if $tab.Target.OtherPort}} {{text "sites_databases.workbench_port"}}{{end}}</p>
+          {{end -}}
+          <p class="quiet mb-0">{{text "sites_databases.where"}}
+            {{- range $kinds}}{{if eq .Value "mariadb"}} {{text "sites_databases.where_workbench"}}{{if $tab.Target.OtherPort}} {{text "sites_databases.workbench_port"}}{{end}}{{else}} {{text "sites_databases.where_pgadmin"}}{{end}}{{end}}</p>
         </details>
       </li>
       <li>
         <details class="fold-row">
           <summary><span class="row-line"><span>{{text "sites_databases.other_program"}}</span> <span class="fact">{{text "sites_databases.other_program_how"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
           <p>{{text "sites_databases.tunnel"}}</p>
-          <code class="cron-command" id="tunnel">{{$tab.Target.Tunnel}}</code>
+          <code class="cron-command" id="tunnel">{{$tab.Target.Tunnel .}}</code>
           {{template "copy" (args "id" "tunnel")}}
+          <dl class="facts facts-wide mt-3 mb-0">
+            {{range .}}<div><dt>{{.Kind}}</dt><dd class="copyable-codes">{{text "sites_databases.at_port" "host" "127.0.0.1" "port" .TunnelPort}}</dd></div>
+            {{end -}}
+          </dl>
         </details>
       </li>
       <li>
         <details class="fold-row">
           <summary><span class="row-line"><span>{{text "sites_databases.dump"}}</span> <span class="fact">{{text "sites_databases.dump_how"}}</span> <span class="btn btn-sm">{{text "sites_databases.show"}}</span></span></summary>
           <p>{{text "sites_databases.dump_login" "command" $tab.Target.SSH}}</p>
-          <pre class="commands mb-0">mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
-mariadb -u USER -p DATABASE &lt; dump.sql</pre>
+          {{range . -}}
+          <h3 class="rows-title">{{.Kind}}</h3>
+          <pre class="commands">{{if eq .Value "mariadb" -}}
+mariadb-dump --single-transaction --routines --events -u USER -p DATABASE &gt; dump.sql
+mariadb -u USER -p DATABASE &lt; dump.sql
+{{- else -}}
+pg_dump --clean --if-exists --no-owner -h 127.0.0.1 -U USER DATABASE &gt; dump.sql
+psql -h 127.0.0.1 -U USER DATABASE &lt; dump.sql
+{{- end}}</pre>
+          {{end -}}
         </details>
       </li>
     </ul>
@@ -241,22 +258,22 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
 <input type="hidden" name="passwords" value="{{.row.Passwords}}">
 {{- end}}
 
-{{/* To whom a database is open. row: a directRow, site, disabled, address: of the user, server: its name, certificate, later: see api.DBList */}}
+{{/* To whom a database is open. row: a directRow, site, disabled, address: of the user, server: its name */}}
 {{define "direct-form" -}}
 {{$row := .row}}{{$path := printf "/sites/%d/databases/direct" .site.ID -}}
 {{if $row.On -}}
 <dl class="values">
   {{template "value" (args "label" (text "sites_databases.server") "id" "direct-server" "of" $row.Name "value" .server)}}
-  {{template "value" (args "label" (text "sites_databases.port") "id" "direct-port" "of" $row.Name "value" 3306)}}
+  {{template "value" (args "label" (text "sites_databases.port") "id" "direct-port" "of" $row.Name "value" $row.Server.Port)}}
   {{template "value" (args "label" (text "sites_databases.database") "id" "direct-name" "of" $row.Name "value" $row.Name)}}
   {{template "value" (args "label" (text "sites_databases.user") "id" "direct-user" "of" $row.Name "value" $row.User)}}
-  {{if .certificate -}}
-  <div><dt>{{text "sites_databases.direct_certificate"}}</dt><dd><a class="btn btn-sm btn-link" href="{{$path}}/certificate" download>{{text "sites_databases.direct_download"}}<span class="visually-hidden">: {{text "sites_databases.direct_certificate"}}</span></a></dd></div>
-  {{- else if .later -}}
+  {{if $row.Server.Certificate -}}
+  <div><dt>{{text "sites_databases.direct_certificate"}}</dt><dd><a class="btn btn-sm btn-link" href="{{$path}}/certificate/{{$row.KindValue}}" download>{{text "sites_databases.direct_download"}}<span class="visually-hidden">: {{text "sites_databases.direct_certificate"}}</span></a></dd></div>
+  {{- else if $row.Server.CertificateLater -}}
   <div><dt>{{text "sites_databases.direct_certificate"}}</dt><dd><span>{{text "sites_databases.direct_certificate_later"}}</span></dd></div>
   {{- end}}
 </dl>
-<p class="quiet">{{text "sites_databases.direct_shown"}} {{text "sites_databases.direct_ssl"}}</p>
+<p class="quiet">{{text "sites_databases.direct_shown"}} {{text "sites_databases.direct_ssl" "server" $row.Kind.String}}</p>
 {{- end}}
 <form method="post" action="{{$path}}{{if $row.On}}/change{{end}}">
   <fieldset{{if .disabled}} disabled{{end}}>

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -59,6 +61,15 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 	} else if !ok {
 		return struct{}{}, rpc.Conflict("the firewall ufw is not installed on this server; \"sudo simple-panel setup\" installs it")
 	}
+	instances, err := a.postgresPorts()
+	if err != nil {
+		return struct{}{}, err
+	}
+	for _, r := range req.Rules {
+		if domain, is := instances[r.Port.String()]; is && r.Proto == "tcp" {
+			return struct{}{}, rpc.Invalid(fmt.Sprintf("port %s/tcp is that of PostgreSQL of %s and only opened for its databases, on its tab Databases", r.Port, a.called(domain)))
+		}
+	}
 	ssh, err := a.sshPorts(ctx)
 	if err != nil {
 		return struct{}{}, err
@@ -88,6 +99,23 @@ func (a *Agent) applyFirewall(ctx context.Context, req api.FirewallApply, p rpc.
 		p("The firewall is off, so every port can be reached, whatever its rules say. To turn it on, run on the server: sudo simple-panel setup")
 	}
 	return struct{}{}, nil
+}
+
+// postgresPorts returns the port of the PostgreSQL of each site that has one.
+func (a *Agent) postgresPorts() (map[string]ident.Domain, error) {
+	accts, err := a.loadAccounts()
+	if err != nil {
+		return nil, err
+	}
+	ports := map[string]ident.Domain{}
+	for user, acct := range accts.Users {
+		if there, err := a.exists(postgresUnitPath(user)); err != nil {
+			return nil, err
+		} else if there {
+			ports[strconv.Itoa(portOf(acct.UID))] = acct.Domain
+		}
+	}
+	return ports, nil
 }
 
 func checkFirewallRules(rules []api.FirewallRule) error {
@@ -159,6 +187,11 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) 
 	for _, port := range slices.Backward(ssh) {
 		fixed = slices.Insert(fixed, 0, api.FixedPort{Port: strconv.Itoa(port), Proto: "tcp", Purpose: api.SSHPurpose})
 	}
+	instances, err := a.postgresPorts()
+	if err != nil {
+		return status, err
+	}
+	status.PostgresPorts = slices.Sorted(maps.Keys(instances))
 	if len(want.Databases) > 0 {
 		fixed = append(fixed, api.FixedPort{Port: api.MariaDBPort, Proto: "tcp", Purpose: api.DatabasesPurpose})
 		dbs, err := a.loadDatabases()
@@ -166,6 +199,11 @@ func (a *Agent) firewallStatus(ctx context.Context, _ struct{}, p rpc.Progress) 
 			return status, rpc.Failed("cannot read the record of the databases", err)
 		}
 		status.DatabaseSites = dbs.ofKind(api.MariaDB).openSites()
+	}
+	for _, port := range slices.Sorted(maps.Keys(want.Postgres)) {
+		number := strconv.Itoa(port)
+		fixed = append(fixed, api.FixedPort{Port: number, Proto: "tcp", Purpose: api.DatabasesPurpose})
+		status.Postgres = append(status.Postgres, api.OpenPostgres{Port: number, Site: instances[number], From: want.Postgres[port]})
 	}
 	for _, f := range fixed {
 		f.Open = !slices.ContainsFunc(state.Missing, f.Is)

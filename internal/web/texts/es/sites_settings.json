@@ -66,7 +66,7 @@
   "rest_disabled": "**Se desactiva:** cualquier solicitud recibe como respuesta el estado 503. Se detienen el PHP y las tareas de cron del sitio. Sus programas tienen 30 segundos para terminar lo que están haciendo, y lo que tarde más se interrumpe. Sus archivos se conservan.",
   "rest_disabled_proxy": "**Se desactiva:** cualquier solicitud recibe como respuesta el estado 503. Se detienen las tareas de cron del sitio. Sus archivos se conservan, y la aplicación en {target} sigue funcionando.",
   "rest_disabled_static": "**Se desactiva:** cualquier solicitud recibe como respuesta el estado 503. Se detienen las tareas de cron del sitio. Sus archivos se conservan.",
-  "rest_keys_stay": "**SSH sigue funcionando:** sus claves aún permiten entrar, y las sesiones abiertas y los túneles a MariaDB continúan. Si alguien logró entrar, elimina también las claves en la pestaña SSH.",
+  "rest_keys_stay": "**SSH sigue funcionando:** sus claves aún permiten entrar, y las sesiones abiertas y los túneles a sus bases de datos continúan. Si alguien logró entrar, elimina también las claves en la pestaña SSH.",
   "ask_name": "{site} recibe el nombre {name}.",
   "ask_name_runs": "**Sin interrupción:** el sitio solo recibe el nombre cuando todo está listo para él, como el certificado, y si eso falla, todo queda como está.",
   "ask_name_unknown": "**Aún no se sabe:** si {name} lleva a este servidor, lo que se verá durante la operación.",
