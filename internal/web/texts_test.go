@@ -195,7 +195,7 @@ func wrongUses(names map[string][]string, uses []textUse) (wrong []string) {
 		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(names)) {
-		if !used[key] && !texts.Own(key) {
+		if !used[key] && !texts.Own(key) && !strings.HasPrefix(key, "agent.") { // which FromAgent finds, see TestEveryStateOfTheAgentHasAText
 			wrong = append(wrong, "nothing shows the text "+key)
 		}
 	}
