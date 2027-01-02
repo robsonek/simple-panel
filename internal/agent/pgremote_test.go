@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
@@ -377,24 +376,24 @@ func TestASiteCannotHoldUpTheLookForLong(t *testing.T) {
 		s.mustOpen(name, pgOffice)
 		m.p().roles[api.RemoteUser(name)].member = "postgres"
 	}
-	s.context = func(ctx context.Context, c sysrun.Cmd) {
-		if c.Path == bubblewrap {
-			<-ctx.Done()
-		}
-	}
 	s.createDB(t, "b.test", "mdb", "mdb")
 	s.mustOpen("mdb", pgHome)
 	m.turn("inactive")
-	began, closed := time.Now(), time.Duration(0)
-	s.before = func(string) {
-		if m.accounts["mdb-remote"].locked && closed == 0 {
-			closed = time.Since(began)
+	asked, late := atomic.Int64{}, atomic.Bool{}
+	s.context = func(ctx context.Context, c sysrun.Cmd) {
+		if c.Path != bubblewrap {
+			return
 		}
+		if asked.Add(1); !m.accounts["mdb-remote"].locked {
+			late.Store(true)
+		}
+		<-ctx.Done() // without a limit, this never ends
 	}
 	_ = s.look()
 	s.noteTroubles(t.Context())
-	if took := time.Since(began); closed == 0 || closed > 2*postgresPatience || took > 5*postgresPatience {
-		t.Errorf("MariaDB of another site is closed after %s, and the look has ended after %s", closed, took)
+	// Once about its lines, and once about the users of both databases.
+	if late.Load() || !m.accounts["mdb-remote"].locked || asked.Load() != 2 {
+		t.Errorf("MariaDB of another site was closed only afterwards: %t, and the site was asked %d times", late.Load(), asked.Load())
 	}
 }
 
