@@ -18,6 +18,7 @@ func TestSetupRepairsAFinishedServer(t *testing.T) {
 	freshInstall(t)
 	_, public := newKey(t, "admin")
 	first := mustRun(t, "setup", "--non-interactive", "--admin-key", public)
+	needMariaDB(t)
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
 	for _, port := range []string{"80/tcp", "443/tcp", "443/udp"} {
 		if !strings.Contains(rules, "\nufw allow "+port+" comment ") {

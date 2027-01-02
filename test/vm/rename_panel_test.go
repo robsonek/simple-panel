@@ -23,7 +23,7 @@ func TestTLSUpgradeFromVersion082AnotherName(t *testing.T) {
 	b.jobSucceeds(t, "the site", b.post(t, "/sites", url.Values{"domain": {"blog.test"}, "kind": {"wordpress"}, "php": {setupPHP}, "public_dir": {"public"}}))
 	spec := phpSpec(t, "blog.test", setupPHP)
 	site := siteOnPage(t, b, "blog.test")
-	database := passwordOn(t, b.post(t, site+"/databases", url.Values{"version": {versionOn(t, b.get(t, site+"/databases"))}, "new_name": {"blog"}, "new_user": {"blog"}}))
+	database := b.newDatabase(t, site+"/databases", "mariadb", "blog")
 	key, public := newKey(t, "owner")
 	question := b.post(t, site+"/ssh", url.Values{"ssh_version": {b.fieldOf(t, site+"/ssh", "ssh_version")}, "public_key": {public}})
 	b.jobSucceeds(t, "a key", b.confirm(t, site+"/ssh", question, `Its name is "owner@test".`))

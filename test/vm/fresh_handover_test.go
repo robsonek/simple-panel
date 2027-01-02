@@ -71,7 +71,7 @@ func TestSetupFreshAdminHandover(t *testing.T) {
 		}
 		outsideNetwork(t)
 	}
-	for _, unit := range []string{agentUnit, serveUnit, agentSock, serveSock, backupTimer, "ssh.service", "nginx.service", "fail2ban.service", "mariadb.service"} {
+	for _, unit := range []string{agentUnit, serveUnit, agentSock, serveSock, backupTimer, "ssh.service", "nginx.service", "fail2ban.service"} {
 		waitActive(t, unit)
 	}
 	// Setup can load the firewall directly. After reboot systemd must do it.

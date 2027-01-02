@@ -132,8 +132,4 @@ func wantSetUpMachine(t *testing.T, when string) {
 	if value := strings.TrimSpace(string(readOptional("/proc/sys/vm/overcommit_memory"))); value != "1" {
 		t.Errorf("%s: vm.overcommit_memory is %s", when, value)
 	}
-	conf := regexp.MustCompile(`innodb_buffer_pool_size = (\d+)M`).FindStringSubmatch(string(readOptional("/etc/mysql/mariadb.conf.d/90-simple-panel.cnf")))
-	if pool := sql(t, "SELECT @@innodb_buffer_pool_size DIV 1048576"); conf == nil || pool != conf[1] {
-		t.Errorf("%s: MariaDB has %s MB for its data, and its file says %q", when, pool, conf)
-	}
 }

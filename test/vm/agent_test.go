@@ -162,7 +162,16 @@ func startAgent(t *testing.T) *agentProcess {
 	if err := a.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { a.Process.Kill() })
+	t.Cleanup(func() {
+		a.Process.Kill()
+		if t.Failed() { // an answer of the agent leaves out what only its log says
+			for line := range strings.Lines(a.logged()) {
+				if strings.Contains(line, "level=WARN") || strings.Contains(line, "level=ERROR") {
+					t.Log("the agent: " + strings.TrimSpace(line))
+				}
+			}
+		}
+	})
 	listening := make(chan struct{})
 	go func() {
 		ready := sync.OnceFunc(func() { close(listening) })

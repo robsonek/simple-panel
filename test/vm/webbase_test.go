@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -49,6 +50,10 @@ func needWebBase(t *testing.T) {
 	t.Helper()
 	if _, err := os.Stat(programOfWebBase); err != nil {
 		t.Fatalf("this test needs the prebaked VM: make vm-test BASE=web RUN=%s", t.Name())
+	}
+	// Its MariaDB is that of the panel, as if db.install had brought it.
+	if !exists(agent.MariaDBConf)() {
+		writeMariaDBConf(t)
 	}
 }
 

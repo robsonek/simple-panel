@@ -148,6 +148,10 @@ func TestServerInstallFromRepo(t *testing.T) {
 		t.Errorf("the sign-in tells the version: %d %s", page.status, page.body)
 	}
 
+	if page := b.get(t, "/server"); strings.Contains(page.body, "MariaDB") || strings.Contains(page.body, "PostgreSQL") {
+		t.Error("the page Server names a database server although no site has wanted one")
+	}
+	needMariaDB(t)
 	checkServices(t, b)
 	older := olderNginx(t)
 	checkManualMode(t, b, older)

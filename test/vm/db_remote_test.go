@@ -59,8 +59,8 @@ func clientFrom(t *testing.T, address, user, password, statements string, option
 	return cmd
 }
 
-// mariadbAsSetup writes the file of MariaDB as the setup does, for what the record says now.
-func mariadbAsSetup(t *testing.T) {
+// writeMariaDBConf writes the file of MariaDB as the panel does, for what the record says now.
+func writeMariaDBConf(t *testing.T) {
 	t.Helper()
 	data, err := agent.MariaDBConfig("/")
 	if err != nil {
@@ -109,7 +109,7 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	name := parse(t, ident.ParseDBName, "a_b")
 	of := api.DBReset{Site: a.Domain, Name: name, ID: idOf(t, a, "a_b")}
 	ufw := ownedFirewall(t)
-	mariadbAsSetup(t)
+	writeMariaDBConf(t)
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 
 	set := func(change func(*api.DBRemote)) error {
@@ -319,12 +319,12 @@ func TestDirectAccessOnThePage(t *testing.T) {
 	ufw := ownedFirewall(t)
 	ufw("limit", "2222/tcp")
 	ufw("deny", "8099/tcp")
-	mariadbAsSetup(t)
+	writeMariaDBConf(t)
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 	b := signedInPanel(t)
 	job(t, b, b.post(t, "/sites", url.Values{"domain": {"a.test"}, "kind": {"static"}, "public_dir": {"public"}}), "Succeeded")
 	tab := siteOnPage(t, b, "a.test") + "/databases"
-	passwordOn(t, b.post(t, tab, url.Values{"version": {versionOn(t, b.get(t, tab))}, "new_name": {"shop"}, "new_user": {"shop"}}))
+	b.newDatabase(t, tab, "mariadb", "shop")
 	sql(t, "CREATE TABLE shop.t (n INT); INSERT INTO shop.t VALUES (1)")
 
 	const direct = "/direct"
@@ -406,7 +406,7 @@ func TestTheCertificateOfDirectAccess(t *testing.T) {
 	}
 	ofSite := secret.Password
 	ownedFirewall(t)
-	mariadbAsSetup(t)
+	writeMariaDBConf(t)
 	output(t, "/usr/bin/systemctl", "restart", mariadbUnit)
 	id := idOf(t, a, "shop")
 	if secret, err = call[api.DBSecret](t, api.OpDBRemotePassword, api.DBReset{Site: a.Domain, Name: name, ID: id}); err != nil {

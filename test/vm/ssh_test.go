@@ -599,6 +599,7 @@ func checkTerminal(t *testing.T, ola visitorOf) {
 func checkTunnels(t *testing.T, ola visitorOf) {
 	t.Helper()
 	name := parse(t, ident.ParseDBName, "a_test")
+	needMariaDB(t)
 	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: ola.spec.Domain, Name: name, User: name})
 	if err != nil {
 		t.Fatal(err)
