@@ -83,7 +83,7 @@ Jeśli SSH nadal używa też poprzedniego portu, wiersz `Port` jest jeszcze w in
 
 ### Nikt nie może wejść do żadnej witryny
 
-Komunikat „The SSH server may not have read its configuration for sites” na zakładce **SSH** znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do żadnej witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.
+Komunikat „Serwer SSH mógł nie wczytać swojej konfiguracji dla witryn” na zakładce **SSH** znaczy, że panel nie ma pewności, czy serwer SSH oddziela witryny od siebie. Dopóki jej nie ma, nikogo nie wpuszcza do żadnej witryny, a otwarte sesje witryn się kończą. Same witryny działają dalej, tak samo jak Twój własny dostęp jako administratora. Przez cały ten czas pulpit pokazuje „Nikt nie może zalogować się przez SSH do witryny” i jej nazwę.
 
 Panel sam każe serwerowi SSH jeszcze raz wczytać pliki, ale nie wtedy, gdy mogłoby to wpuścić więcej osób, odciąć Ci dostęp albo gdy konfiguracja serwera SSH nie działa. Zakładka mówi wtedy, co stoi na przeszkodzie:
 
