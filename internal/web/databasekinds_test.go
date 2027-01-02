@@ -29,18 +29,19 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	}
 
 	p.withPostgres("shop")
-	p.postgresConnections = 50
+	p.postgresConnections = 97
 	page = p.get(path)
 	wantText(t, "both", page, "blog MariaDB , User blog_u , 48.0 KB New password : blog", "shop PostgreSQL , User shop_u , 8.0 MB New password : shop",
-		"and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock PostgreSQL 127.0.0.1 port 5432 How many connections each user can have at once: 75 with MariaDB, 50 with PostgreSQL.")
+		"and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock PostgreSQL 127.0.0.1 port 5432 Connections at once: 75 for each user in MariaDB, 97 for all users together in PostgreSQL.")
 	if got := page.form(path).Get("kind"); got != "mariadb" {
 		t.Errorf("chosen at first: %q", got)
 	}
 	if form := page.form(path + "/delete"); !form.Has("database") || !strings.Contains(page.body, `value="shop id-shop"`) {
 		t.Error("the one of PostgreSQL cannot be deleted")
 	}
-	p.connections = 50
-	wantText(t, "as many", p.get(path), "Each user can have 50 connections at once.")
+	// The same number is not the same limit.
+	p.connections, p.postgresConnections = 50, 50
+	wantText(t, "as many", p.get(path), "Connections at once: 50 for each user in MariaDB, 50 for all users together in PostgreSQL.")
 	p.next = 33
 	page = p.get(path)
 	wantText(t, "fewer", page, "With one more database in MariaDB, each user of such a database of this site can only have 33 connections at once. Now it is 50.")
@@ -49,9 +50,9 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	}
 
 	// Without one of MariaDB, nothing is said about that.
-	p.agentHas(func() { p.list["a.example"] = nil; p.withPostgres("shop") })
+	p.agentHas(func() { p.list["a.example"] = nil; p.withPostgres("shop", "books") })
 	page = p.get(path)
-	wantText(t, "only PostgreSQL", page, "and: PostgreSQL 127.0.0.1 port 5432 Each user can have 50 connections at once.")
+	wantText(t, "only PostgreSQL", page, "and: PostgreSQL 127.0.0.1 port 5432 All users of this site together can have 50 connections at once.")
 	for _, text := range []string{"3306", "mysqld.sock"} {
 		if strings.Contains(page.text(), text) {
 			t.Errorf("only PostgreSQL: %q is there", text)
@@ -179,12 +180,12 @@ func TestPostgresIsInstalledFirst(t *testing.T) {
 		if !res.redirectsTo(jobPath) || job.Op != api.OpDBInstall || string(job.Payload) != want || job.Title != "Install "+server {
 			t.Fatalf("%s: %d %+v %s", server, res.StatusCode, job, job.Payload)
 		}
-		if again := p.submit(path, answer); !again.redirectsTo(jobPath) || p.jobs() != jobs+1 {
+		if again := p.submit(path, answer); !strings.HasPrefix(again.Header.Get("Location"), jobPath) || p.jobs() != jobs+1 {
 			t.Errorf("%s: the same once more: %d, %d jobs", server, again.StatusCode, p.jobs()-jobs)
 		}
 		page = p.get(path)
 		wantText(t, server, page, "It is being installed right now.")
-		if !page.hasLink(jobPath) || strings.Contains(page.text(), "the next page") {
+		if !page.hasLink(jobPath+"?site=1") || strings.Contains(page.text(), "the next page") {
 			t.Errorf("%s: while it is installed: %s", server, page.text())
 		}
 
@@ -325,9 +326,44 @@ func TestAnInstallationForAnotherSite(t *testing.T) {
 		questions = append(questions, p.submit(at, form).form(at))
 	}
 	first, second := p.submit(paths[0], questions[0]), p.submit(paths[1], questions[1])
-	if to := first.Header.Get("Location"); first.StatusCode != 303 || !second.redirectsTo(to) || p.jobs() != jobs+1 {
-		t.Errorf("two at once: %d to %q, %d to %q, %d jobs", first.StatusCode, to, second.StatusCode, second.Header.Get("Location"), p.jobs()-jobs)
+	shared, ownWay := first.Header.Get("Location"), second.Header.Get("Location")
+	if first.StatusCode != 303 || second.StatusCode != 303 || !strings.HasPrefix(ownWay, shared+"?") || p.jobs() != jobs+1 {
+		t.Errorf("two at once: %d to %q, %d to %q, %d jobs", first.StatusCode, shared, second.StatusCode, ownWay, p.jobs()-jobs)
 	}
+	// Each gets back to his own form. The page asks for its progress until the end, and keeps the way.
+	progress := ""
+	for n := range p.get(ownWay).nodes() {
+		progress += attr(n, "hx-get")
+	}
+	tabLink := ""
+	for n := range p.get(paths[1]).nodes() {
+		if href := attr(n, "href"); strings.HasPrefix(href, "/jobs/") {
+			tabLink = href
+		}
+	}
+	p.finish(store.JobSucceeded, "")
+	for from, want := range map[string]string{
+		shared:   filledPath(paths[0], "a_example") + " Create the database a_example",
+		ownWay:   filledPath(paths[1], "b_example") + " Create the database b_example",
+		progress: filledPath(paths[1], "b_example") + " Create the database b_example",
+		tabLink:  paths[1] + " Go to the tab Databases of b.example",
+		shared + "?site=99&kind=mariadb&new_name=x&new_user=x":                                    "/server Go to the page Server", // deleted since
+		shared + "?kind=mariadb&new_name=%3Cb&new_user=x&site=" + strings.Split(paths[1], "/")[2]: paths[1] + " Go to the tab Databases of b.example",
+		shared + "?site=" + strings.Split(paths[0], "/")[2]:                                       filledPath(paths[0], "a_example") + " Create the database a_example",
+		shared + "?site=//x.test&kind=mariadb&new_name=x&new_user":                                filledPath(paths[0], "a_example") + " Create the database a_example",
+	} {
+		page, got := p.get(from), ""
+		for n := range page.nodes() {
+			if n.Data == "a" && attr(n, "class") == "btn btn-primary" {
+				got = attr(n, "href")
+			}
+		}
+		to, label, _ := strings.Cut(want, " ")
+		if got != to || !strings.Contains(page.text(), label) {
+			t.Errorf("from %s to %q, want %s", from, got, want)
+		}
+	}
+	p.submit(paths[0], questions[0]) // the server of the test is still not there
 	p.finish(store.JobFailed, "")
 	// What a later version has asked for, and this one cannot read, takes no page away.
 	if _, err := p.Queue.Enqueue(t.Context(), api.OpDBInstall, map[string]string{"Kind": "another"}, store.NewTitle("x", ""), 0); err != nil {
@@ -379,6 +415,11 @@ func TestAPostgresThatIsNotReadyInTime(t *testing.T) {
 	if !silent.hasLink("/server#services-title") {
 		t.Error("nothing leads there")
 	}
+}
+
+// filledPath is the tab of a site with a database in PostgreSQL in its form.
+func filledPath(tab, name string) string {
+	return tab + "?kind=postgresql&new_name=" + name + "&new_user=" + name + "#add"
 }
 
 // Whoever has chosen PostgreSQL and is told to try again must not find MariaDB chosen, and create the database there.
@@ -540,7 +581,7 @@ func TestWhereAnInstallationLeads(t *testing.T) {
 		`{"Kind":"postgresql","For":{"Site":"gone.example","Name":"books","User":"books","Kind":"postgresql"}}`: "/server",
 		`{"Kind":"","For":{"Site":"a.example","Name":"books","User":"clerk"}}`:                                  sitePath(p.site()) + "/databases?kind=mariadb&new_name=books&new_user=clerk#add",
 	} {
-		result, err := p.resultOf(t.Context(), store.Job{NewJob: store.NewJob{Op: api.OpDBInstall, Payload: json.RawMessage(payload)}, Status: store.JobSucceeded})
+		result, err := p.resultOf(t.Context(), store.Job{NewJob: store.NewJob{Op: api.OpDBInstall, Payload: json.RawMessage(payload)}, Status: store.JobSucceeded}, nil)
 		if err != nil || result.Path != want {
 			t.Errorf("%s: %q, %v", payload, result.Path, err)
 		}

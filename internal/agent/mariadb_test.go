@@ -78,7 +78,7 @@ func (s *server) mariadbStarts() {
 }
 
 func (s *server) mariadbSince(at time.Time) {
-	s.shown[mariadbService] = fmt.Sprintf("ActiveEnterTimestamp=@%d\n", at.Unix())
+	s.shown[mariadbService] = "ExecMainStartTimestamp=" + at.UTC().Format("Mon 2006-01-02 15:04:05.000000 MST") + "\n"
 }
 
 func (s *server) wantsMariaDB() error {
@@ -287,6 +287,7 @@ func TestHisOwnMariaDBAfterAnAttempt(t *testing.T) {
 		s.write(mariadbProgram, "")
 		s.write(mariadbDir+"/mysql/db.frm", "")
 		s.running[mariadbService], s.enabled[mariadbService] = true, true
+		s.mariadbSince(time.Now().Add(-time.Hour))
 		s.dpkg = "installed mariadb-server\ninstalled mariadb-client-compat\n"
 	}
 	s := newServer(t)
@@ -502,6 +503,40 @@ func TestMariaDBThatIsStarting(t *testing.T) {
 	s.mustDo(s.wantsMariaDB())
 	if n := s.mariadbRestarts(); n != 1 {
 		t.Errorf("one that fails: %d restarts", n)
+	}
+}
+
+// MariaDB was started, and its file changes right after that. It has not read it then, also if both are in the same second.
+func TestSettingsFromTheSecondOfTheStart(t *testing.T) {
+	s := newServer(t)
+	s.withoutMariaDB()
+	s.mustDo(s.wantsMariaDB())
+	began := time.Date(2027, 1, 1, 12, 0, 0, 500_000_000, time.UTC)
+	for name, tt := range map[string]struct {
+		changed  time.Duration
+		state    string
+		restarts int
+	}{
+		"before its start":             {-time.Millisecond, "", 0},
+		"after its start":              {time.Millisecond, "", 1},
+		"after it, and it is starting": {time.Millisecond, "activating start", 1},
+	} {
+		s.mariadbSince(began)
+		delete(s.states, mariadbService)
+		if tt.state != "" {
+			s.states[mariadbService] = tt.state
+		}
+		for _, path := range []string{MariaDBConf, mariadbDropIn} {
+			s.mustDo(os.Chtimes(s.at(path), began.Add(tt.changed), began.Add(tt.changed)))
+		}
+		s.reset()
+		if err := s.wantsMariaDB(); err != nil || s.mariadbRestarts() != tt.restarts {
+			t.Errorf("%s: %v, %d restarts", name, err, s.mariadbRestarts())
+		}
+	}
+	s.shown[mariadbService] = "ExecMainStartTimestamp=\n"
+	if err := s.wantsMariaDB(); err == nil || !strings.Contains(err.Error(), "systemd does not say when it was started") {
+		t.Errorf("nobody knows when it was started: %v", err)
 	}
 }
 

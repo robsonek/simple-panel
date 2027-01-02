@@ -195,6 +195,8 @@ type DBList struct {
 	// listens, for whoever comes from another address and for an application on this server that runs outside of the site.
 	PostgresCertificate string
 	PostgresPort        int
+	// Postgres: the site has a PostgreSQL of its own, also if none of the databases is in it.
+	Postgres bool
 	// NotInstalled are the kinds whose server does not come before somebody wants the first database of it.
 	NotInstalled []DatabaseKind
 	// PostgresConnections is how many connections all users of the site together can have to its PostgreSQL. They do not get fewer

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/firewall"
@@ -53,7 +52,7 @@ func (m *outsidePG) may(name, password, from string) string {
 func (m *outsidePG) visitPG(name, password string, from ...string) {
 	for _, address := range from {
 		if m.may(name, password, address) != "" {
-			m.p().visits = append(m.p().visits, pgVisit{m.p().roles[api.RemoteUser(name)].id, address})
+			m.p().visits = append(m.p().visits, pgVisit{role: m.p().roles[api.RemoteUser(name)].id, from: address})
 		}
 	}
 }
@@ -377,24 +376,24 @@ func TestASiteCannotHoldUpTheLookForLong(t *testing.T) {
 		s.mustOpen(name, pgOffice)
 		m.p().roles[api.RemoteUser(name)].member = "postgres"
 	}
-	s.context = func(ctx context.Context, c sysrun.Cmd) {
-		if c.Path == bubblewrap {
-			<-ctx.Done()
-		}
-	}
 	s.createDB(t, "b.test", "mdb", "mdb")
 	s.mustOpen("mdb", pgHome)
 	m.turn("inactive")
-	began, closed := time.Now(), time.Duration(0)
-	s.before = func(string) {
-		if m.accounts["mdb-remote"].locked && closed == 0 {
-			closed = time.Since(began)
+	asked, late := atomic.Int64{}, atomic.Bool{}
+	s.context = func(ctx context.Context, c sysrun.Cmd) {
+		if c.Path != bubblewrap {
+			return
 		}
+		if asked.Add(1); !m.accounts["mdb-remote"].locked {
+			late.Store(true)
+		}
+		<-ctx.Done() // without a limit, this never ends
 	}
 	_ = s.look()
 	s.noteTroubles(t.Context())
-	if took := time.Since(began); closed == 0 || closed > 2*postgresPatience || took > 5*postgresPatience {
-		t.Errorf("MariaDB of another site is closed after %s, and the look has ended after %s", closed, took)
+	// Once about its lines, and once about the users of both databases.
+	if late.Load() || !m.accounts["mdb-remote"].locked || asked.Load() != 2 {
+		t.Errorf("MariaDB of another site was closed only afterwards: %t, and the site was asked %d times", late.Load(), asked.Load())
 	}
 }
 
@@ -483,6 +482,43 @@ func TestHowOftenAListAsksForOtherAddresses(t *testing.T) {
 	}
 	if asked[1] != asked[5] {
 		t.Errorf("programs for a list, by the open databases: %v", asked)
+	}
+}
+
+// Somebody connects without a pause while his address is taken away, and some of his connections have not said yet who they are. PostgreSQL
+// reads its lines a while after it was told to. The port stays open for him, because another database has the same address.
+func TestWhoeverIsSigningInIsOutAsWell(t *testing.T) {
+	s, m := remotePG(t)
+	password := s.mustOpen("shop", pgOffice, pgElsewhere)
+	s.mustOpen("blog", pgElsewhere)
+	comes := func() {
+		if m.may("shop", password, pgElsewhere) != "" {
+			role := m.p().roles["shop-remote"].id
+			m.p().visits = append(m.p().visits, pgVisit{role: role, from: pgElsewhere}, pgVisit{role: role, from: pgElsewhere, signing: true})
+		}
+	}
+	s.before = func(string) { comes() }
+	m.p().before = func(string) error { comes(); return nil }
+	s.mustDo(s.openTo("shop", false, pgOffice))
+	s.mustDo(s.look())
+	if got := m.visitors(); len(got) > 0 {
+		t.Errorf("%d are still connected", len(got))
+	}
+
+	// PostgreSQL does not get to it, or the kernel cannot close a connection: then nobody says that it is done.
+	for name, change := range map[string]func(is bool){"the lines are not read": func(is bool) { m.p().never = is }, "nothing closes a connection": func(is bool) { m.p().keepsOpen = is }} {
+		s.mustDo(s.openTo("shop", false, pgOffice, pgElsewhere))
+		comes()
+		change(true)
+		err := s.openTo("shop", false, pgOffice)
+		if kind, _ := s.unfinished(outsideMarker(m.user)); err == nil || kind != markEnd || s.trouble("shop") != api.RemoteLocked {
+			t.Errorf("%s: %v, %q, and the row says %q", name, err, kind, s.trouble("shop"))
+		}
+		change(false)
+		s.mustDo(s.look())
+		if kind, _ := s.unfinished(outsideMarker(m.user)); kind != "" || len(m.visitors()) > 0 || s.trouble("shop") != "" {
+			t.Errorf("%s, afterwards: %q, %q are connected, and the row says %q", name, kind, m.visitors(), s.trouble("shop"))
+		}
 	}
 }
 

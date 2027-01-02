@@ -144,7 +144,10 @@ func (j *restoreJournal) attention() string {
 	if !j.Created {
 		text += " Until its previous files and tables are back, the site stays off: no PHP, no cron jobs and no programs run, and only nginx goes on, for example with static files."
 	}
-	if slices.ContainsFunc(j.Databases, func(db *restoredDatabase) bool { return db.Kind == api.MariaDB }) { // no other server can hold it up
+	if j.NewPostgres != 0 || slices.ContainsFunc(j.Databases, func(db *restoredDatabase) bool { return db.Kind == api.PostgreSQL && db.PasswordSet }) {
+		text += " If the data of PostgreSQL are on another disk, it has to be mounted."
+	}
+	if slices.ContainsFunc(j.Databases, func(db *restoredDatabase) bool { return db.Kind == api.MariaDB }) {
 		text += " If this takes longer, MariaDB may not be running. Then start it as root: sudo systemctl start mariadb"
 	}
 	return text
@@ -1313,6 +1316,13 @@ func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 	defer release()
 	switch {
 	case j.Created:
+		if kind, err := a.unfinished(j.Site.String()); err != nil {
+			return err
+		} else if kind != markDelete { // a deletion that was cut off can have taken it already
+			if err := a.putBackPostgres(ctx, j); err != nil {
+				return fmt.Errorf("PostgreSQL: %w", err)
+			}
+		}
 		// Its databases are the new ones, which go with it, unless it is not certain that they
 		// are.
 		for _, db := range j.Databases {

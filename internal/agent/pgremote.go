@@ -13,11 +13,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // A database in PostgreSQL can be open to other addresses as well, see dbremote.go. Each site has a PostgreSQL at a port of its own,
@@ -169,7 +171,8 @@ func (a *Agent) rereadPostgres(ctx context.Context, user string) (runs bool, err
 	return true, a.systemctl(ctx, "kill", "--kill-whom=main", "--signal=HUP", postgresUnit(user))
 }
 
-// endOfOutside ends the connections from other addresses, also those of a user that the site has made, and with a user that is gone.
+// endOfOutside ends the connections from other addresses that PostgreSQL knows, also those of a user that the site has made, and with a
+// user that is gone.
 const endOfOutside = "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE client_addr IS NOT NULL AND NOT client_addr <<= ANY ('{127.0.0.0/8,::1}'::inet[])"
 
 // eachPostgres does something with each of them, all at once: a site decides how long its own takes, and no other one waits for it. Each
@@ -217,22 +220,76 @@ func (a *Agent) takeLines(ctx context.Context, all []outsidePostgres) map[string
 }
 
 // finishLines makes sure that each PostgreSQL goes by its lines. If one has gone, since the last time that this came to its end, all
-// connections from outside end. Their programs connect again.
+// connections from outside end. Their programs connect again. As long as PostgreSQL does not say that it has read the lines, the marker
+// stays: whoever connects meanwhile can still come in by those from before.
 func (a *Agent) finishLines(ctx context.Context, all []outsidePostgres) map[string]error {
 	return eachPostgres(ctx, all, func(ctx context.Context, o outsidePostgres) error {
 		kind, err := a.unfinished(outsideMarker(o.user))
 		if err != nil || kind == "" {
 			return err
 		}
+		since := a.now()
 		runs, err := a.rereadPostgres(ctx, o.user)
-		if err == nil && runs && kind == markEnd {
-			_, err = a.postgresSQL(ctx, o.postgresOf, dbSetLockWait, endOfOutside)
+		if err == nil && runs {
+			if err = a.awaitLines(ctx, o.postgresOf, since); err == nil && kind == markEnd {
+				err = a.endOutsidePostgres(ctx, o.postgresOf)
+			}
 		}
 		if err != nil {
 			return err
 		}
 		return a.remove(markerPath(outsideMarker(o.user)))
 	})
+}
+
+// awaitLines returns once PostgreSQL has read its files again since then. A signal only asks for that. Each connection goes by what was
+// read before it began, and so does the one that asks here.
+func (a *Agent) awaitLines(ctx context.Context, of postgresOf, since time.Time) error {
+	// Lines with a mistake would leave those from before in force.
+	loaded := fmt.Sprintf("SELECT pg_conf_load_time() >= to_timestamp(%d / 1000000.0) AND NOT EXISTS (SELECT FROM pg_hba_file_rules WHERE error IS NOT NULL)", since.UnixMicro())
+	for {
+		if out, err := a.postgresSQL(ctx, of, dbSetLockWait, loaded); err != nil || out == "t" {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("PostgreSQL has not read its files again yet")
+		case <-time.After(lockPoll):
+		}
+	}
+}
+
+const ssProgram = "/usr/bin/ss"
+
+// endOutsidePostgres ends all connections from other addresses. PostgreSQL ends what it is at, but does not list a connection that has not
+// said yet who it is, which can take a minute. So the kernel closes all of them as well.
+func (a *Agent) endOutsidePostgres(ctx context.Context, of postgresOf) error {
+	if _, err := a.postgresSQL(ctx, of, dbSetLockWait, endOfOutside); err != nil {
+		return err
+	}
+	connected := func(how ...string) ([]string, error) {
+		res, err := a.run.Run(ctx, sysrun.Cmd{Path: ssProgram, Args: append(how, "--tcp", "--numeric", "--no-header", "state", "established", "state", "close-wait",
+			fmt.Sprintf("( sport = :%d ) and not ( dst 127.0.0.0/8 or dst [::1] )", portOf(of.uid)))})
+		var peers []string
+		for line := range strings.Lines(res.Stdout) {
+			if fields := strings.Fields(line); len(fields) > 0 {
+				peers = append(peers, fields[len(fields)-1])
+			}
+		}
+		return peers, withStderr(err)
+	}
+	before, err := connected()
+	if err != nil || len(before) == 0 {
+		return err
+	}
+	if _, err := connected("--kill"); err != nil {
+		return err
+	}
+	after, err := connected() // it says nothing if the kernel cannot do that
+	if slices.ContainsFunc(after, func(peer string) bool { return slices.Contains(before, peer) }) {
+		err = errors.New("the kernel has not closed all connections to PostgreSQL from other addresses")
+	}
+	return err
 }
 
 // withoutRole has the connections of users that are gone, whose rights go on.
@@ -303,8 +360,10 @@ func (a *Agent) bringRemoteRole(ctx context.Context, of postgresOf, name string,
 	}
 	statements = append(statements, "COMMIT",
 		"SELECT count(pg_terminate_backend(a.pid)) "+withoutRole)
-	_, err = a.postgresSQLIn(ctx, of, name, dbSetLockWait, statements...)
-	return err
+	if _, err = a.postgresSQLIn(ctx, of, name, dbSetLockWait, statements...); err != nil || !there {
+		return err
+	}
+	return a.endOutsidePostgres(ctx, of) // one that is just signing in can have shown the password from before
 }
 
 func (a *Agent) hasRemoteRole(ctx context.Context, of postgresOf, name string) (bool, error) {

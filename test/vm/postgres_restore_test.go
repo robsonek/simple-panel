@@ -4,6 +4,7 @@ package vm
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -183,6 +184,7 @@ func TestPostgresRestore(t *testing.T) {
 	checkHostilePostgres(t, s)
 	checkPostgresIsAway(t, s, first)
 	checkKilledPostgresRestores(t, s, first)
+	checkPostgresDiskIsAway(t, s, first)
 
 	// Deleted, both of them, and with them their PostgreSQL. Then the site as well.
 	for _, name := range []string{"films", "blog"} {
@@ -193,6 +195,7 @@ func TestPostgresRestore(t *testing.T) {
 	if exists(postgresData(spec))() {
 		t.Error("the data are left")
 	}
+	checkPostgresThatNobodyLists(t, spec)
 	if out, err := restoreNow(spec, "--snapshot", first); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
@@ -365,6 +368,85 @@ func checkPostgresIsAway(t *testing.T, s pgSite, first string) {
 		}
 		nothingOfARestore(t)
 		checkHealthy(t, s.SiteSpec)
+	}
+}
+
+// checkPostgresDiskIsAway has the data of PostgreSQL disappear after a restore was cut off, as if their disk was not mounted yet.
+func checkPostgresDiskIsAway(t *testing.T, s pgSite, first string) {
+	t.Helper()
+	const dir, aside = "/var/lib/simple-panel/postgresql", "/var/lib/simple-panel/postgresql-aside"
+	if out, err := restoreNow(s.SiteSpec, "--snapshot", first); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	put(t, s.SiteSpec, "version", "two")
+	if out := s.run(t, "UPDATE note SET n = 'two'"); out != "" {
+		t.Fatal(out)
+	}
+	before := s.state(t)
+	cmd := exec.Command("/usr/bin/simple-panel", "backup", "restore", "--site", "shop.test", "--no-safety-backup", "--snapshot", first)
+	out, err := cmd.StdoutPipe()
+	if err == nil {
+		err = cmd.Start()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lines := bufio.NewScanner(out); lines.Scan(); {
+		if strings.HasPrefix(lines.Text(), "Starting the site") {
+			break
+		}
+	}
+	err = errors.Join(cmd.Process.Kill(), os.Rename(dir, aside), os.Mkdir(dir, 0o711))
+	_ = cmd.Wait()
+	if err != nil {
+		t.Fatal(err)
+	}
+	within(t, time.Minute, "the agent says what it waits for", func() bool {
+		return strings.Contains(status(t, s.SiteSpec).Attention, "the data of PostgreSQL are on another disk")
+	})
+	time.Sleep(45 * time.Second) // it looks every twenty
+	if left, _ := filepath.Glob("/var/lib/simple-panel/backup/restore/*/journal.json"); len(left) != 1 {
+		t.Errorf("without the disk, the journals are %q", left)
+	}
+	if err := errors.Join(os.Remove(dir), os.Rename(aside, dir)); err != nil {
+		t.Fatal(err)
+	}
+	undoneAt(t, "the disk is back")
+	if after := s.state(t); after != before {
+		t.Errorf("before\n%s\nafter\n%s", before, after)
+	}
+	nothingOfARestore(t)
+	checkHealthy(t, s.SiteSpec)
+}
+
+// checkPostgresThatNobodyLists restores a backup without PostgreSQL. The panel lists nothing there either, but the site has one,
+// because of what somebody has left in it.
+func checkPostgresThatNobodyLists(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	createPG(t, spec, "short", "short")
+	if out := asPostgres(t, spec, "CREATE ROLE intruder SUPERUSER LOGIN PASSWORD 'x'") + asPostgres(t, spec, "CREATE DATABASE secret OWNER intruder"); out != "" {
+		t.Fatal(out)
+	}
+	if err := dropPG(t, spec, "short"); err != nil {
+		t.Fatal(err)
+	}
+	if err := backUp(spec); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := restoreNow(spec, "--db", "--from", "local"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if got := asPostgres(t, spec, "SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database; SELECT string_agg(rolname, ' ') FROM pg_roles WHERE rolname !~ '^pg_'"); got != "postgres template0 template1\npostgres" {
+		t.Errorf("a PostgreSQL without a listed database has\n%s", got)
+	}
+	nothingOfARestore(t)
+	checkHealthy(t, spec)
+	createPG(t, spec, "short", "short")
+	if err := dropPG(t, spec, "short"); err != nil {
+		t.Fatal(err)
+	}
+	if exists(postgresData(spec))() {
+		t.Error("the data are left")
 	}
 }
 

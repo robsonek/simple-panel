@@ -29,7 +29,8 @@
   "application_needs": "Uma aplicação deste site precisa do nome, do utilizador e da sua palavra-passe, e ainda de:",
   "application_port": "Depois de um restauro noutro servidor, o PostgreSQL deste site tem outra porta: introduza-a então na aplicação.",
   "connections": {"one": "Cada utilizador pode ter {n} ligação em simultâneo.", "many": "Cada utilizador pode ter {n} de ligações em simultâneo.", "other": "Cada utilizador pode ter {n} ligações em simultâneo."},
-  "connections_each": "Quantas ligações cada utilizador pode ter em simultâneo: {mariadb} no MariaDB, {postgresql} no PostgreSQL.",
+  "connections_shared": {"one": "Todos os utilizadores deste site em conjunto podem ter {n} ligação em simultâneo.", "many": "Todos os utilizadores deste site em conjunto podem ter {n} de ligações em simultâneo.", "other": "Todos os utilizadores deste site em conjunto podem ter {n} ligações em simultâneo."},
+  "connections_both": "Ligações em simultâneo: {mariadb} para cada utilizador no MariaDB, {postgresql} para todos os utilizadores em conjunto no PostgreSQL.",
 
   "add": "Adicionar uma base de dados",
   "kind": "Tipo",

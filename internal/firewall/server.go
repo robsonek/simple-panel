@@ -409,7 +409,12 @@ func (s Server) bring(ctx context.Context, want Wanted, ssh []int, may run) erro
 	if err != nil {
 		return err
 	}
-	isPart := func(l line) bool { return may.part == "" || l.comment == may.part }
+	// A rule of the list that is not wanted because a server of databases has its port would let in others there, so it goes with these.
+	databases := want.forDatabases()
+	isPart := func(l line) bool {
+		_, taken := databases[l.port]
+		return may.part == "" || l.comment == may.part || may.part == dbComment && taken && l.proto == "tcp" && l.isOurs()
+	}
 	lines = slices.DeleteFunc(lines, func(l line) bool { return !isPart(l) })
 	known := len(ssh) > 0
 	if !known {
