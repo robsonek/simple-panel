@@ -45,7 +45,7 @@ func TestStatesOfTheAgentInTheLanguageOfThePage(t *testing.T) {
 		"network, a cause": {func(p *calmSite) {
 			p.network.Rules = api.NetworkRulesMissing
 			p.network.Problem = "the rules for what sites reach in the network cannot be loaded again: <b>the rules are being loaded</b>"
-		}, "/network?now=1", []string{"Nie da się ponownie wczytać reguł, które mówią, z czym witryny mogą łączyć się w sieci: " + english + "&lt;b&gt;the rules are being loaded&lt;/b&gt;</span>."}},
+		}, "/network?now=1", []string{"Nie da się ponownie wczytać reguł sieciowych witryn: " + english + "&lt;b&gt;the rules are being loaded&lt;/b&gt;</span>."}},
 		"network, nobody knows it": {func(p *calmSite) {
 			p.network.Rules, p.network.Problem = api.NetworkRulesMissing, "the rules are in place. Nothing is wrong"
 		}, "/network?now=1", []string{english + "The rules are in place. Nothing is wrong.</span>"}},
