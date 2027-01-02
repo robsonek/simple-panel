@@ -170,7 +170,6 @@ foreach (['localhost', '127.0.0.1'] as $host) { $db = @new mysqli($host, 'shop',
 		{"another file", func() {
 			write(t, agent.MariaDBConf, "[mariadbd]\nbind-address = *\n")
 			ctl("restart", mariadbUnit)
-			time.Sleep(1100 * time.Millisecond) // the time of its start is in seconds
 		}},
 		{"its package is removed", func() { aptGet(t, "remove", "mariadb-server") }},
 	} {
