@@ -18,7 +18,7 @@ import (
 // left to look for is who makes one, and who starts the programs without this package. Before you add
 // one: does it hold off a restart of MariaDB while a dump or a restore needs it?
 var changers = map[string]string{
-	"internal/agent/mariadblock.go: a Runner": "holds databaseLock",
+	"internal/agent/databaselock.go: a Runner": "holds databaseLock",
 
 	"internal/agent/updates.go: /usr/bin/unattended-upgrade": "only looks whether it is there",
 	"internal/setup/result.go: /usr/bin/apt-get":             "asks which sources it uses",

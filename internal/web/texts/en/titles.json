@@ -14,6 +14,7 @@
   "cron_run": "Run a cron job of {site} now",
   "cron_stop": "Stop a cron job of {site}",
   "cron_change": "Change the cron jobs of {site}",
+  "database_server": "Install {server}",
   "database_delete": "Delete the database {name} of {site}",
   "direct_on": "Turn on direct access to the database {name} of {site}",
   "direct_change": "Change direct access to the database {name} of {site}",

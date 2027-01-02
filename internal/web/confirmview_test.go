@@ -21,7 +21,10 @@ import (
 func TestEveryActionHasItsTitle(t *testing.T) {
 	used := map[string]bool{}
 	for _, rt := range newPanel(t).routes {
-		if name := rt.destructive + rt.asks; name != "" {
+		for _, name := range append([]string{rt.destructive + rt.asks}, rt.mayAsk...) {
+			if name == "" {
+				continue
+			}
 			used[name] = true
 			if title, ok := actionTexts[name]; !ok || texts.InEnglish(title) != name {
 				t.Errorf("%s: %q has no title, or another one", rt.pattern, name)

@@ -17,7 +17,10 @@ import (
 )
 
 // Upstream are the repositories that the setup adds to every server.
-var Upstream = []Repo{Sury, Nginx, MariaDB}
+var Upstream = []Repo{Sury, Nginx}
+
+// Wanted are those that the agent adds once a site wants what they have.
+var Wanted = []Repo{MariaDB, Redis}
 
 const (
 	// PanelName is the Name of the repository of the panel itself.

@@ -40,7 +40,7 @@ func (s *Setup) result(ctx context.Context) ([]string, error) {
 	var problems []string
 	for _, check := range []func(context.Context) ([]string, error){
 		s.resultPackages, s.resultFirewall, s.resultAdmin, s.resultSSH, s.resultUpdates,
-		s.resultWeb, s.resultPHP, s.resultMariaDB, s.resultBackups, s.resultPanel, s.resultFail2ban,
+		s.resultWeb, s.resultPHP, s.resultServers, s.resultBackups, s.resultPanel, s.resultFail2ban,
 	} {
 		found, err := check(ctx)
 		if err != nil {
@@ -115,8 +115,13 @@ func (s *Setup) resultPackages(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	servers, _ := s.servers(s.run) // what is not known, databases and resultServers say
+	needed := append(slices.Clone(toolPackages), sshPackage, "nginx")
+	for _, server := range servers {
+		needed = append(needed, server.Packages...)
+	}
 	var problems []string
-	for _, name := range slices.Concat(toolPackages, []string{sshPackage, "nginx", "mariadb-server"}) {
+	for _, name := range needed {
 		if state := states[name]; state != "installed" {
 			problems = append(problems, fmt.Sprintf("the package %s is not installed completely (%s)", name, orNone(state)))
 		}
@@ -289,21 +294,21 @@ func (s *Setup) resultPHP(ctx context.Context) ([]string, error) {
 	return problems, nil
 }
 
-func (s *Setup) resultMariaDB(ctx context.Context) ([]string, error) {
-	problems, err := s.unitProblems(ctx, mariadbUnit)
-	if err != nil {
+func (s *Setup) resultServers(ctx context.Context) ([]string, error) {
+	if problems, err := s.unitProblems(ctx, s.serverUnits()...); err != nil || len(problems) > 0 {
 		return problems, err
 	}
-	if err := s.onlyLocalMariaDB(); err != nil {
-		problems = append(problems, err.Error())
+	servers, err := s.servers(s.run)
+	var problems []string
+	if err != nil {
+		problems = append(problems, "it is not known which database servers are here: "+err.Error())
 	}
-	if len(problems) > 0 {
-		return problems, nil
+	for _, server := range servers {
+		if err := s.askServer(ctx, s.run, server); err != nil {
+			problems = append(problems, err.Error())
+		}
 	}
-	if err := s.askMariaDB(ctx); err != nil {
-		problems = append(problems, "MariaDB does not answer: "+err.Error())
-	}
-	return problems, nil
+	return problems, ctx.Err()
 }
 
 func (s *Setup) resultBackups(ctx context.Context) ([]string, error) {

@@ -163,7 +163,10 @@ func (a *Agent) usedNames() ([]string, error) {
 	for _, domain := range domains {
 		names = append(names, domain.String())
 	}
-	return append(names, api.UseMariaDB, api.UseBackups), nil
+	if there, err := a.isInstalled(a.mariadbServer()); err != nil || there { // what is wrong, the count says
+		names = append(names, api.UseMariaDB)
+	}
+	return append(names, api.UseBackups), nil
 }
 
 // diskUsage implements api.OpDiskUsage.
@@ -437,7 +440,7 @@ func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) (all in
 	}
 	ctx, cancel := context.WithTimeout(ctx, flatLimit)
 	defer cancel()
-	for _, name := range dbs.of(domain) {
+	for _, name := range dbs.ofKind(api.MariaDB).of(domain) {
 		bytes, err := a.flatSize(ctx, filepath.Join(mariadbDir, name))
 		if all += bytes; err != nil {
 			return all, err
@@ -476,6 +479,7 @@ func (a *Agent) countMariaDB(ctx context.Context) (all int64, err error) {
 	if err != nil {
 		return 0, err
 	}
+	dbs = dbs.ofKind(api.MariaDB)
 	ctx, cancel := context.WithTimeout(ctx, flatLimit)
 	defer cancel()
 	entries, err := os.ReadDir(a.at(mariadbDir)) // a site cannot make names here

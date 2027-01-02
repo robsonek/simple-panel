@@ -14,6 +14,7 @@
   "cron_run": "Esecuzione immediata di un cron job del sito {site}",
   "cron_stop": "Arresto di un cron job del sito {site}",
   "cron_change": "Modifica dei cron job del sito {site}",
+  "database_server": "Installazione di {server}",
   "database_delete": "Eliminazione del database {name} del sito {site}",
   "direct_on": "Attivazione dell’accesso diretto al database {name} del sito {site}",
   "direct_change": "Modifica dell’accesso diretto al database {name} del sito {site}",

@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
@@ -52,6 +53,7 @@ const (
 // restoredDatabase is a database in the journal of a restore.
 type restoredDatabase struct {
 	Name, User         ident.DBName
+	Kind               api.DatabaseKind `json:",omitempty"`
 	Charset, Collation string
 	Hash               string // of the password in the backup
 
@@ -103,6 +105,7 @@ func socketAccount(name string) string { return quoteName(name) + "@`localhost`"
 // reservedDatabase is a database that a restore is about to create or to change.
 type reservedDatabase struct {
 	Name, User ident.DBName
+	Kind       api.DatabaseKind `json:",omitempty"`
 	// ID is that of the database that the site has. It is empty if it has none.
 	ID string
 }
@@ -154,7 +157,7 @@ func (a *Agent) checkDatabaseNames(ctx context.Context, wanted []databaseRecord,
 		if err := a.checkReserved(db.Name.String(), db.User, &site); err != nil {
 			return nil, err
 		}
-		need := reservedDatabase{Name: db.Name, User: db.User}
+		need := reservedDatabase{Name: db.Name, User: db.User, Kind: db.Kind}
 		if present, ok := dbs.Databases[db.Name.String()]; ok {
 			need.ID = present.ID
 		}
@@ -176,6 +179,8 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 		return rpc.Conflict(fmt.Sprintf("the database %s belongs to another site on this server, %s", name, a.called(present.Site)))
 	case ok && !present.Complete:
 		return rpc.Conflict(fmt.Sprintf("the database %s was not completely created, give it a new password first", name))
+	case ok && present.Kind != db.Kind:
+		return rpc.Conflict(fmt.Sprintf("the database %s is one of %s now and was one of %s in the backup; delete it first if it can go", name, present.Kind, db.Kind))
 	case ok && present.User != db.User:
 		return rpc.Conflict(fmt.Sprintf("the database %s has the user %s now and had %s in the backup; delete it first if it can go", name, present.User, db.User))
 	case ok && present.ID != db.ID:
@@ -190,14 +195,17 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 			return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s of %s on this server", db.User, other, a.called(of.Site)))
 		}
 	}
+	if installed, err := a.isInstalled(a.serverOf(db.Kind)); err != nil || !installed {
+		return err // it has nothing yet. A restore asks before it installs one
+	}
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
 	there, err := a.existing(ctx, dbSetLockWait, name, &db.User)
 	if err != nil {
-		return fmt.Errorf("cannot ask MariaDB: %w", err)
+		return fmt.Errorf("cannot ask %s: %w", db.Kind, err)
 	}
 	if there != "" {
-		return rpc.Conflict(fmt.Sprintf("MariaDB has a database %s or a user %s already, which the panel has not created", name, db.User))
+		return rpc.Conflict(fmt.Sprintf("%s has a database %s or a user %s already, which the panel has not created", db.Kind, name, db.User))
 	}
 	return nil
 }
@@ -240,7 +248,7 @@ func (a *Agent) rootSQL(ctx context.Context, statements ...string) (string, erro
 
 // fetchDatabase imports a dump next to the present database, which stays as it is.
 func (a *Agent) fetchDatabase(ctx context.Context, r *repository, snap snapshot, of *databaseRecord, j *restoreJournal) error {
-	db := &restoredDatabase{Name: of.Name, User: of.User, Charset: of.Charset, Collation: of.Collation, Hash: of.Hash, KeepPassword: !j.Files}
+	db := &restoredDatabase{Name: of.Name, User: of.User, Kind: of.Kind, Charset: of.Charset, Collation: of.Collation, Hash: of.Hash, KeepPassword: !j.Files}
 	// There is one already if this is the second attempt, see fetchAll.
 	j.Databases = append(slices.DeleteFunc(j.Databases, func(other *restoredDatabase) bool { return other.Name == db.Name }), db)
 	if err := a.saveJournal(j); err != nil {
@@ -661,7 +669,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 		return err
 	}
 	name := db.Name.String()
-	created := database{Site: j.Site, User: db.User, ID: db.CreatedID}
+	created := database{Site: j.Site, User: db.User, Kind: db.Kind, ID: db.CreatedID}
 	dbs.Databases[name] = created
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
@@ -695,7 +703,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	var accounts []string
 	// One by one: if one of several exists, MariaDB creates the others nevertheless.
 	for account := range strings.SplitSeq(accountsOf(db.User, ""), ", ") {
-		if _, err := a.rootSQL(ctx, "CREATE USER "+account+" IDENTIFIED BY PASSWORD "+sqlString(db.Hash)+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(dbs.users(j.Site)))); err != nil {
+		if _, err := a.rootSQL(ctx, "CREATE USER "+account+" IDENTIFIED BY PASSWORD "+sqlString(db.Hash)+fmt.Sprintf(" WITH MAX_USER_CONNECTIONS %d", connectionsEach(dbs.ofKind(api.MariaDB).users(j.Site)))); err != nil {
 			if strings.Contains(err.Error(), userExists) {
 				return refuse("user "+db.User.String(), accounts...)
 			}
@@ -715,7 +723,7 @@ func (a *Agent) createForRestore(ctx context.Context, dbs databases, j *restoreJ
 	if err := a.saveDatabases(dbs); err != nil {
 		return err
 	}
-	if dbs.users(j.Site) > fullShares {
+	if dbs.ofKind(api.MariaDB).users(j.Site) > fullShares {
 		a.shareConnections(ctx, dbs, j.Site)
 	}
 	return nil

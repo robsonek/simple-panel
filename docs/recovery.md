@@ -35,7 +35,7 @@ You need the recovery key of the lost server, and the data of your storage: for 
    sudo simple-panel backup restore --all
    ```
 
-   If one site fails, the others go on. The last lines say which and why. Solve that and run the command again.
+   The first site with a database brings MariaDB, which takes some minutes. If one site fails, the others go on. The last lines say which and why. Solve that and run the command again.
 
 5. Go on with [After a recovery](#after-a-recovery).
 

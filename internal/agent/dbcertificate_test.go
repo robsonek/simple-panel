@@ -113,7 +113,7 @@ func TestTheCertificateWaitsForTheNextStart(t *testing.T) {
 	if err != nil || list.Certificate != "" || !list.CertificateLater || m.starts != starts || m.shows != shows {
 		t.Errorf("%+v, %v, it was restarted %d times, or shows another one: %v, %v", list, err, m.starts-starts, shows, m.shows)
 	}
-	if drift, err := s.compareServer(t.Context()); err != nil || drift[mariadbPart] != "" {
+	if drift, err := s.compareServer(t.Context()); err != nil || drift[api.MariaDB.String()] != "" {
 		t.Errorf("%v, %v", drift, err)
 	}
 	m.start()
@@ -151,7 +151,7 @@ func TestMariaDBStartsWithoutACertificate(t *testing.T) {
 	first := s.certificateOf("198.51.100.7")
 	s.write(MariaDBCertificate, "[mariadbd]\nport = 3307\n"+strings.Replace(good, "[simple-panel-certificate]\n", "", 1)+"# mine\n")
 	drift, err := s.compareServer(t.Context())
-	if says := drift[mariadbPart]; err != nil || !strings.HasPrefix(says, MariaDBCertificate+" was changed. ") || strings.Contains(says, "PRIVATE KEY") {
+	if says := drift[api.MariaDB.String()]; err != nil || !strings.HasPrefix(says, MariaDBCertificate+" was changed. ") || strings.Contains(says, "PRIVATE KEY") {
 		t.Errorf("%v, %v", drift, err)
 	}
 	s.mustDo(s.renewMariaDB(t.Context()))
@@ -162,7 +162,7 @@ func TestMariaDBStartsWithoutACertificate(t *testing.T) {
 	// MariaDB reads the file also while no database is open, so it is looked after as before.
 	s.mustDo(s.openTo("shop", false))
 	s.write(MariaDBCertificate, strings.Replace(good, "[simple-panel-certificate]\n", "", 1))
-	if drift, err := s.compareServer(t.Context()); err != nil || drift[mariadbPart] == "" {
+	if drift, err := s.compareServer(t.Context()); err != nil || drift[api.MariaDB.String()] == "" {
 		t.Errorf("closed: %v, %v", drift, err)
 	}
 	s.mustDo(s.renewMariaDB(t.Context()))

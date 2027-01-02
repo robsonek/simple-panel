@@ -700,7 +700,7 @@ func TestRebootServer(t *testing.T) {
 				continue
 			}
 			// Until the server goes down.
-			if _, what, err := s.holdMariaDB(t.Context()); err != nil || what == "" {
+			if _, what, err := s.holdDatabases(t.Context()); err != nil || what == "" {
 				t.Errorf("%s: MariaDB can be restarted: %v", name, err)
 			}
 			if _, err := s.useMariaDB(t.Context(), 0); err == nil || !s.held[packageLocks[0]] {

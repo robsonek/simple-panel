@@ -119,7 +119,7 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	if !maps.Equal(h.passwords, passwords) {
 		t.Error("another emergency password")
 	}
-	asks := regexp.MustCompile(`^/usr/sbin/sshd -T( -C user=admin,\S+)?$|^/usr/bin/(?:systemctl|timedatectl) show |^/usr/bin/ssh .* true$|^/usr/sbin/ip6?tables -S (ufw6?-user-input|INPUT)$|apt-get indextargets|^/usr/bin/apt-config dump$|^/usr/bin/sudo -n -l -U admin$|mariadb-admin ping$|^/usr/bin/(?:fail2ban-client (?:status|-d)|simple-panel ask-agent$)|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw status$|visudo --check|^/usr/bin/apt-mark showauto |^/usr/bin/loginctl (list|show)-session|fsop read-tail|setup-link|simple-panel audit -- server.setup|^/test/`)
+	asks := regexp.MustCompile(`^/usr/sbin/sshd -T( -C user=admin,\S+)?$|^/usr/bin/(?:systemctl|timedatectl) show |^/usr/bin/ssh .* true$|^/usr/sbin/ip6?tables -S (ufw6?-user-input|INPUT)$|apt-get indextargets|^/usr/bin/apt-config dump$|^/usr/bin/sudo -n -l -U admin$|^/usr/bin/(?:fail2ban-client (?:status|-d)|simple-panel ask-agent$)|dpkg-query|print-architecture|detect-virt|is-active|^/usr/sbin/ufw status$|visudo --check|^/usr/bin/apt-mark showauto |^/usr/bin/loginctl (list|show)-session|fsop read-tail|setup-link|simple-panel audit -- server.setup|^/test/`)
 	for _, line := range h.lines()[calls:] {
 		if !asks.MatchString(line) {
 			t.Errorf("the second run changes something: %s", line)
@@ -137,13 +137,13 @@ func TestSetupShowsTheSecretsOnceAndKeepsNone(t *testing.T) {
 	h.remove("/etc/simple-panel/backup")
 	h.remove(backupConfig)
 	h.newKey = "ANOTH-ERKEY-23456"
-	h.fail["restart mariadb"] = "disk full"
-	h.stop("mariadb.service")
+	h.fail["restart cron"] = "disk full"
+	h.stop("cron.service")
 	if err := h.setup(answers()); err == nil || strings.Contains(h.out.String(), h.newKey) {
 		t.Errorf("a run that has failed: %v\n%s", err, h.out)
 	}
 	// The run that made the key could not show it, so the next one does, once.
-	delete(h.fail, "restart mariadb")
+	delete(h.fail, "restart cron")
 	h.mustSetup(answers())
 	if got := h.field("Recovery key:"); got != h.newKey || !strings.Contains(h.out.String(), "it is only shown once: the recovery key.") {
 		t.Errorf("recovery key %q\n%s", got, h.out)
@@ -225,7 +225,7 @@ func TestRepairContinuesAfterEveryInterruption(t *testing.T) {
 	broken := func(t *testing.T) *host {
 		h := ready(t)
 		h.write("/etc/ssh/sshd_config.d/10-port.conf", "Port 2222\n") // the owner moves SSH
-		for _, path := range []string{mariadbConf, apt.AutomaticConf, panelConf, panelCertificate, sshDropIn} {
+		for _, path := range []string{apt.AutomaticConf, panelConf, panelCertificate, sshDropIn} {
 			h.remove(path)
 		}
 		h.systemctl([]string{"reload", sshService})
@@ -243,7 +243,7 @@ func TestRepairContinuesAfterEveryInterruption(t *testing.T) {
 	reference := broken(t)
 	reference.mustSetup(answers())
 	want := loaded(reference)
-	if len(want) != 4 || want["nginx.service"] != "true" || !strings.Contains(want[sshService], "exposeauthinfo yes") || !strings.Contains(want["fail2ban.service"], "2222") {
+	if len(want) != 3 || want["nginx.service"] != "true" || !strings.Contains(want[sshService], "exposeauthinfo yes") || !strings.Contains(want["fail2ban.service"], "2222") {
 		t.Fatalf("the services have read %v", want)
 	}
 	lines := reference.lines()
@@ -273,7 +273,7 @@ func TestRepairContinuesAfterEveryInterruption(t *testing.T) {
 			})
 		}
 	}
-	for _, command := range []string{"restart fail2ban", "restart mariadb", "reload ssh.service", "apt-config dump", "reload-or-restart nginx", "nginx -t"} {
+	for _, command := range []string{"restart fail2ban", "reload ssh.service", "apt-config dump", "reload-or-restart nginx", "nginx -t"} {
 		t.Run(command, func(t *testing.T) {
 			h := broken(t)
 			h.fail[command] = "broken"
@@ -543,55 +543,6 @@ func TestALaterSetupInstallsNoOtherPHP(t *testing.T) {
 	}
 }
 
-func TestMariaDBMustOnlyListenLocally(t *testing.T) {
-	h := newHost(t)
-	h.listen("0100007F:0CEA", "mariadbd", 70)
-	h.write("/etc/simple-panel/setup.json", `{"AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
-	h.mustSetup(answers())
-	h = newHost(t)
-	h.listen("00000000:0CEA", "mariadbd", 70)
-	h.write("/etc/simple-panel/setup.json", `{"AdminUser": "admin", "AdminKey": "`+testKey+`"}`)
-	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), "MariaDB listens") {
-		t.Errorf("error %v", err)
-	}
-}
-
-// Each database user may have 75 connections, which the default of 151 would
-// not survive twice.
-func TestMariaDBHasRoomForManyUsers(t *testing.T) {
-	h := newHost(t)
-	h.mustSetup(answers())
-	if conf := h.read(mariadbConf); !strings.Contains(conf, "\nmax_connections = 400\n") {
-		t.Errorf("%s: %s", mariadbConf, conf)
-	}
-}
-
-// MariaDB does not start with a damaged file, and the agent, which would write it again, only runs after it.
-func TestTheCertificateOfMariaDBIsRepairedBeforeItsStart(t *testing.T) {
-	h := newHost(t)
-	h.mustSetup(answers())
-	if ok, err := h.exists(agent.MariaDBCertificate); ok || err != nil {
-		t.Errorf("no database is open to other addresses, and there is a certificate: %v", err)
-	}
-	h.write("/etc/group", h.read("/etc/group")+"mysql:x:104:\n")
-	h.write(agent.MariaDBCertificate, "[mariadbd]\nssl_cert = "+agent.MariaDBCertificate+"\nMIIB\n")
-	h.stop("mariadb.service")
-	atStart := ""
-	h.before = func(line string) {
-		if strings.HasSuffix(line, "restart mariadb.service") {
-			atStart = h.read(agent.MariaDBCertificate)
-		}
-	}
-	h.mustSetup(*h.Earlier())
-	if info, err := os.Stat(h.at(agent.MariaDBCertificate)); err != nil || info.Mode() != 0o640 || !strings.Contains(atStart, "PRIVATE KEY") || strings.Contains(atStart, "\nMIIB\n") {
-		t.Errorf("%v, MariaDB was started with %q", err, atStart)
-	}
-	h.mustSetup(*h.Earlier())
-	if h.read(agent.MariaDBCertificate) != atStart {
-		t.Error("the next setup has made another one")
-	}
-}
-
 func TestRenderedFiles(t *testing.T) {
 	h := newHost(t)
 	h.mustSetup(answers())
@@ -742,9 +693,9 @@ func TestLaterSetupKeepsWhatWasChosen(t *testing.T) {
 	h.statuses = func() int { return 403 } // this server is not in the list
 	a := *h.Earlier()
 	h.mustSetup(a) // the files of the services follow
-	files := []string{apt.AutomaticConf, mariadbConf, panelConf, jailConf, sshDropIn}
+	files := []string{apt.AutomaticConf, panelConf, jailConf, sshDropIn}
 	for path, want := range map[string]string{
-		mariadbConf: "bind-address = *", panelConf: "198.51.100.7", sshDropIn: "PasswordAuthentication no",
+		panelConf: "198.51.100.7", sshDropIn: "PasswordAuthentication no",
 	} {
 		if !strings.Contains(h.read(path), want) {
 			t.Errorf("no %q in %s:\n%s", want, path, h.read(path))
@@ -761,7 +712,7 @@ func TestLaterSetupKeepsWhatWasChosen(t *testing.T) {
 	}
 	before, rules := h.snapshot(), h.rules()
 	h.somebody("disable", "allow 22/tcp", "allow 9000/tcp")
-	for _, path := range files[:4] {
+	for _, path := range files[:3] {
 		h.remove(path)
 	}
 	h.mustSetup(a)
@@ -813,7 +764,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		check  func(t *testing.T, h *host, err error)
 	}{
 		// Repositories and packages.
-		"a repository is gone": {func(h *host) { h.lostRepos = []string{"mariadb"} }, named("apt does not use the repository of mariadb")},
+		"a repository is gone": {func(h *host) { h.lostRepos = []string{"nginx"} }, named("apt does not use the repository of nginx")},
 		"a tool was removed":   {func(h *host) { h.packages["restic"] = "config-files" }, repaired(func(h *host) bool { return h.packages["restic"] == "installed" })},
 		"a tool is half there": {func(h *host) { h.packages["certbot"] = "half-configured" }, repaired(func(h *host) bool { return h.packages["certbot"] == "installed" })},
 		"cron does not run":    {func(h *host) { h.stop("cron.service") }, runs("cron.service")},
@@ -873,7 +824,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			named("the security updates of Debian are not installed by themselves", "Origins-Pattern")},
 		"updates wait for somebody": {func(h *host) { h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"}))) },
 			repaired(func(h *host) bool {
-				return !strings.Contains(h.read(apt.AutomaticConf), "origin=nginx") && strings.Contains(h.read(apt.AutomaticConf), "origin=MariaDB")
+				return !strings.Contains(h.read(apt.AutomaticConf), "origin=nginx") && strings.Contains(h.read(apt.AutomaticConf), "origin=deb.sury.org")
 			})},
 		"another file has updates installed nevertheless": {func(h *host) {
 			h.write(apt.ManualPath, string(apt.RenderManual([]string{"nginx"})))
@@ -897,34 +848,31 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			return h.active("nginx.service") == "active" && strings.Contains(h.out.String(), "Warning: the package repository of Redis cannot be used")
 		})},
 
+		"the repository of MariaDB is gone": {func(h *host) {
+			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
+		}, repaired(func(h *host) bool {
+			return slices.ContainsFunc(h.Calls(), func(c sysruntest.Call) bool {
+				return c.Path == "/test/add-repository" && slices.Equal(c.Args, []string{"mariadb"})
+			}) && strings.Contains(h.read(apt.AutomaticConf), "origin=MariaDB")
+		})},
+		"a package of MariaDB stays half installed": {func(h *host) {
+			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service", Packages: []string{"mariadb-server"}}}
+			h.packages["mariadb-server"] = "half-configured"
+		}, named("the package mariadb-server is not installed completely (half-configured)")},
+		"MariaDB cannot be brought back": {func(h *host) {
+			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
+			h.serverTrouble = errors.New("MariaDB is installed, but not ready")
+		}, named("MariaDB is installed, but not ready")},
+		"MariaDB does not answer": {func(h *host) {
+			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
+			h.serverSilent = errors.New("MariaDB does not answer")
+		}, named("MariaDB does not answer")},
+
 		// The servers.
 		"nginx does not run":            {func(h *host) { h.stop("nginx.service") }, runs("nginx.service")},
 		"nginx is masked":               {off("nginx.service", "masked"), runs("nginx.service")},
 		"PHP of the package is allowed": {func(h *host) { h.enabled["php8.5-fpm.service"] = "enabled"; delete(h.units, "php8.5-fpm.service") }, repaired(func(h *host) bool { return h.enabled["php8.5-fpm.service"] == "masked" })},
 		"PHP is half there":             {func(h *host) { h.packages["php8.5-gd"] = "unpacked" }, repaired(func(h *host) bool { return h.packages["php8.5-gd"] == "installed" })},
-		"MariaDB does not run":          {func(h *host) { h.stop("mariadb.service") }, runs("mariadb.service")},
-		"MariaDB is turned off":         {off("mariadb.service", "masked"), runs("mariadb.service")},
-		"MariaDB listens everywhere": {func(h *host) {
-			h.listen("00000000:0CEA", "mariadbd", 900)
-			h.stop("simple-panel.service")
-			h.stop("fail2ban.service")
-		}, func(t *testing.T, h *host, err error) {
-			named("MariaDB listens at more than 127.0.0.1")(t, h, err)
-			if h.active("simple-panel.service") != "active" || h.active("fail2ban.service") != "active" {
-				t.Error("the steps after it did not come")
-			}
-		}},
-		"MariaDB does not start": {func(h *host) {
-			h.stop("mariadb.service")
-			h.fail["restart mariadb"] = "disk full"
-			h.stop("simple-panel.service")
-		}, func(t *testing.T, h *host, err error) {
-			named("step 11 of 15", "disk full", "sites have no database")(t, h, err)
-			if h.active("simple-panel.service") != "active" {
-				t.Error("the steps after it did not come")
-			}
-		}},
-
 		"the list of the sites is gone": {func(h *host) { h.remove("/var/lib/simple-panel/accounts.json"); h.stop("simple-panel.service") }, func(t *testing.T, h *host, err error) {
 			named("step 6 of 15", "the list of the sites is missing or damaged")(t, h, err)
 			if h.optional("/var/lib/simple-panel/accounts.json") != "" || h.active("simple-panel.service") != "active" {
@@ -980,7 +928,10 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 		"the agent is masked":          {off("simple-panel-agent.service", "masked"), runs("simple-panel-agent.service")},
 		"the panel fails all the time": {func(h *host) { h.broken = "simple-panel.service" }, named("the panel answers nginx with status 502 instead of 200")},
 		"the agent fails all the time": {func(h *host) { h.crashing = "simple-panel-agent.service" }, named("the agent does not answer the panel", "simple-panel-agent.service fails and is started again all the time")},
-		"MariaDB fails all the time":   {func(h *host) { h.crashing = "mariadb.service" }, named("mariadb.service fails and is started again all the time")},
+		"MariaDB fails all the time": {func(h *host) {
+			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
+			h.crashing = "mariadb.service"
+		}, named("mariadb.service fails and is started again all the time")},
 		"its certificate is a link": {func(h *host) {
 			h.write("/etc/ssl/mine.pem", h.read(panelCertificate))
 			h.remove(panelCertificate)
@@ -1025,7 +976,7 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 // The refresh of the panel restarts services after an upgrade of packages, which can meet the
 // last look of a setup.
 func TestSetupWaitsForAServiceThatIsBeingRestarted(t *testing.T) {
-	for _, unit := range []string{"nginx.service", "mariadb.service"} {
+	for _, unit := range []string{"nginx.service", "cron.service"} {
 		h := newHost(t)
 		h.mustSetup(answers())
 		looked := 0
@@ -1095,8 +1046,8 @@ func TestMissingPasswordIsNamedBesidesOtherProblems(t *testing.T) {
 	h.mustSetup(answers())
 	h.withGate()
 	h.remove(gatePasswords)
-	h.stop("mariadb.service")
-	h.fail["restart mariadb"] = "disk full"
+	h.stop("cron.service")
+	h.fail["restart cron"] = "disk full"
 	err := h.setup(answers())
 	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), "simple-panel access off") {
 		t.Errorf("%v", err)
@@ -1113,47 +1064,6 @@ func TestLaterSetupNoticesThatSSHIsOpenAgain(t *testing.T) {
 	h.write("/etc/ssh/sshd_config.d/00-a.conf", "PasswordAuthentication yes\n") // the imitation reads this without it
 	if err := h.setup(answers()); err == nil || !strings.Contains(err.Error(), `although "simple-panel ssh confirm" has turned that off`) {
 		t.Errorf("%v", err)
-	}
-}
-
-// A dump or a restore would be cut off.
-func TestSetupRestartsMariaDBOnlyIfNothingNeedsIt(t *testing.T) {
-	h := newHost(t)
-	h.mustSetup(answers())
-	h.write(mariadbConf, "changed by hand")
-	restarted := false
-	run := func(busy error) error {
-		t.Helper()
-		h.start(h.root)
-		h.spareMariaDB = func(_ context.Context, _ sysrun.Runner, restart func() error) error {
-			if busy != nil {
-				return busy
-			}
-			restarted = true
-			return restart()
-		}
-		if err := h.Check(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		return h.Setup.Run(t.Context(), answers())
-	}
-	if err := run(errors.New("a backup is running")); err == nil || !strings.Contains(err.Error(), "a backup is running") || restarted {
-		t.Errorf("during a backup: %v, restarted %v", err, restarted)
-	}
-	// The owner has a mistake in a file of his own. systemd would stop MariaDB first.
-	h.fail["mariadbd --verbose --help"] = "unknown variable 'nonsense=1'"
-	calls := len(h.lines())
-	if err := run(nil); err == nil || !strings.Contains(err.Error(), "goes on as before") || !strings.Contains(err.Error(), "nonsense=1") {
-		t.Errorf("with a mistake: %v", err)
-	}
-	if slices.ContainsFunc(h.lines()[calls:], func(l string) bool { return strings.Contains(l, "restart mariadb") }) {
-		t.Errorf("MariaDB was restarted: %q", h.lines()[calls:])
-	}
-	delete(h.fail, "mariadbd --verbose --help")
-	restarted = false
-	// What it has put off is still to do, although the file is right by now.
-	if err := run(nil); err != nil || !restarted {
-		t.Errorf("after it: %v, restarted %v", err, restarted)
 	}
 }
 
@@ -1174,5 +1084,24 @@ func TestSetupWaitsWithPackagesWhileMariaDBIsNeeded(t *testing.T) {
 		if err := step(t.Context()); !errors.Is(err, busy) || touched {
 			t.Errorf("%s: %v, apt was used: %v", name, err, touched)
 		}
+	}
+}
+
+// Nobody gets a database server, or reads its name, before somebody wants a database on it.
+func TestTheSetupInstallsNoDatabaseServer(t *testing.T) {
+	h := newHost(t)
+	h.mustSetup(answers())
+	h.accounts = []string{"admin"}
+	h.mustSetup(answers())
+	if out := strings.ToLower(h.out.String()); strings.Contains(out, "mariadb") {
+		t.Errorf("it says:\n%s", h.out)
+	}
+	for _, line := range h.lines() {
+		if strings.Contains(line, "mariadb") {
+			t.Errorf("it runs %q", line)
+		}
+	}
+	if h.packages["mariadb-server"] != "" {
+		t.Error("the package is installed")
 	}
 }

@@ -98,6 +98,13 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 		}
 		return ufw(args)
 	}
+	iptables := s.iptables
+	s.iptables = func(ipv6 bool, chain string) string {
+		if m.firewall == "" {
+			return "iptables: no answer"
+		}
+		return iptables(ipv6, chain)
+	}
 	s.write(mariadbProgram, "")
 	s.write("/etc/group", s.read("/etc/group")+"mysql:x:104:\n")
 	s.livesAt("198.51.100.7")
@@ -106,8 +113,7 @@ func outsideOf(t *testing.T, s *server, rest func(string) (string, error)) *outs
 	if err := os.Chmod(s.at("/etc/mysql/debian.cnf"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s.write(MariaDBConf, s.mariadbOptions())
-	s.write(mariadbDropIn, string(MariaDBDropIn()))
+	s.hasSettings()
 	s.before = func(line string) {
 		switch {
 		case strings.HasSuffix(line, "systemctl reset-failed "+mariadbService):
@@ -1374,12 +1380,15 @@ func TestAServerWithoutAnyAccess(t *testing.T) {
 	if err := s.look(); err != nil || len(s.Calls()) > 0 {
 		t.Errorf("%v, %v", err, s.Calls())
 	}
-	file := s.mariadbOptions()
-	if got := file; !strings.Contains(got, "\nbind-address = 127.0.0.1\n") || !strings.Contains(got, "\nmax_connections = 400\n") {
+	file, err := MariaDBConfig(s.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(file); !strings.Contains(got, "\nbind-address = 127.0.0.1\n") || !strings.Contains(got, "\nmax_connections = 400\n") {
 		t.Errorf("the file is\n%s", got)
 	}
 	s.write(databasesPath, "{")
-	if got := s.mariadbOptions(); got != file {
+	if got, err := MariaDBConfig(s.root); err != nil || string(got) != string(file) {
 		t.Errorf("if nobody can read the record: %s", got)
 	}
 }
@@ -1780,4 +1789,26 @@ func TestRandomRemoteAccess(t *testing.T) {
 		}
 	})
 	t.Logf("%v", done)
+}
+
+// If nobody waits for the answer on a server with too much to do, everybody is thrown out for a minute. And ufw itself is only for changes: it can
+// take half a minute there.
+func TestTheFirewallHasTimeToAnswer(t *testing.T) {
+	s, _ := remoteServer(t)
+	s.mustOpen("shop", "203.0.113.9")
+	asked := 0
+	s.context = func(ctx context.Context, c sysrun.Cmd) {
+		if c.Path != firewall.Program && !strings.Contains(c.Path, "tables") {
+			return
+		}
+		if asked++; c.Path == firewall.Program {
+			t.Errorf("the look runs ufw %q", c.Args)
+		}
+		if until, limited := ctx.Deadline(); limited && time.Until(until) < 25*time.Second {
+			t.Errorf("%s %q has %v", c.Path, c.Args, time.Until(until))
+		}
+	}
+	if err := s.look(); err != nil || asked == 0 {
+		t.Errorf("%v, asked %d times", err, asked)
+	}
 }

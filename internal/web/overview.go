@@ -475,7 +475,9 @@ func (s *server) databasesRow(r *http.Request, site store.Site, row *overviewRow
 		return err
 	}
 	row.add(tab.Unlisted != nil, isUnknown, tab.Unlisted)
-	row.add(tab.Silent, isOdd, texts.Of("sites_databases.silent"))
+	for _, k := range tab.Kinds {
+		row.add(k.Silent, isOdd, texts.Of("sites_databases.silent", "server", k.Kind.String()))
+	}
 	var trouble texts.Text // with direct access
 	for _, db := range tab.Rows {
 		for _, state := range db.States() {

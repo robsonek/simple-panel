@@ -14,6 +14,7 @@
   "cron_run": "Uruchom teraz zadanie crona witryny {site}",
   "cron_stop": "Zatrzymaj zadanie crona witryny {site}",
   "cron_change": "Zmień zadania crona witryny {site}",
+  "database_server": "Zainstaluj {server}",
   "database_delete": "Usuń bazę danych {name} witryny {site}",
   "direct_on": "Włącz bezpośredni dostęp do bazy danych {name} witryny {site}",
   "direct_change": "Zmień bezpośredni dostęp do bazy danych {name} witryny {site}",

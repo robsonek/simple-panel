@@ -151,6 +151,7 @@ func shop(t *testing.T, name, version, database string) (api.SiteSpec, string) {
 	t.Helper()
 	spec := phpSpec(t, name, version)
 	mustApply(t, spec)
+	needMariaDB(t)
 	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: spec.Domain, Name: parse(t, ident.ParseDBName, database), User: parse(t, ident.ParseDBName, database)})
 	if err != nil {
 		t.Fatal(err)
@@ -1357,7 +1358,13 @@ func recoverServer(t *testing.T) {
 	if out, err := simplePanel(s3Setup()...); err != nil {
 		t.Errorf("backup setup again: %v\n%s", err, out)
 	}
-	mustDocumented(t, "sudo simple-panel backup restore --all")
+	if exists(agent.MariaDBConf)() {
+		t.Error("MariaDB is there before a site needs it")
+	}
+	if said := mustDocumented(t, "sudo simple-panel backup restore --all"); strings.Count(said, "need MariaDB, which is not on this server yet") != 1 {
+		t.Errorf("the restore says nothing about MariaDB:\n%s", said)
+	}
+	wantMariaDB(t)
 
 	spec := phpSpec(t, "shop.test", "8.3")
 	checkShop(t, spec, "apple one")

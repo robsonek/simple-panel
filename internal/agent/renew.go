@@ -37,16 +37,12 @@ const (
 	renewSlowly = 6 * time.Hour
 )
 
-// MariaDBDropIn is what systemd is told about MariaDB.
-func MariaDBDropIn() []byte { return render("mariadb.service", nil) }
-
 // The parts of the files that no single site has. Each is tested and used as a whole.
 const (
 	logPart     = "the rotation of logs"
 	kernelPart  = "the settings of the kernel"
 	nginxPart   = "nginx"
 	jailPart    = "fail2ban"
-	mariadbPart = "MariaDB"
 	swapPart    = "the swap"
 	updatesPart = "automatic updates"
 	hookPart    = "the hook of certbot"
@@ -57,8 +53,9 @@ const (
 	redisPart = "the service of Redis"
 
 	// These have no files of their own.
-	setupPart = "the record of the setup"
-	sitesPart = "sites"
+	setupPart     = "the record of the setup"
+	databasesPart = "the database servers"
+	sitesPart     = "sites"
 )
 
 // partOf returns to which part a file belongs.
@@ -73,7 +70,7 @@ func partOf(path string) string {
 	case strings.HasPrefix(path, "/etc/fail2ban/"):
 		return jailPart
 	case path == MariaDBConf || path == mariadbDropIn || path == MariaDBCertificate:
-		return mariadbPart
+		return api.MariaDB.String()
 	case path == SwapPath:
 		return swapPart
 	case path == apt.AutomaticConf:
@@ -214,7 +211,11 @@ func (a *Agent) renewServer(ctx context.Context, r *renewal) {
 		return err
 	})
 	part(jailPart, func() error { return a.renewJails(ctx, func(m string) { slog.Info(m) }) })
-	part(mariadbPart, func() error { return a.renewMariaDB(ctx) })
+	servers, err := a.installedServers()
+	r.add(databasesPart, err)
+	for _, s := range servers {
+		part(s.name(), func() error { return s.renew(ctx) })
+	}
 	part(swapPart, func() error { return a.renewSwap(ctx) })
 	part(updatesPart, func() error { return a.renewAutomatic(ctx) })
 	part(hookPart, a.renewHook)
@@ -268,8 +269,8 @@ func (a *Agent) mariadbFiles() ([]file, error) {
 		}
 		files = append(files, certificate)
 	}
-	config, err := MariaDBConfig(a.root)
-	return append(files, file{path: MariaDBConf, data: config, mode: 0o644}, file{path: mariadbDropIn, data: MariaDBDropIn(), mode: 0o644}), err
+	settings, err := a.mariadbSettings()
+	return append(files, settings...), err
 }
 
 func (a *Agent) automaticFile() (file, error) {
@@ -646,7 +647,12 @@ func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
-	mariadb, err := a.mariadbFiles()
+	var databases []file
+	servers, err := a.installedServers()
+	for _, s := range servers {
+		its, unknown := s.files()
+		databases, err = append(databases, its...), errors.Join(err, unknown)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -658,7 +664,7 @@ func (a *Agent) serverFiles(ctx context.Context) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
-	files = append(slices.Concat(files, nginx, jails, mariadb, swap), automatic)
+	files = append(slices.Concat(files, nginx, jails, databases, swap), automatic)
 	// They are only there once the kernel has taken the rules.
 	if there, err := a.exists(networkPath); err != nil {
 		return nil, err
@@ -681,7 +687,11 @@ func (a *Agent) compareServer(ctx context.Context) (stale map[string]string, err
 	if err != nil {
 		return nil, rpc.Failed("the files of the panel cannot be compared: "+plain(err), err)
 	}
-	for marker, part := range map[string]string{nginxMarker: nginxPart, jailsMarker: jailPart, mariadbMarker: mariadbPart, swapMarker: swapPart, rotationMarker: logPart} {
+	markers := map[string]string{nginxMarker: nginxPart, jailsMarker: jailPart, swapMarker: swapPart, rotationMarker: logPart}
+	for _, s := range a.databaseServers() {
+		markers[s.marker] = s.name()
+	}
+	for marker, part := range markers {
 		if kind, err := a.unfinished(marker); err != nil {
 			return nil, err
 		} else if kind != "" {

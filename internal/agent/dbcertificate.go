@@ -85,22 +85,6 @@ func (a *Agent) mariadbCertificateFile() (file, error) {
 	return f, err
 }
 
-// WantedMariaDBCertificate returns what belongs into MariaDBCertificate below root, and its group, for the setup: MariaDB would not start with a
-// damaged one. It returns nil without such a file, because only the agent makes the first one, and without MariaDB.
-func WantedMariaDBCertificate(root string) (data []byte, gid int, err error) {
-	a := New(nil)
-	a.root = root
-	there, err := a.exists(MariaDBCertificate)
-	if err != nil || !there {
-		return nil, 0, err
-	}
-	if groups, err := a.ids("/etc/group"); err != nil || groups["mysql"] == 0 {
-		return nil, 0, err
-	}
-	f, err := a.mariadbCertificateFile()
-	return f.data, f.gid, err
-}
-
 // onlyPEM leaves out what stands around the certificate and the key.
 func onlyPEM(data []byte) (pair []byte) {
 	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {

@@ -1087,6 +1087,7 @@ func TestSetupFirewallRules(t *testing.T) {
 		t.Errorf("applying again changed the rules:\n%s", again)
 	}
 
+	needMariaDB(t)
 	state := firewallState(t)
 	if !state.Active || !state.Refuses || len(state.Fixed) != 4 || len(state.Rules) != 3 || len(state.Others) > 0 || len(state.Differs) > 0 {
 		t.Errorf("state %+v", state)

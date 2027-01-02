@@ -14,6 +14,7 @@
   "cron_run": "Запустити завдання cron сайту {site} зараз",
   "cron_stop": "Зупинити завдання cron сайту {site}",
   "cron_change": "Змінити завдання cron сайту {site}",
+  "database_server": "Встановити {server}",
   "database_delete": "Видалити базу даних {name} сайту {site}",
   "direct_on": "Увімкнути прямий доступ до бази даних {name} сайту {site}",
   "direct_change": "Змінити прямий доступ до бази даних {name} сайту {site}",

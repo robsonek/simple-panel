@@ -14,6 +14,7 @@
   "cron_run": "Okamžité spuštění úlohy cronu webu {site}",
   "cron_stop": "Zastavení úlohy cronu webu {site}",
   "cron_change": "Změna úloh cronu webu {site}",
+  "database_server": "Instalace {server}",
   "database_delete": "Smazání databáze {name} webu {site}",
   "direct_on": "Zapnutí přímého přístupu k databázi {name} webu {site}",
   "direct_change": "Změna přímého přístupu k databázi {name} webu {site}",

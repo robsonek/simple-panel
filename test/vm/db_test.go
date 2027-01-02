@@ -99,6 +99,12 @@ func passwordOn(t *testing.T, page answer) string {
 	return m[1]
 }
 
+// newDatabase has the tab of a site create a database, whose server is there, and returns the password.
+func (b *browser) newDatabase(t *testing.T, tab, kind, name string) string {
+	t.Helper()
+	return passwordOn(t, b.post(t, tab, url.Values{"version": {versionOn(t, b.get(t, tab))}, "kind": {kind}, "new_name": {name}, "new_user": {name}}))
+}
+
 // watchProcesses collects the arguments and environments of every process that
 // it sees until stop is called.
 func watchProcesses() (stop func() string) {
@@ -246,8 +252,7 @@ func TestDatabases(t *testing.T) {
 	const tab = "/sites/1/databases"
 	create := func(name string) string {
 		t.Helper()
-		version := versionOn(t, b.get(t, tab))
-		return passwordOn(t, b.post(t, tab, url.Values{"version": {version}, "new_name": {name}, "new_user": {name}}))
+		return b.newDatabase(t, tab, "mariadb", name)
 	}
 	first := create("wp_site")
 	spare := create("wp_spare")
@@ -389,7 +394,6 @@ func TestDatabases(t *testing.T) {
 	sql(t, "CREATE DATABASE manual; CREATE USER byhand@localhost")
 	for op, req := range map[string]any{
 		api.OpDBCreate:        api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), User: parse(t, ident.ParseDBName, "fresh")},
-		api.OpDBDrop:          api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), ID: "unknown"},
 		api.OpDBResetPassword: api.DBReset{Site: one.Domain, Name: parse(t, ident.ParseDBName, "wpxsite"), ID: "unknown"},
 	} {
 		if _, err := call[any](t, op, req); err == nil || !strings.Contains(err.Error(), "conflict: ") {
@@ -398,6 +402,13 @@ func TestDatabases(t *testing.T) {
 	}
 	if _, err := call[any](t, api.OpDBCreate, api.DBCreate{Site: one.Domain, Name: parse(t, ident.ParseDBName, "fresh"), User: parse(t, ident.ParseDBName, "byhand")}); err == nil {
 		t.Error("a user that existed was taken over")
+	}
+	// The panel has none with this name, so there is nothing for it to delete.
+	if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: one.Domain, Name: parse(t, ident.ParseDBName, "manual"), ID: "unknown"}); err != nil {
+		t.Error(err)
+	}
+	if out := sql(t, "SHOW DATABASES LIKE 'manual'"); !strings.Contains(out, "manual") {
+		t.Errorf("the database of somebody else is gone: %q", out)
 	}
 	if _, err := call[any](t, api.OpDBDrop, api.DBDrop{Site: two.Domain, Name: parse(t, ident.ParseDBName, "wp_site"), ID: idOf(t, one, "wp_site")}); err == nil {
 		t.Error("another site dropped the database")

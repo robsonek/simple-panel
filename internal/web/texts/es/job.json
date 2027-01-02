@@ -25,7 +25,7 @@
   "same_site": "Ambas afectan a {domain}.",
   "same_version": "Ambas afectan a PHP {version}.",
   "runs_alone": "Una de ellas tiene que ejecutarse sola, como un reinicio del servidor.",
-  "stops_databases": "Una de ellas necesita MariaDB, y la otra puede detenerlo.",
+  "stops_databases": "Una de ellas necesita una base de datos, y la otra puede detenerla.",
   "one_package_job": "Solo una operación a la vez puede cambiar paquetes, y mientras tanto no se reinicia ningún servicio.",
   "php_is_updated": "Se están actualizando los paquetes de PHP.",
   "one_change": "El servidor hace un solo cambio a la vez.",
@@ -33,6 +33,7 @@
   "go_to_page": "Ir a la página {page}",
   "go_to_site": "Ir a {domain}",
   "go_to_tab": "Ir a {tab} de {domain}",
+  "create_database": "Crear la base de datos {name}",
   "go_to_backups": "Ir a las copias de {domain}",
   "go_to_program": "Ir al programa {name}",
   "show_output": "Ver la salida"

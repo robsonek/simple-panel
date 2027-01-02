@@ -73,7 +73,9 @@ type siteRecord struct {
 }
 
 type databaseRecord struct {
-	Name, User         ident.DBName
+	Name, User ident.DBName
+	Kind       api.DatabaseKind `json:",omitempty"`
+
 	Hash               string // of the password, which is also in the configuration of the application
 	Charset, Collation string
 	// Of the dump, to recognize an incomplete one.
@@ -302,7 +304,7 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leav
 	if err := os.MkdirAll(a.at(filepath.Join(dir, "databases")), 0o700); err != nil {
 		return nil, err
 	}
-	// A site without databases does not have to wait for MariaDB.
+	// A site without databases, of whatever kind, does not have to wait for this lock.
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return nil, err

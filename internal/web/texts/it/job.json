@@ -25,7 +25,7 @@
   "same_site": "Entrambe riguardano il sito {domain}.",
   "same_version": "Entrambe riguardano PHP {version}.",
   "runs_alone": "Una delle due deve essere eseguita da sola, come un riavvio del server.",
-  "stops_databases": "Una delle due ha bisogno di MariaDB, che l’altra può arrestare.",
+  "stops_databases": "Una delle due ha bisogno di un database, che l’altra può arrestare.",
   "one_package_job": "I pacchetti possono essere modificati da una sola operazione alla volta, e intanto non viene riavviato alcun servizio.",
   "php_is_updated": "I pacchetti di PHP sono in aggiornamento.",
   "one_change": "Il server esegue una modifica alla volta.",
@@ -33,6 +33,7 @@
   "go_to_page": "Vai alla pagina {page}",
   "go_to_site": "Vai al sito {domain}",
   "go_to_tab": "Scheda {tab} di {domain}",
+  "create_database": "Crea il database {name}",
   "go_to_backups": "Vai ai backup del sito {domain}",
   "go_to_program": "Vai al programma {name}",
   "show_output": "Mostra l’output"

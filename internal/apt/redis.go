@@ -23,6 +23,7 @@ const (
 // exposed in a break-in and must never be accepted again: 54318FA4052D1E61A6B6F7BB5F4349D6BF53AA0C.
 var Redis = Repo{
 	Name:         "redis",
+	Program:      "Redis",
 	URI:          "https://packages.redis.io/deb/",
 	Suite:        "trixie",
 	Components:   []string{"main"},

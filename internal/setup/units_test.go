@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/robsonek/simple-panel/internal/agent"
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/notify"
 )
 
@@ -40,6 +42,7 @@ var ofASite = []string{
 func TestEveryUnitIsKept(t *testing.T) {
 	h := newHost(t)
 	h.write(notify.SettingsPath, "{}")
+	h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
 	kept, err := h.kept(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -97,6 +100,7 @@ func TestEveryUnitIsKept(t *testing.T) {
 func TestLaterSetupTurnsEveryUnitOnAgain(t *testing.T) {
 	h := newHost(t)
 	h.write(notify.SettingsPath, "{}")
+	h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
 	h.mustSetup(answers())
 	for _, unit := range must(h.kept(t.Context())) {
 		if unit == backupTimer { // it stays off, see TestOnlyBackupsStayOff

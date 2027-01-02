@@ -22,6 +22,8 @@ import (
 // and has rights for this one database. Who gets as far as MariaDB is only a matter of the firewall, so the account is locked as long
 // as that is off. MariaDB listens for others only while a database is open, see dblisten.go.
 //
+// All of this is about MariaDB: the methods of the record below are called on ofKind(api.MariaDB).
+//
 // The account belongs to the panel: settleRemote makes it what the record says, whatever somebody has done to it. It stays, locked,
 // when the access is turned off, because a view or a trigger that was made with it would fail in the application without it. It is
 // deleted with the database.
@@ -127,7 +129,7 @@ func (a *Agent) bringRemote(ctx context.Context, dbs databases, name string, ope
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // the caller has changeLock
 	defer cancel()
 	db := dbs.Databases[name]
-	most, account := connectionsEach(dbs.users(db.Site)), remoteAccount(name)
+	most, account := connectionsEach(dbs.ofKind(api.MariaDB).users(db.Site)), remoteAccount(name)
 	throwOut := "KILL CONNECTION USER " + quoteName(api.RemoteUser(name))
 	state, err := a.remoteState(ctx, name)
 	if err == nil && state == db.Remote.wanted(name, open, most) {
@@ -205,6 +207,8 @@ func (a *Agent) remoteOf(dbs databases, site ident.Domain, name ident.DBName, id
 		return db, a.noDatabase(site, name)
 	case db.ID != id:
 		return db, rpc.Conflict(fmt.Sprintf("the database %s was deleted and created again since this was asked for, so nothing was changed; load the page again", name))
+	case db.Kind != api.MariaDB:
+		return db, rpc.Conflict(fmt.Sprintf("the database %s is one of %s, which cannot be opened to other addresses", name, db.Kind))
 	default:
 		return db, nil
 	}
@@ -260,9 +264,13 @@ func (a *Agent) resetRemotePassword(ctx context.Context, req api.DBReset, p rpc.
 	return api.DBSecret{Password: password}, nil
 }
 
+// firewallLimit is how long the kernel may take to say what the firewall has, before direct access ends for everybody until the next look. It
+// takes some milliseconds, and has taken five seconds on a server with far too much to do.
+const firewallLimit = 30 * time.Second
+
 // firewallOn reports whether the firewall keeps out whom no rule lets in. With an error it is not known, which counts as no.
 func (a *Agent) firewallOn(ctx context.Context) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout) // its callers have changeLock
+	ctx, cancel := context.WithTimeout(ctx, firewallLimit) // its callers have changeLock
 	defer cancel()
 	if ok, err := a.exists(firewall.Program); err != nil || !ok {
 		return false, err
@@ -283,7 +291,7 @@ func (a *Agent) changeRemote(ctx context.Context, req api.DBRemote, p rpc.Progre
 	if _, restart := errors.AsType[occupied](err); !restart {
 		return none, err
 	}
-	return none, a.sparingMariaDB(ctx, func() error {
+	return none, a.sparing(ctx, a.mariadbServer(), func() error {
 		err := a.noteRemote(ctx, func(dbs databases) {
 			if db := dbs.Databases[req.Name.String()]; db.ID == req.ID {
 				dbs.Databases[req.Name.String()] = db.openTo(req.From, req.ReadOnly)
@@ -341,10 +349,11 @@ func (a *Agent) setRemote(ctx context.Context, req api.DBRemote, p rpc.Progress)
 	dbs.Databases[name] = db.openTo(req.From, req.ReadOnly || req.Off && db.Remote.ReadOnly)
 	if !req.Off {
 		// The firewall lets in the addresses of all open databases together.
-		if err := api.CheckFirewallNetworks(dbs.networks()); errors.Is(err, ident.ErrEverybody) {
+		networks := dbs.ofKind(api.MariaDB).networks()
+		if err := api.CheckFirewallNetworks(networks); errors.Is(err, ident.ErrEverybody) {
 			return none, rpc.Conflict("together with the addresses of the other open databases, this lets in everybody, so nothing was changed. Take some off another database first")
 		} else if err != nil {
-			return none, rpc.Conflict(fmt.Sprintf("all open databases together can have at most %d addresses and networks, and with these there are %d, so nothing was changed. Take some off another database first", api.MaxFirewallRules, len(dbs.networks())))
+			return none, rpc.Conflict(fmt.Sprintf("all open databases together can have at most %d addresses and networks, and with these there are %d, so nothing was changed. Take some off another database first", api.MaxFirewallRules, len(networks)))
 		}
 		if listens, err := a.listensOutside(req.Restart); err != nil {
 			return none, err
@@ -426,7 +435,7 @@ func (a *Agent) KeepRemote(ctx context.Context) {
 func (a *Agent) settleRemote(ctx context.Context, p rpc.Progress) error {
 	if dbs, err := a.loadDatabases(); err != nil {
 		return err
-	} else if !dbs.anyRemote() {
+	} else if !dbs.ofKind(api.MariaDB).anyRemote() {
 		left, err := a.firewall(p).HasDatabases()
 		going, markErr := a.unfinished(goingMarker)
 		if err = errors.Join(err, markErr); err != nil || !left && going == "" {
@@ -447,6 +456,7 @@ func (a *Agent) settleWithLock(ctx context.Context, p rpc.Progress) error {
 	if err != nil {
 		return err
 	}
+	dbs = dbs.ofKind(api.MariaDB)
 	bring := func(which, open bool) (failed error) {
 		for _, name := range slices.Sorted(maps.Keys(dbs.Databases)) {
 			if db := dbs.Databases[name]; db.Remote != nil && db.Remote.on() == which {
@@ -650,6 +660,7 @@ func (a *Agent) noteTroubles(ctx context.Context) {
 	now.done, now.silent = true, true
 	fresh, unsure := false, false
 	if dbs, err := a.loadDatabases(); err == nil {
+		dbs = dbs.ofKind(api.MariaDB)
 		troubles, known := a.remoteTroubles(ctx, dbs)
 		now.silent, now.last, now.lasting = !known, nil, nil
 		for _, name := range slices.Sorted(maps.Keys(troubles)) {
@@ -704,6 +715,7 @@ func (a *Agent) outsideDatabases(ctx context.Context, _ struct{}, _ rpc.Progress
 	if err != nil {
 		return all, rpc.Failed("MariaDB does not say who else can sign in from other addresses", err)
 	}
+	dbs = dbs.ofKind(api.MariaDB)
 	for _, account := range accounts {
 		if name, ours := strings.CutSuffix(account, "-remote@%"); !ours || dbs.Databases[name].Remote == nil {
 			all.Others = append(all.Others, account)

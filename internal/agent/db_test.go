@@ -309,7 +309,6 @@ func TestDatabasesThatAreNotTheSites(t *testing.T) {
 		"no such site":           {create(gone.String(), "new", "new"), "does not exist"},
 		"reset an unknown one":   {reset("a.test", "manual"), "no database manual"},
 		"reset another's":        {reset("b.test", "shop"), "no database shop"},
-		"drop an unknown one":    {drop("a.test", "manual"), "no database manual"},
 		"drop another's":         {drop("b.test", "shop"), "no database shop"},
 	} {
 		wantCode(t, name, tt.err, rpc.CodeConflict, tt.message)
@@ -317,9 +316,11 @@ func TestDatabasesThatAreNotTheSites(t *testing.T) {
 	if got := s.read(databasesPath); got != record {
 		t.Errorf("the record changed:\n%s", got)
 	}
-	// What is already gone is as dropping wants it.
-	if err := drop("a.test", "never"); err != nil {
-		t.Error(err)
+	// What is already gone is as dropping wants it. That somebody else has one with this name changes nothing.
+	for _, name := range []string{"never", "manual"} {
+		if err := drop("a.test", name); err != nil || !m.databases["manual"] {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 
 	// A site whose deletion has begun gets nothing new.

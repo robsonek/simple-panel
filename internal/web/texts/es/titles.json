@@ -14,6 +14,7 @@
   "cron_run": "Ejecutar ahora una tarea de cron de {site}",
   "cron_stop": "Detener una tarea de cron de {site}",
   "cron_change": "Cambiar las tareas de cron de {site}",
+  "database_server": "Instalar {server}",
   "database_delete": "Eliminar la base de datos {name} de {site}",
   "direct_on": "Activar la conexión directa a la base de datos {name} de {site}",
   "direct_change": "Cambiar la conexión directa a la base de datos {name} de {site}",

@@ -19,7 +19,7 @@ import (
 // neededBy fails if somebody could restart MariaDB in this moment.
 func (s *server) neededBy(what string) {
 	s.t.Helper()
-	release, busy, err := s.holdMariaDB(s.t.Context())
+	release, busy, err := s.holdDatabases(s.t.Context())
 	if release != nil {
 		release()
 		s.t.Errorf("MariaDB can be restarted during %s", what)
@@ -57,7 +57,7 @@ func TestNobodyRestartsMariaDBDuringADumpOrARestore(t *testing.T) {
 	restic := s.restic
 	s.restic = func(c sysruntest.Call) (sysrun.Result, error) {
 		if slices.Contains(c.Args, "backup") {
-			if release, what, err := s.holdMariaDB(t.Context()); err != nil || what != "" {
+			if release, what, err := s.holdDatabases(t.Context()); err != nil || what != "" {
 				t.Errorf("MariaDB cannot be restarted while files are saved: %q, %v", what, err)
 			} else {
 				release()
@@ -77,7 +77,7 @@ func TestNobodyRestartsMariaDBDuringADumpOrARestore(t *testing.T) {
 	if err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), Databases: true, WithoutBackup: true}, quiet); err != nil || asked == 0 {
 		t.Errorf("%v, asked %d times", err, asked)
 	}
-	if release, what, err := s.holdMariaDB(t.Context()); err != nil || what != "" {
+	if release, what, err := s.holdDatabases(t.Context()); err != nil || what != "" {
 		t.Errorf("afterwards: %q, %v", what, err)
 	} else {
 		release()
@@ -272,7 +272,7 @@ func TestPHPDoesNotRestartMariaDBDuringADump(t *testing.T) {
 func TestABackupWithoutDatabasesDoesNotWaitForMariaDB(t *testing.T) {
 	s, r, _ := backupServer(t)
 	s.apply(staticSite(t, "static.test"))
-	release, what, err := s.holdMariaDB(t.Context())
+	release, what, err := s.holdDatabases(t.Context())
 	if err != nil || what != "" {
 		t.Fatal(what, err)
 	}

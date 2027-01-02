@@ -35,6 +35,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/auth"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
@@ -641,6 +642,10 @@ func TestSetupFromScratch(t *testing.T) {
 		t.Errorf("the second setup shows secrets:\n%s", again)
 	}
 
+	// MariaDB comes with the first database, and after a restart of the server as well.
+	needMariaDB(t)
+	wantMariaDB(t)
+
 	gate := withGate(t)
 	checkGate(t, clientIP(2))
 	// The same without the panel: none of these requests is for it.
@@ -666,7 +671,7 @@ func TestSetupFromScratch(t *testing.T) {
 
 // afterReboot makes sure that the whole server comes back by itself.
 func afterReboot(t *testing.T, state setupState) {
-	for _, unit := range append([]string{"nginx.service", "mariadb.service", "fail2ban.service", "ssh.service", "cron.service", "ufw.service"}, panelUnits...) {
+	for _, unit := range append([]string{"nginx.service", mariadbUnit, "fail2ban.service", "ssh.service", "cron.service", "ufw.service"}, panelUnits...) {
 		waitActive(t, unit)
 	}
 	outsideNetwork(t)
@@ -678,6 +683,7 @@ func afterReboot(t *testing.T, state setupState) {
 		t.Errorf("login page after the reboot: %d", a.status)
 	}
 	checkOpenPorts(t)
+	wantMariaDB(t)
 	checkLoginOverSSH(t, state.Key)
 	wantSetUpMachine(t, "after the restart")
 	eventually(t, "fail2ban has all jails", func() bool {
@@ -820,14 +826,6 @@ func checkOpenPorts(t *testing.T) {
 	rules := output(t, "/usr/sbin/ufw", "show", "added")
 	if n := strings.Count(rules, "\nufw "); n != 4 {
 		t.Errorf("%d firewall rules, want 4:\n%s", n, rules)
-	}
-	if n := sql(t, "SELECT @@max_connections"); n != "400" {
-		t.Errorf("max_connections = %s", n)
-	}
-	for _, line := range strings.Split(output(t, "/usr/bin/ss", "-Hltn", "sport = :3306"), "\n") {
-		if line != "" && !strings.Contains(line, "127.0.0.1:3306") {
-			t.Errorf("MariaDB listens at %s", line)
-		}
 	}
 }
 
@@ -1005,19 +1003,22 @@ func checkInstalledServices(t *testing.T) {
 	if list, err := call[api.PHPList](t, api.OpPHPList, struct{}{}); err != nil || fmt.Sprint(list.Versions) != "["+setupPHP+"]" {
 		t.Errorf("php.list = %v, %v", list.Versions, err)
 	}
-	for _, name := range []string{"nginx", "mariadb-server", "php" + setupPHP + "-fpm", "certbot", "restic", "cron", "unattended-upgrades"} {
+	for _, name := range []string{"nginx", "php" + setupPHP + "-fpm", "certbot", "restic", "cron", "unattended-upgrades"} {
 		if version(t, name) == "" {
 			t.Errorf("%s is not installed", name)
 		}
 	}
+	if version(t, "mariadb-server") != "" || exists(apt.MariaDB.Files()[0])() {
+		t.Error("the setup has installed a database server")
+	}
 	// Nothing else came along that listens, such as a mail server.
 	for line := range strings.Lines(output(t, "/usr/bin/ss", "-Hltnp")) {
-		if !regexp.MustCompile(`"(sshd|nginx|mariadbd|systemd-resolve|systemd)"`).MatchString(line) {
+		if !regexp.MustCompile(`"(sshd|nginx|systemd-resolve|systemd)"`).MatchString(line) {
 			t.Errorf("something else listens: %s", line)
 		}
 	}
 	debug := unattendedUpgrade(t, "--dry-run", "--debug")
-	for _, origin := range []string{"origin=Debian,codename=trixie-security", "site=packages.sury.org", "site=nginx.org", "site=dlm.mariadb.com"} {
+	for _, origin := range []string{"origin=Debian,codename=trixie-security", "site=packages.sury.org", "site=nginx.org"} {
 		_, allowed, _ := strings.Cut(debug, "Allowed origins are: ")
 		if allowed, _, _ = strings.Cut(allowed, "\n"); !strings.Contains(strings.ReplaceAll(allowed, "${distro_codename}", "trixie"), origin) {
 			t.Errorf("unattended-upgrades does not cover %s: %s", origin, allowed)

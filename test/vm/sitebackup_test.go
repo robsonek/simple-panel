@@ -30,6 +30,7 @@ func TestPackageMailsAboutTheBackupOfASite(t *testing.T) {
 		b.jobSucceeds(t, "a certificate of its own", b.confirm(t, tls.site+"/tls/mode", question, "Browsers then warn about the certificate"))
 	}
 	name := parse(t, ident.ParseDBName, "shop")
+	needMariaDB(t)
 	secret, err := call[api.DBSecret](t, api.OpDBCreate, api.DBCreate{Site: shop.Domain, Name: name, User: name})
 	if err != nil {
 		t.Fatal(err)

@@ -117,7 +117,9 @@ table inet simple_panel {
 	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
 	# the kernel has chosen.
 	chain here {
-		ip daddr 127.0.0.1 tcp dport 3306 accept
+{{- if .MariaDB}}
+		ip daddr 127.0.0.1 tcp dport {{.MariaDB}} accept
+{{- end}}
 		tcp dport { 80, 443 } accept
 		meta l4proto { tcp, udp } meta skuid . th dport @ports accept
 		# A first packet without data may pass, and what follows only if the answer came from the same user.

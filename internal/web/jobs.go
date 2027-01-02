@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 
@@ -41,6 +42,7 @@ type jobView struct {
 	Result   resultPage // once it has ended
 	Step     *nameStep  // that is left once a site has another name
 	Seen     string     // changes whenever there is something new to show
+	Way      string     // see wayBack
 	Fragment bool       // the block replaces an earlier one
 }
 
@@ -75,8 +77,8 @@ var siteJobTabs = map[string]string{
 	api.OpBackupRun: "/backups", api.OpBackupRestore: "/backups", api.OpSiteRestore: "/backups",
 }
 
-// resultOf returns where the result of a job can be seen that has ended.
-func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error) {
+// resultOf returns where the result of a job can be seen that has ended. query is what the address of its page has, see installationPage.
+func (s *server) resultOf(ctx context.Context, job store.Job, query url.Values) (resultPage, error) {
 	none := resultPage{}
 	switch {
 	case slices.Contains(phpOps, job.Op):
@@ -87,6 +89,8 @@ func (s *server) resultOf(ctx context.Context, job store.Job) (resultPage, error
 		return menuPage("/backups"), nil
 	case slices.Contains(serverOps, job.Op):
 		return menuPage("/server"), nil
+	case job.Op == api.OpDBInstall:
+		return s.installedFor(ctx, job, query)
 	case job.Op == api.OpSiteDelete && job.Status == store.JobSucceeded:
 		return menuPage("/sites"), nil
 	}
@@ -194,9 +198,9 @@ func (s *server) jobView(r *http.Request) (jobView, error) {
 	if err != nil {
 		return jobView{}, err
 	}
-	view := jobView{Job: job, Log: log, Seen: fmt.Sprintf("%s-%d", job.Status, len(log))}
+	view := jobView{Job: job, Log: log, Seen: fmt.Sprintf("%s-%d", job.Status, len(log)), Way: wayBack(r.Form)}
 	if !view.Active() {
-		if view.Result, err = s.resultOf(r.Context(), job); err != nil {
+		if view.Result, err = s.resultOf(r.Context(), job, r.Form); err != nil {
 			return jobView{}, err
 		}
 		if view.Step, err = s.stepAfter(r.Context(), job, view.Result.Path); err != nil {

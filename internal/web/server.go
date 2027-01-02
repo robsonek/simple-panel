@@ -164,7 +164,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/access/password", s.setSitePassword, destructive("Set the password of the site"), prepared(s.prepareSitePassword), inForm(s.askSitePasswordAgain))
 	s.handle("POST /sites/{id}/access/password/delete", s.removeSitePassword, destructive("Remove the password of the site"), prepared(s.preparePasswordRemoval))
 	s.handle("GET /sites/{id}/databases", s.siteDatabasesPage)
-	s.handle("POST /sites/{id}/databases", s.createDatabase)
+	s.handle("POST /sites/{id}/databases", s.createDatabase, mayAsk("Install MariaDB"))
 	s.handle("POST /sites/{id}/databases/password", s.resetDatabasePassword, destructive("Set a new password for the database"), prepared(s.prepareDatabasePassword))
 	s.handle("GET /sites/{id}/databases/direct/certificate", s.directCertificate)
 	s.handle("POST /sites/{id}/databases/direct", s.turnOnDirect, destructive("Turn on direct access"), prepared(s.prepareDirect(false)))
@@ -281,6 +281,7 @@ type route struct {
 	wordless    bool     // the answer has no language
 	destructive string   // what the user has to confirm with a code, empty if nothing
 	asks        string   // what he has to confirm without one, empty if nothing
+	mayAsk      []string // what the handler itself asks about in the same way, as installFor does
 	unechoed    []string // fields that the confirmation page must not repeat
 	prepare     prepare
 	askAgain    askAgain
@@ -329,6 +330,9 @@ func destructive(what string, unechoed ...string) routeOption {
 // undone, and gives nobody more than he has. The route needs a prepare, and its question is only confirmed by a request that
 // names it, so nobody confirms another one than he has read.
 func asks(what string) routeOption { return func(rt *route) { rt.asks = what } }
+
+// mayAsk names the questions that the handler of a route asks by itself with confirm, because only its own work shows whether there is one.
+func mayAsk(what ...string) routeOption { return func(rt *route) { rt.mayAsk = what } }
 
 // prepare looks at a request to a destructive route, or to one that asks, before a code is asked for or
 // used up. It returns what exactly will happen, for example to which site, for the

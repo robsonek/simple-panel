@@ -382,7 +382,13 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 			report(true, "after waiting for long, restarting what is safe although "+hold.reason)
 		}
 	}
-	units := []string{mariadbService, nginxService}
+	var units []string
+	if there, err := a.isInstalled(a.mariadbServer()); there {
+		units = append(units, mariadbService)
+	} else if err != nil {
+		report(true, err.Error()) // it goes on with the others
+	}
+	units = append(units, nginxService)
 	for _, pattern := range []string{"sp-fpm-*.service", "sp-redis-*.service", programUnit("*", "*")} {
 		paths, err := filepath.Glob(a.at(filepath.Join(unitDir, pattern)))
 		if err != nil {
@@ -438,7 +444,7 @@ func (a *Agent) restartOutdated(ctx context.Context, stamp string, hold held, re
 		}
 		run.step(ctx, []outdated{s}, func() {
 			if s.unit == mariadbService {
-				release, what, err := a.holdMariaDB(ctx)
+				release, what, err := a.holdDatabases(ctx)
 				if ctx.Err() != nil {
 					return
 				}
@@ -765,9 +771,6 @@ func (a *Agent) testMariaDB(ctx context.Context) error {
 	}
 	return err
 }
-
-// TestMariaDB is testMariaDB for the setup, before it restarts a MariaDB that runs.
-func TestMariaDB(ctx context.Context, r sysrun.Runner) error { return New(r).testMariaDB(ctx) }
 
 // pluginLibrary is the name of a file, so it can neither be an option nor a path.
 var pluginLibrary = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*\.so$`)

@@ -390,7 +390,7 @@ func TestMarkup(t *testing.T) {
 		return nil, nil
 	})
 	pages["databases"] = p.get(site + "/databases")
-	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "new_name", "!", "new_user", "!")
+	pages["databases, bad name"] = p.post(site+"/databases", "version", p.version(), "kind", "mariadb", "new_name", "!", "new_user", "!")
 	pages["databases, question"] = p.post(site+"/databases/password", "version", p.version(), "name", "shop", "id", "1", "passwords", "0")
 	pages["databases, password"] = p.confirm(pages["databases, question"])
 	open := func() response {
@@ -720,7 +720,7 @@ func TestWhichRoutesNeedACode(t *testing.T) {
 		"POST /sites/{id}/access":                 sometimes, // see accessOpens
 		"POST /sites/{id}/access/password":        always,
 		"POST /sites/{id}/access/password/delete": always,
-		"POST /sites/{id}/databases":              never, // a new and empty one, which nobody reaches from outside
+		"POST /sites/{id}/databases":              never, // a new and empty one, which nobody reaches from outside. It asks before it installs the server for it
 		"POST /sites/{id}/databases/password":     always,
 		"POST /sites/{id}/databases/delete":       always,
 

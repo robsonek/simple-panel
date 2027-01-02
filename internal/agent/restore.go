@@ -672,8 +672,18 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	if _, err := a.checkDatabaseNames(ctx, record.Databases, o.Site); err != nil {
 		return err
 	}
-	if err := a.needForRestore(o, record, snap); err != nil {
+	servers, err := a.missingServers(record.Databases)
+	if err != nil {
 		return err
+	}
+	if err := a.needForRestore(o, record, snap, len(servers)); err != nil {
+		return err
+	}
+	for _, s := range servers {
+		p("The databases in the backup need " + s.name() + ", which is not on this server yet")
+		if err := a.installServer(ctx, s, p); err != nil {
+			return rpc.Failed("nothing was restored, because the databases of the site need "+s.name()+": "+plain(err), err)
+		}
 	}
 	if exists && !o.WithoutBackup {
 		p("Making a backup of the site as it is now")
@@ -748,8 +758,23 @@ func (a *Agent) checkRestorable(ctx context.Context, domain ident.Domain) error 
 	return nil
 }
 
-// needForRestore refuses to begin if the disks have too little space.
-func (a *Agent) needForRestore(o RestoreOptions, record *siteRecord, snap snapshot) error {
+// missingServers returns the servers that these databases need and that are not installed.
+func (a *Agent) missingServers(wanted []databaseRecord) (missing []databaseServer, err error) {
+	for _, s := range a.databaseServers() {
+		if !slices.ContainsFunc(wanted, func(db databaseRecord) bool { return db.Kind == s.kind }) {
+			continue
+		}
+		if there, err := a.isInstalled(s); err != nil {
+			return nil, err
+		} else if !there {
+			missing = append(missing, s)
+		}
+	}
+	return missing, nil
+}
+
+// needForRestore refuses to begin if the disks have too little space. servers is how many are installed for it.
+func (a *Agent) needForRestore(o RestoreOptions, record *siteRecord, snap snapshot, servers int) error {
 	files, dumps := roomOf(record, snap)
 	if o.Files {
 		if err := a.needSpace(webDir, files); err != nil {
@@ -758,7 +783,7 @@ func (a *Agent) needForRestore(o RestoreOptions, record *siteRecord, snap snapsh
 	}
 	if len(record.Databases) > 0 {
 		// Indexes take space as well. The old data stays until the end.
-		return a.needSpace("/var/lib", 2*dumps)
+		return a.needSpace("/var/lib", 2*dumps+uint64(servers)*serverRoom)
 	}
 	return nil
 }
@@ -780,9 +805,9 @@ func (a *Agent) passwordsOf(before []databaseRecord, site ident.Domain) (changes
 		return nil, nil, err
 	}
 	for _, db := range before {
-		if now, ok := dbs.Databases[db.Name.String()]; ok && now.Site == site && now.User == db.User && now.Complete {
-			changes = append(changes, &restoredDatabase{Name: db.Name, User: db.User, Hash: db.Hash, PasswordOnly: true})
-			needed = append(needed, reservedDatabase{db.Name, db.User, now.ID})
+		if now, ok := dbs.Databases[db.Name.String()]; ok && now.Site == site && now.User == db.User && now.Kind == db.Kind && now.Complete {
+			changes = append(changes, &restoredDatabase{Name: db.Name, User: db.User, Kind: db.Kind, Hash: db.Hash, PasswordOnly: true})
+			needed = append(needed, reservedDatabase{db.Name, db.User, db.Kind, now.ID})
 		}
 	}
 	return changes, needed, nil

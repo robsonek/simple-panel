@@ -27,6 +27,10 @@ type host struct {
 	root string
 	said []string
 	look func() // after each call of ufw
+
+	loading bool     // another ufw has loaded the rules for IPv4, and not yet those for IPv6
+	loadsAt int      // at which question to the kernel it begins with that
+	asked   []string // what ufw was told
 }
 
 func newHost(t *testing.T, rules ...string) *host {
@@ -38,6 +42,8 @@ func newHost(t *testing.T, rules ...string) *host {
 func (h *host) Run(_ context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 	switch c.Path {
 	case Program:
+		h.loading = false // it waits for the other one
+		h.asked = append(h.asked, strings.Join(c.Args, " "))
 		defer func() { h.Write(h.t, h.root); h.look() }()
 		out, err := h.Ufw.Run(c.Args)
 		if err != nil {
@@ -45,6 +51,15 @@ func (h *host) Run(_ context.Context, c sysrun.Cmd) (sysrun.Result, error) {
 		}
 		return sysrun.Result{Stdout: out}, nil
 	case "/usr/sbin/iptables", "/usr/sbin/ip6tables":
+		if h.loadsAt--; h.loadsAt == 0 {
+			h.loading = true
+		}
+		if h.loading && c.Args[1] == "INPUT" {
+			return sysrun.Result{Stdout: "-P INPUT ACCEPT\n"}, nil
+		}
+		if !h.HasChain(c.Args[1]) || h.loading && c.Args[1] == "ufw6-user-input" {
+			return sysrun.Result{Stderr: firewalltest.NoChain}, errors.New("exit status 1")
+		}
 		return sysrun.Result{Stdout: h.Iptables(c.Path == "/usr/sbin/ip6tables", c.Args[1])}, nil
 	}
 	return sysrun.Result{}, fmt.Errorf("nobody runs %s", c.Path)
@@ -1193,6 +1208,37 @@ func TestTheListForSSHWithoutItsFile(t *testing.T) {
 		}
 		if want, there, err := h.server().Read(); err != nil || there || !slices.Equal(want.SSH, tt.read) {
 			t.Errorf("%v is read as %v, %v, %v", tt.wanted, want.SSH, there, err)
+		}
+	}
+}
+
+// "ufw status" can take half a minute on a busy server, so it is only asked if the kernel lacks something. Then another ufw can be loading the
+// rules, and that is no firewall that is off.
+func TestWhetherItIsOn(t *testing.T) {
+	h := newHost(t)
+	for name, tt := range map[string]struct {
+		prepare func()
+		on      bool
+		asked   int
+	}{
+		"on":               {func() {}, true, 0},
+		"without IPv6":     {func() { h.NoIPv6 = true; h.Write(t, h.root) }, true, 0},
+		"it is loading":    {func() { h.loading = true }, true, 1},
+		"it is turned off": {func() { h.On = false }, false, 1},
+	} {
+		h.On, h.NoIPv6, h.loading, h.asked = true, false, false, nil
+		h.Write(t, h.root)
+		tt.prepare()
+		if on, err := h.server().Closes(t.Context()); err != nil || on != tt.on || len(h.asked) != tt.asked {
+			t.Errorf("%s: %v, %v, asked %q", name, on, err, h.asked)
+		}
+	}
+
+	h.On = true
+	for at := range 7 { // it has two questions about the chains, and four about the rules
+		h.loading, h.loadsAt = false, at
+		if on, err := h.server().Closes(t.Context()); err != nil || !on {
+			t.Errorf("another ufw begins at question %d: %v, %v", at, on, err)
 		}
 	}
 }

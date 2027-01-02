@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sshd"
 )
@@ -48,7 +49,7 @@ func MariaDBConfig(root string) ([]byte, error) {
 // that, it is not to: then nobody can change an access either.
 func DatabasesListen(root string) bool {
 	dbs, err := (&Agent{root: root}).loadDatabases()
-	return err == nil && dbs.open()
+	return err == nil && dbs.ofKind(api.MariaDB).open()
 }
 
 // listensOutside reports whether MariaDB listens for other addresses, and refuses if it cannot be restarted for that. confirmed says that
@@ -80,7 +81,7 @@ func outside(listeners []sshd.Listener) bool {
 // restartOutside restarts MariaDB, whose file says that it listens for others, and looks whether it does. The caller has databaseLock.
 func (a *Agent) restartOutside(ctx context.Context, p rpc.Progress) error {
 	p("Restarting MariaDB. For some seconds, no site reaches its database")
-	if err := a.restartTested(ctx, p); err != nil {
+	if err := a.restartServerTested(ctx, a.mariadbServer(), p); err != nil {
 		return err
 	}
 	listeners, err := sshd.Listeners(a.at("/"))
@@ -95,7 +96,7 @@ func (a *Agent) restartOutside(ctx context.Context, p rpc.Progress) error {
 func (a *Agent) closeAgain(ctx context.Context) error {
 	if err := a.noteRemote(ctx, func(dbs databases) {
 		for name, db := range dbs.Databases {
-			if db.Remote.on() {
+			if db.Kind == api.MariaDB && db.Remote.on() {
 				dbs.Databases[name] = db.openTo(nil, db.Remote.ReadOnly)
 			}
 		}

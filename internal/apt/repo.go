@@ -27,6 +27,7 @@ import (
 // Repo is a third-party package repository whose signing keys are pinned.
 type Repo struct {
 	Name       string // names the keyring and source files
+	Program    string // what comes from it, for people. Only those in Wanted have it
 	URI        string // ends in a slash
 	Suite      string // the codename, as in the Release file
 	Components []string
@@ -48,6 +49,9 @@ type Repo struct {
 	// upgrading one would install a second version beside the running one.
 	Unversioned []string
 }
+
+// MariaDBLine is the line of versions of MariaDB, which has a repository of its own.
+const MariaDBLine = "12.3"
 
 // The upstream repositories, for Debian 13.
 var (
@@ -75,7 +79,8 @@ var (
 	}
 	MariaDB = Repo{
 		Name:       "mariadb",
-		URI:        "https://dlm.mariadb.com/repo/mariadb-server/12.3/repo/debian/",
+		Program:    "MariaDB",
+		URI:        "https://dlm.mariadb.com/repo/mariadb-server/" + MariaDBLine + "/repo/debian/",
 		Suite:      "trixie",
 		Components: []string{"main"},
 		KeyURL:     "https://mariadb.org/mariadb_release_signing_key.asc",
@@ -124,6 +129,9 @@ func (r Repo) sourcePath() string {
 func (r Repo) preferencesPath() string {
 	return filepath.Join(preferencesDir, "simple-panel-"+r.Name+".pref")
 }
+
+// Files are those by which a server has the repository, or something of it.
+func (r Repo) Files() []string { return []string{r.sourcePath(), r.preferencesPath()} }
 
 // preferences is the apt_preferences file that keeps the repository to its
 // Packages, or nil if it has none. A record that names packages wins over the

@@ -51,24 +51,25 @@ func freeName(base string, taken []string) string {
 
 // databasesTab is the data of the Databases tab.
 type databasesTab struct {
-	Rows                         []databaseRow
-	Unlisted                     texts.Text // why the databases are not known, or nil
-	Silent                       bool       // see api.DBList
-	Certificate                  string     // see api.DBList
-	CertificateLater             bool       // see api.DBList
-	Connections, NextConnections int        // see api.DBList
-	Name, User                   string     // of the database to create
-	Errors                       map[string]texts.Text
-	Secret                       *dbSecret      // that was just made, shown this once
-	Deletable                    []api.Database // without those of a deletion that waits
-	DeleteName                   string         // chosen to be deleted
-	DeleteError                  texts.Text     // about the name that confirms a deletion, or nil
-	Locked                       texts.Text     // why the forms cannot be used, see lockReason
-	Target                       sshTarget      // for programs that come through SSH
-	Way                          sshTab         // what the tab SSH says about who can log in
-	Direct                       []directRow    // see direct.go
-	DirectForm                   directForm     // that was sent and cannot be done, or empty
-	Address                      string         // of the user, see usualNetwork
+	Rows             []databaseRow
+	Unlisted         texts.Text // why the databases are not known, or nil
+	Kinds            []kindView
+	Certificate      string           // see api.DBList
+	CertificateLater bool             // see api.DBList
+	Kind             api.DatabaseKind // of the database to create, as the next two
+	Name, User       string
+	Filled           bool // somebody has chosen these three before, see fromAddress
+	Errors           map[string]texts.Text
+	Secret           *dbSecret      // that was just made, shown this once
+	Deletable        []api.Database // without those of a deletion that waits
+	DeleteName       string         // chosen to be deleted
+	DeleteError      texts.Text     // about the name that confirms a deletion, or nil
+	Locked           texts.Text     // why the forms cannot be used, see lockReason
+	Target           sshTarget      // for programs that come through SSH
+	Way              sshTab         // what the tab SSH says about who can log in
+	Direct           []directRow    // see direct.go
+	DirectForm       directForm     // that was sent and cannot be done, or empty
+	Address          string         // of the user, see usualNetwork
 }
 
 // NoKey reports whether the site certainly has no key, neither in the panel nor on the server.
@@ -86,6 +87,26 @@ func (t databasesTab) Usable() (rows []databaseRow) {
 		}
 	}
 	return rows
+}
+
+// ThroughSSH reports whether there is or can be something to reach through SSH.
+func (t databasesTab) ThroughSSH() bool {
+	return !slices.ContainsFunc(t.Kinds, func(k kindView) bool { return k.Absent })
+}
+
+// Adding reports whether the form for a new database is unfolded: if there is nothing else to do, or something about it to read.
+func (t databasesTab) Adding() bool {
+	return t.Errors != nil || t.Filled || len(t.Rows) == 0 && t.Unlisted == nil || slices.ContainsFunc(t.Kinds, func(k kindView) bool { return k.Failed != 0 })
+}
+
+// Connections says how many connections each user can have at once, or returns nil if there is none.
+func (t databasesTab) Connections() texts.Text {
+	for _, k := range t.Kinds {
+		if k.Has && k.Connections > 0 {
+			return texts.Of("sites_databases.connections", "n", k.Connections)
+		}
+	}
+	return nil
 }
 
 // Full reports whether the agent would refuse another database.
@@ -121,11 +142,16 @@ func (r databaseRow) States() (states []statusLabel) {
 // dbSecret is a new password together with what it is for.
 type dbSecret struct {
 	Title                texts.Text
+	Kind                 api.DatabaseKind
 	Name, User, Password string
 
 	Direct bool  // it is for direct access
 	Job    int64 // that turns this on, or 0
 }
+
+// Host and Port are where a program of the site finds the database.
+func (d dbSecret) Host() string { return hostOf(d.Kind) }
+func (d dbSecret) Port() string { return portOf(d.Kind) }
 
 // databasesOf asks the agent which databases a site has.
 func (s *server) databasesOf(ctx context.Context, site store.Site) (api.DBList, error) {
@@ -198,9 +224,12 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 			tab.Deletable = append(tab.Deletable, row.Database)
 		}
 	}
-	if tab.Errors == nil {
-		tab.Name = proposeDBName(site.Spec.Name(), namesOf(list.Databases))
-		tab.User = tab.Name
+	if taken := namesOf(list.Databases); tab.Errors == nil && (!tab.Filled || slices.Contains(taken, tab.Name)) {
+		tab.Name = proposeDBName(site.Spec.Name(), taken)
+		tab.User, tab.Filled = tab.Name, false
+	}
+	if err := s.fillInstallations(r.Context(), site, tab.Kinds); err != nil {
+		return err
 	}
 	tab.Locked = s.lockReason(r.Context(), site)
 	keys, err := s.Store.SSHKeys(r.Context(), site.ID)
@@ -225,7 +254,7 @@ func (s *server) askDatabases(ctx context.Context, site store.Site, tab *databas
 		return list, err
 	}
 	list, silent := s.databasesOf(ctx, site)
-	tab.Silent, tab.Connections, tab.NextConnections = list.Silent, list.Connections, list.NextConnections
+	tab.Kinds = kindsOf(list)
 	tab.Certificate, tab.CertificateLater = list.Certificate, list.CertificateLater
 	if silent != nil {
 		tab.Unlisted = texts.Of("sites_databases.unlisted", "reason", aboutAgent(silent))
@@ -239,7 +268,9 @@ func (s *server) siteDatabasesPage(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	return s.renderDatabases(w, r, http.StatusOK, site, nil, databasesTab{})
+	tab := databasesTab{}
+	tab.fromAddress(r)
+	return s.renderDatabases(w, r, http.StatusOK, site, nil, tab)
 }
 
 // refuseDatabaseForm answers a form of the tab that cannot be used now. It
@@ -247,11 +278,11 @@ func (s *server) siteDatabasesPage(w http.ResponseWriter, r *http.Request) error
 func (s *server) refuseDatabaseForm(w http.ResponseWriter, r *http.Request, site store.Site) (refused bool, err error) {
 	switch {
 	case versionOf(r) != site.Version():
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_changed_meanwhile"), typedDatabase(r))
 	case site.Status() == store.SiteWorking:
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_done"), databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, texts.Of("common.site_busy_nothing_done"), typedDatabase(r))
 	case s.lockReason(r.Context(), site) != nil:
-		return true, s.renderDatabases(w, r, http.StatusConflict, site, nil, databasesTab{})
+		return true, s.renderDatabases(w, r, http.StatusConflict, site, nil, typedDatabase(r))
 	}
 	return false, nil
 }
@@ -264,20 +295,28 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	if refused, err := s.refuseDatabaseForm(w, r, site); refused || err != nil {
 		return err
 	}
-	tab := databasesTab{Name: strings.TrimSpace(r.PostForm.Get("new_name")), User: strings.TrimSpace(r.PostForm.Get("new_user")), Errors: map[string]texts.Text{}}
-	name, err := ident.ParseDBName(tab.Name)
-	if err != nil {
-		tab.Errors["new_name"] = ruleText(err)
+	tab := typedDatabase(r)
+	if !tab.Filled {
+		return &statusError{http.StatusBadRequest, texts.Of("sites_databases.no_kind")}
 	}
-	user, err := ident.ParseDBName(tab.User)
-	if err != nil {
-		tab.Errors["new_user"] = ruleText(err)
+	kind := tab.Kind
+	tab.Errors = map[string]texts.Text{}
+	parse := func(field, typed string) ident.DBName {
+		name, err := ident.ParseDBName(typed)
+		if err != nil {
+			tab.Errors[field] = ruleText(err)
+		}
+		return name
 	}
+	name, user := parse("new_name", tab.Name), parse("new_user", tab.User)
 	if len(tab.Errors) > 0 {
 		return s.renderDatabases(w, r, http.StatusUnprocessableEntity, site, nil, tab)
 	}
-	req := api.DBCreate{Site: site.Spec.Domain, Name: name, User: user}
+	req := api.DBCreate{Site: site.Spec.Domain, Name: name, User: user, Kind: kind}
 	password, status, problem := s.secretFromAgent(r, api.OpDBCreate, site, name, req, texts.Of("sites_databases.maybe_created"))
+	if problem.NoServer {
+		return s.installFor(w, r, site, req)
+	}
 	if problem.Text != nil {
 		// What the agent says about a name that is taken belongs at its field.
 		for _, f := range []struct{ field, what, name string }{
@@ -291,10 +330,10 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 				return s.renderDatabases(w, r, status, site, nil, tab)
 			}
 		}
-		return s.renderDatabases(w, r, status, site, problem.Text, databasesTab{})
+		return s.renderDatabases(w, r, status, site, problem.Text, typedDatabase(r))
 	}
 	return s.renderDatabases(w, r, http.StatusOK, site, nil, databasesTab{
-		Secret: &dbSecret{Title: texts.Of("sites_databases.created"), Name: name.String(), User: user.String(), Password: password},
+		Secret: &dbSecret{Title: texts.Of("sites_databases.created"), Kind: kind, Name: name.String(), User: user.String(), Password: password},
 	})
 }
 
@@ -362,16 +401,16 @@ func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return nil, false, err
 	}
-	domain, name, user := req.site.Spec.Name(), req.db.Name, req.db.User
+	domain, name, user, server := req.site.Spec.Name(), req.db.Name, req.db.User, req.db.Kind.String()
 	if req.db.Missing || req.db.Unfinished {
-		return texts.Of("sites_databases.ask_empty", "name", name, "site", domain, "user", user), true, nil
+		return texts.Of("sites_databases.ask_empty", "name", name, "site", domain, "user", user, "server", server), true, nil
 	}
 	lines := []texts.Text{
 		texts.Of("sites_databases.ask_password", "user", user, "name", name, "site", domain),
 		texts.Of("sites_databases.ask_cut_off"),
 	}
 	if req.list.Silent {
-		lines = append(lines, texts.Of("sites_databases.ask_silent"))
+		lines = append(lines, texts.Of("sites_databases.ask_silent", "server", server))
 	}
 	return texts.Lines(lines...), true, nil
 }
@@ -391,19 +430,20 @@ func (s *server) resetDatabasePassword(w http.ResponseWriter, r *http.Request) e
 		return s.renderDatabases(w, r, status, site, problem.Text, databasesTab{})
 	}
 	return s.renderDatabases(w, r, http.StatusOK, site, nil, databasesTab{
-		Secret: &dbSecret{Title: texts.Of("sites_databases.changed"), Name: db.Name.String(), User: db.User.String(), Password: password},
+		Secret: &dbSecret{Title: texts.Of("sites_databases.changed"), Kind: db.Kind, Name: db.Name.String(), User: db.User.String(), Password: password},
 	})
 }
 
 // secretProblem says why there is no password. Text is nil if there is one.
 type secretProblem struct {
-	Text  texts.Text
-	Agent string // what the agent has said, if the text is that
+	Text     texts.Text
+	Agent    string // what the agent has said, if the text is that
+	NoServer bool   // the request is fine, but the server for it is not installed
 }
 
 func fromAgent(message string) secretProblem {
 	message = sentence(errors.New(message))
-	return secretProblem{texts.OnlyEnglish(message), message}
+	return secretProblem{Text: texts.OnlyEnglish(message), Agent: message}
 }
 
 // secretFromAgent runs an operation that returns a password and records it. The
@@ -426,6 +466,8 @@ func (s *server) secretFromAgent(r *http.Request, op string, site store.Site, na
 	case errors.As(err, &reported) && reported.Code == rpc.CodeNotStarted:
 		result, status, problem = "agent busy", http.StatusServiceUnavailable,
 			secretProblem{Text: texts.Of("sites_databases.server_busy")}
+	case errors.As(err, &reported) && reported.Code == rpc.CodeNoServer: // as usual before the first one, and followed by a question
+		return "", http.StatusConflict, secretProblem{Text: texts.OnlyEnglish(reported.Message), NoServer: true}
 	case errors.As(err, &reported) && (reported.Code == rpc.CodeConflict || reported.Code == rpc.CodeInvalid):
 		result, status, problem = "refused", http.StatusConflict, fromAgent(reported.Message)
 	case errors.As(err, &reported):

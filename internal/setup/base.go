@@ -5,20 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/robsonek/simple-panel/internal/agent"
 	"github.com/robsonek/simple-panel/internal/apt"
 	"github.com/robsonek/simple-panel/internal/ident"
-	"github.com/robsonek/simple-panel/internal/sshd"
-)
-
-const (
-	mariadbConf   = agent.MariaDBConf
-	mariadbDropIn = "/etc/systemd/system/mariadb.service.d/simple-panel.conf"
 )
 
 // repositories are those of upstream projects that every server gets packages from.
@@ -36,41 +28,52 @@ func (s *Setup) repositories(ctx context.Context) error {
 			return err
 		}
 	}
-	redis, err := s.hasRedis()
-	if err != nil || !redis {
-		return err
-	}
-	run, err := s.forPackages(ctx, s.run)
+	wanted, err := s.wantedRepos()
 	if err != nil {
 		return err
 	}
-	// Nothing of the setup needs it, and without it the instances of the sites go on.
-	if err := s.ensureRepo(ctx, run, apt.Redis, s.note); ctx.Err() != nil {
-		return ctx.Err()
-	} else if err != nil {
-		s.note("Warning: the package repository of Redis cannot be used, so there are no updates of it: " + err.Error())
+	for _, repo := range wanted {
+		run, err := s.forPackages(ctx, s.run)
+		if err != nil {
+			return err
+		}
+		// Nothing of the setup needs it, and without it what sites have from there goes on.
+		if err := s.ensureRepo(ctx, run, repo, s.note); ctx.Err() != nil {
+			return ctx.Err()
+		} else if err != nil {
+			s.note("Warning: the package repository of " + repo.Program + " cannot be used, so there are no updates of it: " + err.Error())
+		}
 	}
 	return nil
 }
 
-// hasRedis reports whether the agent has added the repository of Redis, which it does with the first site
-// that wants an instance.
-func (s *Setup) hasRedis() (bool, error) {
-	source, err := s.exists(apt.RedisSource)
-	if err != nil || source {
-		return source, err
+// wantedRepos returns those of apt.Wanted that the server has, or something of them, and those of its database servers. The
+// agent adds each with the first site that wants what is there.
+func (s *Setup) wantedRepos() (repos []apt.Repo, err error) {
+	servers, _ := s.servers(s.run) // what is not known, databases and resultServers say
+	for _, repo := range apt.Wanted {
+		if slices.ContainsFunc(servers, func(server agent.DatabaseServer) bool { return server.Kind.Source() == repo.Name }) {
+			repos = append(repos, repo)
+			continue
+		}
+		for _, path := range repo.Files() {
+			there, err := s.exists(path)
+			if err != nil {
+				return nil, err
+			}
+			if there {
+				repos = append(repos, repo)
+				break
+			}
+		}
 	}
-	return s.exists(apt.RedisPreferences)
+	return repos, nil
 }
 
 // upstream returns the repositories of others that the server has.
 func (s *Setup) upstream() ([]apt.Repo, error) {
-	repos := slices.Clone(repositories)
-	redis, err := s.hasRedis()
-	if redis {
-		repos = append(repos, apt.Redis)
-	}
-	return repos, err
+	wanted, err := s.wantedRepos()
+	return append(slices.Clone(repositories), wanted...), err
 }
 
 func (s *Setup) packages(ctx context.Context, names ...string) error {
@@ -203,77 +206,9 @@ func (s *Setup) repairPHP(ctx context.Context) error {
 	return nil
 }
 
-func (s *Setup) mariadb(ctx context.Context) error {
-	// Before the installation, so that the server never listens elsewhere.
-	if err := os.MkdirAll(s.at("/etc/mysql/mariadb.conf.d"), 0o755); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(s.at(filepath.Dir(mariadbDropIn)), 0o755); err != nil {
-		return err
-	}
-	var due bool
-	if err := s.exclusively(ctx, s.run, func() error { // the agent can have it listen for others at any moment
-		certificate, gid, err := agent.WantedMariaDBCertificate(s.root)
-		if err == nil && certificate != nil {
-			_, err = s.ensure(agent.MariaDBCertificate, certificate, 0o640, gid)
-		}
-		if err != nil {
-			return err
-		}
-		config, err := agent.MariaDBConfig(s.root)
-		if err == nil {
-			due, err = s.put("mariadb", map[string][]byte{mariadbConf: config, mariadbDropIn: agent.MariaDBDropIn()})
-		}
-		return err
-	}); err != nil {
-		return err
-	}
-	if err := s.packages(ctx, "mariadb-server"); err != nil {
-		return err
-	}
-	if err := s.keep(ctx, mariadbUnit); err != nil {
-		return err
-	}
-	if due {
-		if _, err := s.command(ctx, systemctl, "daemon-reload"); err != nil {
-			return err
-		}
-		if err := s.spareMariaDB(ctx, s.run, func() error {
-			if err := agent.TestMariaDB(ctx, s.run); err != nil {
-				return fmt.Errorf("MariaDB was not restarted and goes on as before, because it would not start again: %w", err)
-			}
-			return s.restart(ctx, mariadbUnit)
-		}); err != nil {
-			return err
-		}
-	}
-	if err := s.askMariaDB(ctx); err != nil {
-		return err
-	}
-	return s.done("mariadb")
-}
-
-// askMariaDB finds out if the server answers.
-func (s *Setup) askMariaDB(ctx context.Context) error {
-	_, err := s.command(ctx, "/usr/bin/mariadb-admin", "ping")
-	return err
-}
-
-func (s *Setup) onlyLocalMariaDB() error {
-	if agent.DatabasesListen(s.root) { // somebody has opened one
-		return nil
-	}
-	sockets, err := sshd.Listeners(s.root)
-	if err != nil {
-		return err
-	}
-	for _, socket := range sockets {
-		if socket.Port == 3306 && socket.Address != sshd.Loopback {
-			return fmt.Errorf("MariaDB listens at more than 127.0.0.1, although %s says otherwise. It reads that only at its start: if a database was open to other addresses until lately, its next restart ends this", mariadbConf)
-		}
-	}
-	return nil
-}
+// databases looks after the database servers that are here. None comes with the setup: the agent installs each one with the
+// first database that is wanted on it.
+func (s *Setup) databases(ctx context.Context) error { return s.keepServers(ctx, s.run, s.note) }
 
 // backups makes the repository on this server and has the timer start the backups. The
 // recovery key is shown at the end, like the other secrets, but unlike them it is stored,

@@ -102,7 +102,7 @@ func TestWhatTheOwnerLeavesOut(t *testing.T) {
 }
 
 func TestManualModeLeavesOneRepositoryOut(t *testing.T) {
-	got := string(RenderAutomatic(Upstream, []string{"sury", "nginx"}))
+	got := string(RenderAutomatic([]Repo{Sury, Nginx, MariaDB}, []string{"sury", "nginx"}))
 	if strings.Contains(got, "origin=nginx") || strings.Contains(got, "origin=deb.sury.org") || !strings.Contains(got, "origin=MariaDB") {
 		t.Errorf("%s", got)
 	}

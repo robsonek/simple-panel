@@ -288,7 +288,7 @@ func TestPHPAfterAnInstallationThatWasCutOff(t *testing.T) {
 		t.Errorf("updates that nobody has chosen: %v, %q", err, f.did)
 	}
 	// A backup has begun after the look at the packages.
-	f.unfinished = fmt.Errorf("finish: %w", mariaDBNeeded{"a backup is running"})
+	f.unfinished = fmt.Errorf("finish: %w", databaseNeeded{"a backup is running"})
 	_, err := s.installPHP(t.Context(), phpVersion(t, "8.5"), quiet)
 	wantError(t, err, rpc.CodeConflict, "PHP 8.5 was not repaired completely, because MariaDB is needed right now: a backup is running")
 	f.unfinished, f.did = nil, nil

@@ -151,6 +151,10 @@ func TestPackageStatusWithBackups(t *testing.T) {
 	if !slices.Contains(first.keys(), "backup-no-remote") || !slices.Contains(first.recommended(), "ssh-passwords") {
 		t.Errorf("a new server: %q, recommended %q", first.keys(), first.recommended())
 	}
+	if strings.Contains(strings.ToLower(first.out), "mariadb") {
+		t.Errorf("nobody has wanted MariaDB:\n%s", first.out)
+	}
+	needMariaDB(t)
 	mustRun(t, s3Setup()...)
 	mustRun(t, "backup", "run")
 	sshAccepts(t, "no")

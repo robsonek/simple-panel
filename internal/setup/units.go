@@ -23,7 +23,6 @@ type service struct {
 
 var (
 	nginxUnit    = service{unit: "nginx.service", without: "nobody can reach the panel or a site"}
-	mariadbUnit  = service{unit: "mariadb.service", without: "sites have no database"}
 	fail2banUnit = service{unit: "fail2ban.service", without: "nobody is blocked who guesses passwords"}
 	cronUnit     = service{unit: "cron.service", without: "no cron job runs"}
 	ufwUnit      = service{unit: "ufw.service", without: "every port is open after the next start of the system", once: true}
@@ -95,7 +94,16 @@ func (s *Setup) kept(ctx context.Context) ([]service, error) {
 	} else if !off {
 		mails = append(mails, backupTimer)
 	}
-	return slices.Concat([]service{sshUnit, ufwUnit, fail2banUnit, nginxUnit, networkUnit, mariadbUnit}, toolUnits, updateTimers, panelUnits, mails), nil
+	return slices.Concat([]service{sshUnit, ufwUnit, fail2banUnit, nginxUnit, networkUnit}, s.serverUnits(), toolUnits, updateTimers, panelUnits, mails), nil
+}
+
+// serverUnits are those of the database servers that the agent has installed.
+func (s *Setup) serverUnits() (units []service) {
+	servers, _ := s.servers(s.run) // what is not known, databases and resultServers say
+	for _, server := range servers {
+		units = append(units, service{unit: server.Unit, without: "no site reaches its databases in " + server.Kind.String()})
+	}
+	return units
 }
 
 // unitState is what systemd says about a unit.

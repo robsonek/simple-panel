@@ -143,7 +143,7 @@ func (a *Agent) finishFirst(ctx context.Context, what string, cut func() (bool, 
 		slog.Warn("packages other than those of "+what+" are only half installed", "error", err)
 		return nil
 	}
-	if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+	if needed, ok := errors.AsType[databaseNeeded](err); ok { // by now
 		return rpc.Conflict(what + " was not repaired completely, " + needed.because())
 	}
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
@@ -154,7 +154,7 @@ func (a *Agent) finishFirst(ctx context.Context, what string, cut func() (bool, 
 
 func (a *Agent) ensureSury(ctx context.Context, runner apt.Runner, p rpc.Progress) error {
 	err := a.ensureRepo(ctx, runner, apt.Sury, p)
-	if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+	if needed, ok := errors.AsType[databaseNeeded](err); ok { // by now
 		return rpc.Conflict("The package repository of PHP is not set up, " + needed.because())
 	}
 	if err != nil {
@@ -168,7 +168,7 @@ func notInstalled(what string, err error) error {
 	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
 		return rpc.Conflict(what + " was not installed, because apt also needs this for it: " + versions(more.Updates) + ". Install the updates on the page Server first, or finish there what was cut off, and then try this again")
 	}
-	if needed, ok := errors.AsType[mariaDBNeeded](err); ok { // by now
+	if needed, ok := errors.AsType[databaseNeeded](err); ok { // by now
 		return rpc.Conflict(what + " was not installed completely, " + needed.because())
 	}
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
@@ -300,7 +300,7 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
 		return struct{}{}, reported
 	}
-	if needed, ok := errors.AsType[mariaDBNeeded](err); ok {
+	if needed, ok := errors.AsType[databaseNeeded](err); ok {
 		return struct{}{}, rpc.Conflict("PHP " + version.String() + " was not removed completely, " + needed.because())
 	}
 	if more, ok := errors.AsType[*apt.MoreNeededError](err); ok {
