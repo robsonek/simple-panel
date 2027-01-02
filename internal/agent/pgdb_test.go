@@ -204,11 +204,11 @@ func TestPostgresThatDoesNotAnswer(t *testing.T) {
 		return list.PostgresSilent && !list.Silent && shop.Size == -1 && !shop.Missing && old.Size >= 0 && !old.Missing
 	})
 	_, err := s.resetDatabasePassword(t.Context(), s.dbReset(t, "a.test", "shop"), quiet)
-	wantCode(t, "a new password", err, rpc.CodeFailed, "does not answer, so nothing was changed. See why on the server: sudo journalctl -u "+unit)
+	wantCode(t, "a new password", err, rpc.CodeFailed, "does not answer, so nothing was changed. Restart it on the page Server")
 	_, err = s.createPG("a.test", "more", "more")
 	wantCode(t, "a creation", err, rpc.CodeFailed, "cannot ask PostgreSQL, so nothing was created")
 	_, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
-	wantCode(t, "a deletion", err, rpc.CodeFailed, "does not answer, so nothing was deleted: it can have databases that the panel does not know")
+	wantCode(t, "a deletion", err, rpc.CodeFailed, "does not answer, so nothing was deleted. Restart it on the page Server")
 	if s.read(databasesPath) != record || p().roles["clerk"].password != password || p().databases["shop"] == nil {
 		t.Error("something was changed")
 	}
@@ -234,7 +234,7 @@ func TestPostgresThatDoesNotAnswer(t *testing.T) {
 	p().databases["shop"].size = -5
 	look("a strange size", func(_ api.DBList, shop, _ api.Database) bool { return shop.Size == -1 && !shop.Missing })
 
-	// It never runs again, and somebody does what the message says.
+	// It never runs again, and somebody does what the documentation says.
 	delete(s.running, unit)
 	s.mustDo(os.Rename(s.at(postgresData(phpSite(t, "a.test").User.String())), s.at("/away")))
 	if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet); err != nil {

@@ -207,7 +207,7 @@ func (a *Agent) provisionPostgres(ctx context.Context, dbs databases, name strin
 		return none, errStillMade
 	}
 	if err != nil {
-		return none, rpc.Failed("PostgreSQL of this site does not answer, so nothing was changed. See why on the server: sudo journalctl -u "+postgresUnit(of.user), err)
+		return none, rpc.Failed("PostgreSQL of this site does not answer, so nothing was changed. Restart it on the page Server, and then try again", err)
 	}
 	if found.database && !found.ours && !db.Complete {
 		return none, rpc.Conflict(fmt.Sprintf("PostgreSQL of this site has a database %s by now that the panel has not made. Delete the one in the panel, which leaves that alone, and take another name", name))
@@ -295,8 +295,8 @@ func (a *Agent) dropPostgres(ctx context.Context, dbs databases, name string) er
 		}
 		strange, err := a.strangeInPostgres(ctx, of, db, name, mine)
 		if err != nil {
-			return rpc.Failed(fmt.Sprintf("PostgreSQL of this site does not answer, so nothing was deleted: it can have databases that the panel does not know. See why on the server: sudo journalctl -u %[1]s. "+
-				"If it never runs again, this has it start without its data: sudo systemctl stop %[1]s; sudo mv %[2]s /root/. Then delete again", postgresUnit(of.user), postgresData(of.user)), err)
+			// It can have databases that the panel does not know.
+			return rpc.Failed("PostgreSQL of this site does not answer, so nothing was deleted. Restart it on the page Server, and then delete the database again", err)
 		}
 		goes = goes && !strange
 	}

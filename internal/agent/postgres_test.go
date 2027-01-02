@@ -204,7 +204,7 @@ func TestDataOfPostgresThatAreMissing(t *testing.T) {
 	delete(s.running, postgresUnit(a.User.String()))
 	s.mustDo(s.remove(data + "/PG_VERSION"))
 	_, err = s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "shop"), quiet)
-	wantCode(t, "damaged data", err, rpc.CodeFailed, "sudo mv "+data+" /root/")
+	wantCode(t, "damaged data", err, rpc.CodeFailed, "nothing was deleted. Restart it on the page Server")
 	if there, _ := s.exists(data); !there {
 		t.Error("they are gone")
 	}
