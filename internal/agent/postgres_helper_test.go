@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -54,20 +55,26 @@ type pgServer struct {
 	loading func(name string) error // as dumping, in an import
 	empty   bool                    // a dump has nothing, and there is no error
 
-	lines   []string // about other addresses, which it goes by
-	listens bool     // for others
-	taken   bool     // another program has the port at the other addresses
-	visits  []pgVisit
-	created int                // roles
-	lost    int                // tables and the like that the panel has deleted
-	ends    int                // how often everybody from outside was to go
-	saved   map[string]*pgRole // the roles before the transaction that has not ended, or nil
+	lines     []string // about other addresses, which it goes by
+	late      []string // that it is going to read, once it has answered waits times
+	waits     int
+	never     bool      // it does not get to that
+	loaded    time.Time // when it has read its files
+	keepsOpen bool      // the kernel does not close connections
+	listens   bool      // for others
+	taken     bool      // another program has the port at the other addresses
+	visits    []pgVisit
+	created   int                // roles
+	lost      int                // tables and the like that the panel has deleted
+	ends      int                // how often everybody from outside was to go
+	saved     map[string]*pgRole // the roles before the transaction that has not ended, or nil
 }
 
 // pgVisit is somebody who is connected from another address.
 type pgVisit struct {
-	role int // pgRole.id
-	from string
+	role    int // pgRole.id
+	from    string
+	signing bool // it has not said yet who it is, so PostgreSQL does not list it
 }
 
 type pgDatabase struct {
@@ -189,16 +196,37 @@ func (f *fakePostgres) handle(s *server, c sysruntest.Call) (res sysrun.Result, 
 			}
 			return sysrun.Result{Stdout: out}, true, nil
 		}
+		if p := f.server(user); p.waits > 0 && !p.never {
+			if p.waits--; p.waits == 0 {
+				p.lines, p.loaded = p.late, s.now()
+			}
+		}
 		out, state := f.server(user).run(s.t, c)
 		if state != "" {
 			return fails(out + "ERROR:  " + state + "\n")
 		}
 		return sysrun.Result{Stdout: out}, true, nil
+	case ssProgram:
+		for user, acct := range s.mustAccounts().Users {
+			if !strings.Contains(c.Args[len(c.Args)-1], fmt.Sprintf(":%d )", acct.UID)) {
+				continue
+			}
+			p := f.server(user)
+			for i, v := range p.visits {
+				res.Stdout += fmt.Sprintf("ESTAB 0 0 198.51.100.1:%d [%s]:%d\n", acct.UID, v.from, 40000+i)
+			}
+			if c.Args[0] == "--kill" && !p.keepsOpen {
+				p.visits = nil
+			}
+		}
+		return res, true, nil
 	case systemctl:
 		unit := c.Args[len(c.Args)-1]
 		if ofPostgres(unit) && strings.HasPrefix(strings.Join(c.Args, " "), "kill --kill-whom=main --signal=HUP ") {
 			if user := strings.TrimSuffix(strings.TrimPrefix(unit, "sp-postgresql-"), ".service"); s.running[unit] {
-				f.server(user).lines, _ = s.linesNow(user)
+				p := f.server(user)
+				p.late, _ = s.linesNow(user)
+				p.waits = 2
 			}
 			return res, true, nil
 		}
@@ -232,6 +260,7 @@ func (f *fakePostgres) handle(s *server, c sysruntest.Call) (res sysrun.Result, 
 		p.starts++
 		p.visits = nil
 		p.lines, _ = s.linesNow(user)
+		p.waits, p.loaded = 0, s.now()
 		conf := s.read(postgresConf(user))
 		p.listens = strings.Contains(conf, "\nlisten_addresses = '*'\n") && !p.taken
 		if certified := strings.Contains(conf, "\nssl = on\n"); certified != strings.Contains(s.read(postgresUnitPath(user)), "\nLoadCredential=certificate:"+postgresTLS(user)+"\n") || p.listens && !certified {
@@ -244,10 +273,16 @@ func (f *fakePostgres) handle(s *server, c sysruntest.Call) (res sysrun.Result, 
 	return res, false, nil
 }
 
-// showListeners writes which of them listen for others.
-func (f *fakePostgres) showListeners(s *server) {
+func (s *server) mustAccounts() accounts {
+	s.t.Helper()
 	accts, err := s.loadAccounts()
 	s.mustDo(err)
+	return accts
+}
+
+// showListeners writes which of them listen for others.
+func (f *fakePostgres) showListeners(s *server) {
+	accts := s.mustAccounts()
 	table, n := "  sl  local_address\n", 0
 	for user, acct := range accts.Users {
 		if s.running[postgresUnit(user)] && f.server(user).listens {
@@ -493,9 +528,16 @@ func (p *pgServer) one(t *testing.T, statement string) (out, state string) {
 		p.roles[names[1]].member = names[0]
 	case pgBecomes.MatchString(statement) && p.roles[names[0]] != nil:
 		p.roles[names[0]].setting = texts[0]
+	case strings.HasPrefix(statement, "SELECT pg_conf_load_time() >= to_timestamp(") && strings.HasSuffix(statement, "/ 1000000.0) AND NOT EXISTS (SELECT FROM pg_hba_file_rules WHERE error IS NOT NULL)"):
+		number, _, _ := strings.Cut(strings.TrimPrefix(statement, "SELECT pg_conf_load_time() >= to_timestamp("), " ")
+		since, err := strconv.ParseInt(number, 10, 64)
+		if err != nil {
+			t.Error(err)
+		}
+		return yes[p.loaded.UnixMicro() >= since] + "\n", ""
 	case statement == endOfOutside:
 		p.ends++
-		p.visits = nil
+		p.visits = slices.DeleteFunc(p.visits, func(v pgVisit) bool { return !v.signing })
 		return "1\n", ""
 	case strings.HasPrefix(statement, "SELECT count(pg_terminate_backend(a.pid)) FROM pg_stat_activity a LEFT JOIN pg_authid r"):
 		gone := p.without()

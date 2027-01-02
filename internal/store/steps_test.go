@@ -87,12 +87,18 @@ func TestSteps(t *testing.T) {
 func TestStepsThatCannotBeDoneChangeNothing(t *testing.T) {
 	for want, c := range map[string]struct {
 		last  string
-		block func(path string) error
+		block func(t *testing.T, path string) error
 	}{
 		fmt.Sprintf("version %d: ", schemaVersion()+2): {last: "INSERT INTO missing VALUES (1);"},
 		"refers to rows that are gone":                 {last: "DELETE FROM jobs WHERE id = 1;"},
-		"there is no copy":                             {block: func(path string) error { return os.Mkdir(path+"-before.tmp", 0o700) }},
-		"systemctl restart simple-panel":               {block: func(path string) error { _, err := LockForPanel(path); return err }},
+		"there is no copy":                             {block: func(_ *testing.T, path string) error { return os.Mkdir(path+"-before.tmp", 0o700) }},
+		"systemctl restart simple-panel": {block: func(t *testing.T, path string) error {
+			release, err := LockForPanel(path)
+			if err == nil { // without it, nothing keeps the file open, and the lock goes at some moment
+				t.Cleanup(release)
+			}
+			return err
+		}},
 	} {
 		t.Run(want, func(t *testing.T) {
 			path, db := from080(t)
@@ -103,7 +109,7 @@ func TestStepsThatCannotBeDoneChangeNothing(t *testing.T) {
 				t.Fatal(err)
 			}
 			if c.block != nil {
-				if err := c.block(path); err != nil {
+				if err := c.block(t, path); err != nil {
 					t.Fatal(err)
 				}
 			}

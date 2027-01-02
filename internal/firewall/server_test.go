@@ -138,6 +138,9 @@ func TestEachPostgresIsOpenForItsOwnAddresses(t *testing.T) {
 	if err := s.save(Wanted{Rules: []api.FirewallRule{rule(t, "20001/tcp", "")}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.Keep(t.Context(), []int{22}); err != nil || !h.LetsIn("192.0.2.1", 20001, "tcp") {
+		t.Fatal(err)
+	}
 	one, two := []netip.Prefix{netip.MustParsePrefix("203.0.113.9/32")}, []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}
 	for _, tt := range []struct {
 		mariadb  []netip.Prefix
@@ -145,6 +148,9 @@ func TestEachPostgresIsOpenForItsOwnAddresses(t *testing.T) {
 	}{{nil, map[int][]netip.Prefix{20001: one, 20002: two}}, {two, map[int][]netip.Prefix{20001: two}}, {one, map[int][]netip.Prefix{20001: nil}}, {nil, nil}} {
 		if err := s.OpenDatabases(t.Context(), tt.mariadb, tt.postgres, []int{22}); err != nil {
 			t.Fatal(err)
+		}
+		if h.LetsIn("192.0.2.1", 20001, "tcp") && len(tt.postgres[20001]) > 0 { // before anybody looks at the whole firewall again
+			t.Errorf("%+v: the rule of the list lets in everybody", tt)
 		}
 		if err := s.Keep(t.Context(), []int{22}); err != nil {
 			t.Fatal(err)

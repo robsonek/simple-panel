@@ -53,7 +53,7 @@ func (m *outsidePG) may(name, password, from string) string {
 func (m *outsidePG) visitPG(name, password string, from ...string) {
 	for _, address := range from {
 		if m.may(name, password, address) != "" {
-			m.p().visits = append(m.p().visits, pgVisit{m.p().roles[api.RemoteUser(name)].id, address})
+			m.p().visits = append(m.p().visits, pgVisit{role: m.p().roles[api.RemoteUser(name)].id, from: address})
 		}
 	}
 }
@@ -483,6 +483,43 @@ func TestHowOftenAListAsksForOtherAddresses(t *testing.T) {
 	}
 	if asked[1] != asked[5] {
 		t.Errorf("programs for a list, by the open databases: %v", asked)
+	}
+}
+
+// Somebody connects without a pause while his address is taken away, and some of his connections have not said yet who they are. PostgreSQL
+// reads its lines a while after it was told to. The port stays open for him, because another database has the same address.
+func TestWhoeverIsSigningInIsOutAsWell(t *testing.T) {
+	s, m := remotePG(t)
+	password := s.mustOpen("shop", pgOffice, pgElsewhere)
+	s.mustOpen("blog", pgElsewhere)
+	comes := func() {
+		if m.may("shop", password, pgElsewhere) != "" {
+			role := m.p().roles["shop-remote"].id
+			m.p().visits = append(m.p().visits, pgVisit{role: role, from: pgElsewhere}, pgVisit{role: role, from: pgElsewhere, signing: true})
+		}
+	}
+	s.before = func(string) { comes() }
+	m.p().before = func(string) error { comes(); return nil }
+	s.mustDo(s.openTo("shop", false, pgOffice))
+	s.mustDo(s.look())
+	if got := m.visitors(); len(got) > 0 {
+		t.Errorf("%d are still connected", len(got))
+	}
+
+	// PostgreSQL does not get to it, or the kernel cannot close a connection: then nobody says that it is done.
+	for name, change := range map[string]func(is bool){"the lines are not read": func(is bool) { m.p().never = is }, "nothing closes a connection": func(is bool) { m.p().keepsOpen = is }} {
+		s.mustDo(s.openTo("shop", false, pgOffice, pgElsewhere))
+		comes()
+		change(true)
+		err := s.openTo("shop", false, pgOffice)
+		if kind, _ := s.unfinished(outsideMarker(m.user)); err == nil || kind != markEnd || s.trouble("shop") != api.RemoteLocked {
+			t.Errorf("%s: %v, %q, and the row says %q", name, err, kind, s.trouble("shop"))
+		}
+		change(false)
+		s.mustDo(s.look())
+		if kind, _ := s.unfinished(outsideMarker(m.user)); kind != "" || len(m.visitors()) > 0 || s.trouble("shop") != "" {
+			t.Errorf("%s, afterwards: %q, %q are connected, and the row says %q", name, kind, m.visitors(), s.trouble("shop"))
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -45,6 +46,88 @@ func closeSilent(t *testing.T, spec api.SiteSpec, name string) {
 	if err != nil {
 		t.Errorf("%s of a PostgreSQL that does not answer is not closed: %v", name, err)
 	}
+}
+
+// slowRelay passes connections from port 5470 on to PostgreSQL, from the address that it is given. It stops each one after its first bytes, which
+// ask for encryption, until the file exists, so PostgreSQL has begun with a connection that has not said yet who it is.
+const slowRelay = `
+import os, socket, sys, threading, time
+def copy(a, b):
+    try:
+        while data := a.recv(65536): b.sendall(data)
+    except OSError: pass
+    for s in (a, b):
+        try: s.shutdown(socket.SHUT_RDWR)
+        except OSError: pass
+def serve(c):
+    s = socket.create_connection((sys.argv[2], int(sys.argv[3])), 10, (sys.argv[1], 0))
+    s.settimeout(None); s.sendall(c.recv(8)); c.sendall(s.recv(1))
+    print("begun", flush=True)
+    while not os.path.exists(sys.argv[4]): time.sleep(0.05)
+    threading.Thread(target=copy, args=(s, c), daemon=True).start(); copy(c, s)
+l = socket.create_server(("127.0.0.1", 5470))
+while True: threading.Thread(target=serve, args=(l.accept()[0],), daemon=True).start()
+`
+
+// checkPostgresSigningIn takes an address away from a database while somebody there connects without a pause, and while another connection of
+// his has begun and not said yet who it is. The port stays open for him, because another database has the same address.
+func checkPostgresSigningIn(t *testing.T, a api.SiteSpec, remote, secret string, set func(name string, readOnly bool, from ...string)) {
+	t.Helper()
+	const goOn, program = "/tmp/sp-go-on", "/tmp/sp-slowly.py"
+	write(t, program, slowRelay)
+	set("shop", false, clientIP(9), clientIP(10))
+	set("blog", false, clientIP(10))
+	said := &lockedBuffer{}
+	relay := exec.Command("/usr/sbin/ip", "netns", "exec", outside, "python3", program, clientIP(10), serverIP, postgresPort(t, a), goOn)
+	relay.Stdout, relay.Stderr = said, said
+	if err := relay.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = relay.Process.Kill(); _ = relay.Wait() }()
+	late := exec.Command("/usr/sbin/ip", "netns", "exec", outside, psql, "-X", "-qAt", "-c", "SELECT 'came in'", "host=127.0.0.1 port=5470 connect_timeout=90 sslmode=require "+remote)
+	late.Env = append(os.Environ(), "PGPASSWORD="+secret)
+	lateSaid := &lockedBuffer{}
+	late.Stdout, late.Stderr = lateSaid, lateSaid
+	within(t, 10*time.Second, "the relay listens", func() bool {
+		return strings.Contains(output(t, "/usr/sbin/ip", "netns", "exec", outside, "ss", "-tlnH"), "127.0.0.1:5470 ")
+	})
+	if err := late.Start(); err != nil {
+		t.Fatal(err)
+	}
+	within(t, 10*time.Second, "a connection has begun", func() bool { return strings.Contains(said.String(), "begun") })
+
+	// Ten of them at once, each again as soon as it has ended.
+	output(t, "/usr/sbin/ip", "-n", outside, "route", "replace", serverIP+"/32", "dev", "sp1", "src", clientIP(10))
+	crowd := exec.Command("/usr/sbin/ip", "netns", "exec", outside, "/bin/bash", "-s", "--", psql, "host="+serverIP+" port="+postgresPort(t, a)+" connect_timeout=5 sslmode=require "+remote)
+	crowd.Stdin = strings.NewReader(`for i in 1 2 3 4 5 6 7 8 9 10; do while :; do "$1" -X -qAt -c "SELECT pg_sleep(600)" "$2" </dev/null 2>/dev/null; done & done; wait`)
+	crowd.Env = append(os.Environ(), "PGPASSWORD="+secret)
+	crowd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := crowd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = syscall.Kill(-crowd.Process.Pid, syscall.SIGKILL); _ = crowd.Wait() }()
+	inside := func() string {
+		return asPostgres(t, a, "SELECT count(*) FROM pg_stat_activity WHERE datname = 'shop' AND client_addr = '"+clientIP(10)+"' AND query LIKE '%pg_sleep%'")
+	}
+	within(t, 20*time.Second, "all of them are connected", func() bool { return inside() == "10" })
+	for range 3 {
+		set("shop", false, clientIP(9))
+		if n := inside(); n != "0" {
+			t.Errorf("%s of an address that was taken away are still connected", n)
+		}
+		time.Sleep(2 * time.Second)
+		if n := inside(); n != "0" {
+			t.Errorf("%s of an address that was taken away have come in again", n)
+		}
+		write(t, goOn, "")
+		_ = late.Wait()
+		if got := lateSaid.String(); strings.Contains(got, "came in") || got == "" {
+			t.Errorf("who had begun before, and says who he is afterwards: %q", got)
+		}
+		set("shop", false, clientIP(9), clientIP(10))
+		within(t, 20*time.Second, "they come in again once they may", func() bool { return inside() == "10" })
+	}
+	set("blog", false)
 }
 
 // What only a real PostgreSQL, systemd, ufw and the kernel show about direct access.
@@ -250,6 +333,10 @@ func TestPostgresFromOutside(t *testing.T) {
 		t.Errorf("the connection from this server has ended: %v", err)
 	}
 	refused("he comes in again", as(clientIP(10), "SELECT 1"))
+
+	password("blog")
+	checkPostgresSigningIn(t, a, remote, secret, set)
+	set("shop", false, clientIP(9))
 
 	// What somebody has changed about the user is put right, and so is what a restore takes away: the database is another one then.
 	asPostgres(t, a, `ALTER ROLE "shop-remote" NOLOGIN`)

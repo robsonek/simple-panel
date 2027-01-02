@@ -14,7 +14,8 @@ description: |
   This package brings the program and its services; "simple-panel setup" installs
   the web server, the database and the firewall.
 # What the program runs, apart from the essential packages (util-linux for
-# setpriv, coreutils, init-system-helpers). kill is in procps, useradd in passwd.
+# setpriv, coreutils, init-system-helpers). kill is in procps, useradd in passwd,
+# ss in iproute2.
 # SSH sessions of sites and backups run in a sandbox of bubblewrap, and the sessions
 # outside of ssh.service because of libpam-systemd. The SSH server is missing here on
 # purpose: the setup installs it after fail2ban, on a Debian without one.
@@ -23,6 +24,7 @@ depends:
   - bubblewrap
   - ca-certificates
   - gpg
+  - iproute2
   - libpam-systemd
   - logrotate
   - passwd
