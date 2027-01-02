@@ -18,7 +18,14 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun/sysruntest"
 )
 
-func init() { postgresPatience, postgresMakes = 200*time.Millisecond, 50*time.Millisecond }
+func init() { postgresPatience, postgresMakes = 200*time.Millisecond, 30*time.Second }
+
+// inAHurry is for a test in which the data of a new PostgreSQL are late. All others wait for them, however slow the computer is.
+func inAHurry(t *testing.T) {
+	before := postgresMakes
+	postgresMakes = 50 * time.Millisecond
+	t.Cleanup(func() { postgresMakes = before })
+}
 
 // fakePostgres imitates the programs of PostgreSQL, as they were tried with 19.0.
 type fakePostgres struct {
