@@ -153,7 +153,8 @@ func endAs(parts []part, stop bool) []part {
 	return parts
 }
 
-// hears returns the sentences of a message, or nil if it is none that the language has.
+// hears returns the sentences of a message, or nil if it is none that the language has. What follows a sentence that ends with a cause
+// belongs to that cause and stays English with it: nobody can tell where the words of another program end, and a site can have chosen them.
 func (l *Language) hears(a fromAgent) (all []heard) {
 	if l.Tag == source || len(a.words) > mostFromAgent || a.within > mostWithin {
 		return nil
@@ -209,32 +210,38 @@ func (l *Language) hear(a fromAgent) (heard, bool) {
 // fit returns the values if the message is this sentence. Each value ends where the next words of the sentence begin for the
 // first time, and the last ones are at the end.
 func (s *sentence) fit(rest string, within int) (pairs []any, ok bool) {
-	found := map[string]string{}
-	take := func(name, text string) bool {
+	var found map[string]string
+	take := func(name, text string, edge bool) bool {
 		if before, twice := found[name]; twice {
 			return before == text
+		}
+		if edge && name != "reason" && hasPlainWord(text) {
+			return false
+		}
+		if found == nil {
+			found = map[string]string{}
 		}
 		found[name] = text
 		value, ok := agentValue(name, text, within)
 		pairs = append(pairs, name, value)
 		return ok
 	}
-	open := "" // the value that has begun
+	open, edge := "", false // the value that has begun, and whether it is the first thing in the sentence
 	for i, p := range s.parts {
 		if p.kind == value {
-			open = p.text
+			open, edge = p.text, i == 0
 			continue
 		}
 		at := strings.Index(rest, p.text)
 		if i == len(s.parts)-1 {
 			at = len(rest) - len(p.text)
 		}
-		if at < 0 || rest[at:at+len(p.text)] != p.text || (open == "") != (at == 0) || open != "" && !take(open, rest[:at]) {
+		if at < 0 || rest[at:at+len(p.text)] != p.text || (open == "") != (at == 0) || open != "" && !take(open, rest[:at], edge) {
 			return nil, false
 		}
 		open, rest = "", rest[at+len(p.text):]
 	}
-	if open != "" && (rest == "" || !take(open, rest)) || open == "" && rest != "" {
+	if open != "" && (rest == "" || !take(open, rest, true)) || open == "" && rest != "" {
 		return nil, false
 	}
 	if n, depends := found["n"]; depends {
@@ -253,7 +260,7 @@ func (s *sentence) fit(rest string, within int) (pairs []any, ok bool) {
 //   - time, or a name that begins with time_, is one as the agent writes it, and is shown like every other one.
 //
 // All others are names, paths, addresses and the like, or several of them with commas. They have no other spaces, so words of
-// a sentence that nobody knows are never taken for one. What can have spaces stands in quotation marks as %q makes them, and keeps
+// a sentence that nobody knows are never taken for one, and no usual word is at an edge of a sentence, see hasPlainWord. What can have spaces stands in quotation marks as %q makes them, and keeps
 // these: it can be a line to copy, and no sign in it ends them.
 func agentValue(name, text string, within int) (value any, ok bool) {
 	kind, _, _ := strings.Cut(name, "_")
@@ -272,6 +279,28 @@ func agentValue(name, text string, within int) (value any, ok bool) {
 	}
 	return text, !strings.ContainsFunc(strings.ReplaceAll(text, ", ", ","), func(r rune) bool { return !unicode.IsGraphic(r) || unicode.IsSpace(r) })
 }
+
+// hasPlainWord reports whether one of several names could be a usual word, such as "Nothing" in "Nothing was changed". Within a sentence
+// its words on both sides tell a name, but at the beginning or the end nothing does, and the translation would say the opposite: that
+// something called Nothing has changed. Paths, units, domains, addresses and versions have other signs than letters and hyphens, and
+// MariaDB has a large letter within it.
+func hasPlainWord(names string) bool {
+	return slices.ContainsFunc(strings.Split(names, ", "), func(name string) bool {
+		name = strings.Trim(name, `.,;:!?'"()`)
+		if slices.Contains(plainNames, name) {
+			return false
+		}
+		for i, r := range name {
+			if i > 0 && unicode.IsUpper(r) || !unicode.IsLetter(r) && !strings.ContainsRune("-'’", r) {
+				return false
+			}
+		}
+		return true
+	})
+}
+
+// plainNames are names of programs that the agent says and that are no usual word.
+var plainNames = []string{"Redis", "nginx", "cron", "certbot"}
 
 // agentTime is how the agent writes a time.
 const agentTime = "2 Jan 2006, 15:04 UTC"

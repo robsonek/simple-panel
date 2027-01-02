@@ -58,7 +58,7 @@ func TestWhatTheAgentSaysIsTranslated(t *testing.T) {
 		// What a page has made of it.
 		"The rules are broken: no.":                       "[no]: to psuje reguły.",
 		"Somebody has removed the rules. They come back.": "Ktoś usunął reguły. Wrócą.",
-		"/x is missing for the user a":                    "użytkownik a nie ma /x", // and not "/x is missing ..."
+		"/x is missing for the user sp_a":                 "użytkownik sp_a nie ma /x", // and not "/x is missing ..."
 		"/a, /b is missing":                               "brakuje /a, /b",
 		// One in another, and words of a program in that.
 		"It is not certain, because the rules are broken: bad {n} <b>. Look again.": "Nie ma pewności, bo [bad {n} <b>]: to psuje reguły. Sprawdź ponownie.",
@@ -71,7 +71,7 @@ func TestWhatTheAgentSaysIsTranslated(t *testing.T) {
 		"There are 1 more names.":                                               "Jest 1 nazwa.",
 		"/a is a link. Put /a on a disk":                                        "/a to dowiązanie. Umieść /a na dysku",
 		`/a has the line "x \"y\" z"`:                                           `w pliku /a jest wiersz "x \"y\" z"`,
-		"the last one is of 2 Jan 2027, 15:04 UTC, from a, b":                   "ostatnia jest z 2 sty 2027, 15:04 UTC, od a, b",
+		"the last one is of 2 Jan 2027, 15:04 UTC, from a.example, b.example":   "ostatnia jest z 2 sty 2027, 15:04 UTC, od a.example, b.example",
 	} {
 		got, err := languages["pl"].HTML(FromAgent(message))
 		shown := strings.NewReplacer(`<span lang="en" dir="ltr">`, "[", "</span>", "]", `<time datetime="2027-01-02T15:04:00Z">`, "", "</time>", "", "&lt;", "<", "&gt;", ">", "&#34;", `"`).Replace(string(got))
@@ -117,6 +117,37 @@ func TestWhatNobodyKnowsStaysEnglish(t *testing.T) {
 	}
 	if FindUnwritten([]byte(FromAgent("x").String())) == "" {
 		t.Error("without {{say}} nobody finds it")
+	}
+}
+
+// A word is no name only because it stands where one could be: the translation would say the opposite.
+func TestAPlainWordIsNoName(t *testing.T) {
+	languages, err := Load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	polish := languages["pl"]
+	for _, message := range []string{
+		"Nothing was changed.", "nothing was changed", "It is missing.", "it is missing", "It does not run.", "Nobody is missing", "(nothing) was changed", "This was changed: x",
+		"They is missing or cannot be used", "/x, nothing was changed", "one-half is missing", "It has no DNS record.", "dpkg has not finished it", "dpkg has not finished curl, nothing", "the data of PostgreSQL are missing in it",
+		"Something would not start again: no", "The site is not on the server yet. Nothing was changed.", "Nothing was changed. Apply the keys again.",
+	} {
+		if got, err := polish.HTML(FromAgent(message)); !strings.HasPrefix(string(got), `<span lang="en"`) || strings.Count(string(got), "<") != 2 || err != nil {
+			t.Errorf("%s: %s, %v", message, got, err)
+		}
+	}
+	// Within a sentence as well.
+	if got, err := polish.Plain(FromAgent("It is not certain what this site reaches in the network, because nothing was changed. Until that is repaired, the site may not start after a restart of the server.")); !strings.Contains(got, "bo nothing was changed.") || err != nil {
+		t.Errorf("%s, %v", got, err)
+	}
+	for message, want := range map[string]string{
+		"/etc/x was changed": "zmieniono /etc/x", "sp-x.service is not running": "sp-x.service nie działa", "fs.protected_hardlinks is missing": "brakuje fs.protected_hardlinks",
+		"Redis would not start again: no": "Redis: ponowne uruchomienie by się nie udało: no", "MariaDB would not start again: no": "MariaDB: ponowne uruchomienie by się nie udało: no",
+		"dpkg has not finished nginx, php8.4-fpm": "dpkg nie skończył: nginx, php8.4-fpm", "a.example has no DNS record": "nazwa a.example nie ma rekordu DNS",
+	} {
+		if got, err := polish.Plain(FromAgent(message)); got != want || err != nil {
+			t.Errorf("%s: %s, %v, want %s", message, got, err, want)
+		}
 	}
 }
 
@@ -214,7 +245,7 @@ func TestNothingOfAMessageIsLost(t *testing.T) {
 			case p.text == "time" || strings.HasPrefix(p.text, "time_"):
 				b.WriteString("2 Jan 2027, 15:04 UTC")
 			default:
-				b.WriteString("x-" + p.text)
+				b.WriteString("/x/" + p.text)
 			}
 		}
 		message := b.String()

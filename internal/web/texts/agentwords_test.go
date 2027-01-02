@@ -20,11 +20,12 @@ import (
 // constants, what fmt.Sprintf and + put together, the variables of a function with all that it ever writes into them, and the
 // functions that it calls. What else there is in a sentence, such as a name, is a gap.
 type agentCode struct {
-	files  *token.FileSet
-	consts map[string]string // by package and name
-	vars   map[string]ast.Expr
-	funcs  map[string][]*ast.FuncDecl
-	of     map[*ast.FuncDecl]string // its package
+	files    *token.FileSet
+	consts   map[string]string // by package and name
+	vars     map[string]ast.Expr
+	literals map[string]bool // all strings
+	funcs    map[string][]*ast.FuncDecl
+	of       map[*ast.FuncDecl]string // its package
 }
 
 // gap stands for a value.
@@ -38,7 +39,7 @@ const (
 
 func readAgentCode(t *testing.T, packages ...string) *agentCode {
 	t.Helper()
-	c := &agentCode{token.NewFileSet(), map[string]string{}, map[string]ast.Expr{}, map[string][]*ast.FuncDecl{}, map[*ast.FuncDecl]string{}}
+	c := &agentCode{token.NewFileSet(), map[string]string{}, map[string]ast.Expr{}, map[string]bool{}, map[string][]*ast.FuncDecl{}, map[*ast.FuncDecl]string{}}
 	var consts []func() bool
 	for _, name := range packages {
 		paths, err := filepath.Glob("../../" + name + "/*.go")
@@ -53,6 +54,12 @@ func readAgentCode(t *testing.T, packages ...string) *agentCode {
 			if err != nil {
 				t.Fatal(err)
 			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				if words, ok := n.(*ast.BasicLit); ok && words.Kind == token.STRING {
+					c.literals[c.says(reading{}, words)[0]] = true
+				}
+				return true
+			})
 			for _, d := range file.Decls {
 				switch d := d.(type) {
 				case *ast.FuncDecl:
@@ -762,6 +769,101 @@ func TestEveryStateOfTheAgentHasAText(t *testing.T) {
 			t.Errorf("this can be read now, or is gone: %s", place)
 		}
 	}
+}
+
+// Whatever the agent can say, a word of it is never taken for a name, or a page could say that something called Nothing was changed. This
+// takes all words that stand in the source, also those that no page has a sentence for, each sentence and each clause of them alone. Those
+// that would be a sentence of agent.json if their first or last word were a name, and all of agent.json, also stand before and behind
+// each sentence that has a value at one of its ends.
+func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
+	const name = "/a/b.1" // in each gap
+	polish := finished(t, "pl")
+	found := map[string]bool{}
+	for words := range readAgentCode(t, "api", "sshd", "apt", "firewall", "redis", "ident", "rpc", "agent").literals {
+		words = verb.ReplaceAllString(words, name)
+		for _, sentence := range strings.FieldsFunc(strings.ReplaceAll(words, ". ", "\n"), func(r rune) bool { return r == '\n' }) {
+			found[strings.TrimSpace(sentence)] = true
+			for _, clause := range regexp.MustCompile(`, (and |but |so |or )?(because )?|: |; `).Split(sentence, -1) {
+				found[strings.TrimSpace(clause)] = true
+			}
+		}
+	}
+	var all, edges []string
+	for words := range found {
+		if strings.Contains(words, " ") && regexp.MustCompile(`^[\pL/"]`).MatchString(words) {
+			all = append(all, strings.TrimSuffix(words, "."))
+		}
+	}
+	for _, s := range sentencesOfAgent() {
+		if s.parts[0] == "" || s.parts[len(s.parts)-1] == "" {
+			edges = append(edges, s.with(name))
+		}
+	}
+	if len(all) < 2000 || len(edges) < 40 {
+		t.Fatalf("there are only %d and %d", len(all), len(edges))
+	}
+	slices.Sort(all)
+	look := func(message string) {
+		names := polish.NamesIn(message)
+		for _, one := range names {
+			if regexp.MustCompile(`^\pL[\pL'’-]*$`).MatchString(one) && !slices.Contains([]string{"Redis", "nginx", "cron", "certbot", "MariaDB", "PostgreSQL", "unattended-upgrades", "nftables"}, one) {
+				t.Errorf("%q is a name in: %s", one, message)
+			}
+		}
+	}
+	var near []string
+	for _, words := range all {
+		look(words)
+		look(words + ".")
+		if len(polish.NamesIn(name+words[strings.Index(words, " "):])) > 0 || len(polish.NamesIn(words[:strings.LastIndex(words, " ")+1]+name)) > 0 {
+			near = append(near, words)
+		}
+	}
+	if !slices.Contains(near, "nothing was changed") {
+		t.Errorf("only these could be taken for another sentence: %q", near)
+	}
+	for _, s := range sentencesOfAgent() {
+		near = append(near, s.with(name))
+	}
+	for _, words := range near {
+		for _, edge := range edges {
+			look(edge + ". " + words + ".")
+			look(words + ". " + edge + ".")
+		}
+	}
+}
+
+// with returns the sentence with a name in each gap.
+func (s sentenceOf) with(name string) string {
+	words := ""
+	for i, part := range s.parts {
+		switch {
+		case i%2 == 0:
+			words += part
+		case part == "n":
+			words += "7"
+		case strings.HasPrefix(part, "time"):
+			words += "2 Jan 2027, 15:04 UTC"
+		default:
+			words += name
+		}
+	}
+	return words
+}
+
+// finished returns a language of the program.
+func finished(t *testing.T, tag string) *texts.Language {
+	t.Helper()
+	choices, err := texts.Choices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(choices, func(c texts.Choice) bool { return c.Tag == tag })
+	language, err := choices[i].Ready()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return language
 }
 
 // kernelRisks returns what kernelProblems says about each of kernelSettings.
