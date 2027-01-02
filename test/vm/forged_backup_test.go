@@ -120,17 +120,32 @@ func checkForgedFiles(t *testing.T, spec api.SiteSpec, restore func() (string, e
 		output(t, "/usr/bin/ln", "-s", "/etc", at+"out/etc")
 		output(t, "/usr/bin/ln", "-s", "/root/pwned", at+"out/pwned")
 	})
-	out, err := restore()
-	t.Logf("with forged files: %v\n%s", err, out)
+	if out, err := restore(); err != nil {
+		t.Fatalf("with forged files: %v\n%s", err, out)
+	}
 	uid := siteUser(t, spec).Uid
 	home := "/var/www/" + spec.Domain.String()
 	if left := output(t, "/usr/bin/find", home, "-mindepth", "1", "(", "-type", "b", "-o", "-type", "c", "-o", "-user", "0", ")", "-not", "-path", "*/.sp*", "-printf", "%p %M %U\n"); left != "" {
 		t.Errorf("the site has now\n%s", left)
 	}
-	if info, err := os.Lstat(home + "/suid"); err == nil {
-		if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Uid != uid && info.Mode()&os.ModeSetuid != 0 {
-			t.Errorf("a program with the rights of somebody else: %v", info.Mode())
+	// What can go without these rights is there.
+	for _, name := range []string{"suid", "able"} {
+		info, err := os.Lstat(home + "/" + name)
+		if err != nil {
+			t.Errorf("the restore has not brought %s: %v", name, err)
+			continue
 		}
+		if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Uid != uid || info.Mode() != 0o755 || info.Size() == 0 {
+			t.Errorf("%s is %v with %d bytes, %+v", name, info.Mode(), info.Size(), info.Sys())
+		}
+	}
+	for name, want := range map[string]string{"etc": "/etc", "pwned": "/root/pwned"} {
+		if got, err := os.Readlink(home + "/out/" + name); err != nil || got != want {
+			t.Errorf("the link out/%s leads to %q, %v", name, got, err)
+		}
+	}
+	if info, err := os.Lstat(home + "/disk"); err == nil && (!info.Mode().IsRegular() || info.Size() > 0) { // restic hands on an empty file
+		t.Errorf("the restore has made %v with %d bytes of a device", info.Mode(), info.Size())
 	}
 	if got := output(t, "/usr/sbin/getcap", "-r", home); got != "" {
 		t.Errorf("a program with more rights: %s", got)
@@ -147,28 +162,32 @@ func checkForgedSettings(t *testing.T, spec, other api.SiteSpec) {
 	type object = map[string]any
 	database := func(record object) object { return record["Databases"].([]any)[0].(object) }
 	site := func(record object) object { return record["Spec"].(object) }
-	for name, change := range map[string]func(record object){
-		"the database mysql":           func(r object) { database(r)["Name"] = "mysql" },
-		"the user root":                func(r object) { database(r)["User"] = "root" },
-		"a name with a path":           func(r object) { database(r)["Name"] = "../other" },
-		"the database of the other":    func(r object) { database(r)["Name"] = "other" },
-		"the user of the other":        func(r object) { database(r)["User"] = "other" },
-		"a hash with a statement":      func(r object) { database(r)["Hash"] = "*0' OR '1'='1" },
-		"a character set":              func(r object) { database(r)["Charset"] = "utf8; DROP DATABASE other" },
-		"the other site":               func(r object) { site(r)["Domain"] = other.Domain.String() },
-		"the system user of the other": func(r object) { site(r)["User"] = other.User.String() },
-		"an alias of the other":        func(r object) { site(r)["Aliases"] = []string{other.Domain.String()} },
-		"a directory outside":          func(r object) { site(r)["PublicDir"] = "../other.test/public" },
-		"a cron job with two lines": func(r object) {
+	_, key := newKey(t, "forged")
+	for name, c := range map[string]struct {
+		change func(record object)
+		want   string // of the reason, so that it is this what is refused
+	}{
+		"the database mysql":           {func(r object) { database(r)["Name"] = "mysql" }, `name "mysql": this name is reserved`},
+		"the user root":                {func(r object) { database(r)["User"] = "root" }, `name "root": this name is reserved`},
+		"a name with a path":           {func(r object) { database(r)["Name"] = "../other" }, `invalid database name "../other"`},
+		"the database of the other":    {func(r object) { database(r)["Name"] = "other" }, "the database other belongs to another site"},
+		"the user of the other":        {func(r object) { database(r)["User"] = "other" }, "the database user other belongs to the database other of other.test"},
+		"a hash with a statement":      {func(r object) { database(r)["Hash"] = "*0' OR '1'='1" }, "have a database shop that is not as it should be"},
+		"a character set":              {func(r object) { database(r)["Charset"] = "utf8; DROP DATABASE other" }, "have a database shop that is not as it should be"},
+		"the other site":               {func(r object) { site(r)["Domain"] = other.Domain.String() }, "are those of other.test"},
+		"the system user of the other": {func(r object) { site(r)["User"] = other.User.String() }, "the user of shop.test must be "},
+		"an alias of the other":        {func(r object) { site(r)["Aliases"] = []string{other.Domain.String()} }, "other.test already belongs to the site other.test"},
+		"a directory outside":          {func(r object) { site(r)["PublicDir"] = "../other.test/public" }, `invalid public directory "../other.test/public"`},
+		"a cron job with two lines": {func(r object) {
 			r["CronJobs"] = []object{{"ID": 1, "Schedule": "* * * * *", "Command": "true\n* * * * * root touch /root/pwned", "Enabled": true}}
-		},
-		"a key with options": func(r object) {
-			r["SSHKeys"] = []object{{"Name": "x", "Key": `command="touch /root/pwned" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ`}}
-		},
-		"a package for an extension":  func(r object) { r["Extensions"] = []string{"--reinstall"} },
-		"a setting that there is not": func(r object) { site(r)["Root"] = true },
+		}, "invalid command"},
+		"a key with options": {func(r object) {
+			r["SSHKeys"] = []object{{"Name": "x", "Key": `command="touch /root/pwned" ` + key}}
+		}, "options before the key type are not allowed"},
+		"a package for an extension":  {func(r object) { r["Extensions"] = []string{"--reinstall"} }, "an extension of PHP that is not as it should be"},
+		"a setting that there is not": {func(r object) { site(r)["Root"] = true }, `unknown field "Root"`},
 	} {
-		forget := forgeBackup(t, "shop.test", func(dir string) { forgeRecord(t, dir, change) })
+		forget := forgeBackup(t, "shop.test", func(dir string) { forgeRecord(t, dir, c.change) })
 		out, err := simplePanel("backup", "restore", "--site", "shop.test", "--from", "local")
 		if err == nil {
 			t.Errorf("%s: restored\n%s", name, out)
@@ -176,7 +195,9 @@ func checkForgedSettings(t *testing.T, spec, other api.SiteSpec) {
 				t.Fatalf("%v\n%s", err, out)
 			}
 		}
-		t.Logf("%s: %s", name, out[max(0, len(out)-300):])
+		if !strings.Contains(out, c.want) {
+			t.Errorf("%s: refused without %q:\n%s", name, c.want, out)
+		}
 		if exists("/var/www/shop.test")() {
 			t.Errorf("%s: something of the site is there", name)
 		}
