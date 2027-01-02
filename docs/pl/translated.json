@@ -25,7 +25,7 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "399684b5906ba7ecc76306dbbcc8dfd656d4f882",
+    "english": "57754c3e5d7582d65ae4158c51c0d21bbd491a8f",
     "anchors": "databases mariadb-or-postgresql creating-a-database extensions-of-postgresql a-lost-password copying-data using-a-database-program-on-your-computer direct-access what-differs-between-the-two checking-the-certificate other-databases a-postgresql-or-mariadb-of-your-own-on-this-server engines-of-mariadb-that-connect-to-other-servers deleting-a-database if-a-database-does-not-work",
     "links": "#checking-the-certificate #direct-access #what-differs-between-the-two backups.md#restoring-a-site backups.md#the-disk-is-full laravel.md#from-an-empty-site-to-laravel notifications.md sites.md#a-reverse-proxy sites.md#what-a-site-reaches wordpress.md"
   },
@@ -110,7 +110,7 @@
     "links": "access.md#lost-access access.md#the-keys-of-the-administrator databases.md#using-a-database-program-on-your-computer deployment.md#why-the-reload-comes-last programs.md programs.md#pausing-a-program-from-the-site sites.md#what-a-site-reaches"
   },
   "status.md": {
-    "english": "294c2c873d919ec92ec931d66abcfa44069ff3ee",
+    "english": "4081a100c29e0b66148c7e5071932f40c5ea038d",
     "anchors": "status-on-the-command-line the-whole-server your-own-site what-a-site-reaches the-exit-code for-other-programs how-large-a-site-is an-account-that-may-only-look nagios-and-what-works-like-it keys-of-problems",
     "links": "#for-other-programs #keys-of-problems firewall.md#who-reaches-ssh notifications.md server.md#the-dashboard sites.md#if-something-is-refused sites.md#what-a-site-reaches"
   },

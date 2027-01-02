@@ -1112,7 +1112,7 @@ func TestTheNetworkInTheReport(t *testing.T) {
 		if line(root) != c.root || line(user) != c.user {
 			t.Errorf("%s: root reads %q and the user %q, want %q and %q", c.when, line(root), line(user), c.root, c.user)
 		}
-		if root.ExitCode() != 0 || user.ExitCode() != 0 {
+		if code := map[bool]int{true: 2}[c.silent]; root.ExitCode() != code || user.ExitCode() != code { // nobody can tell whether the databases answer
 			t.Errorf("%s: that is taken for a trouble: %q, %q", c.when, problemsOf(root), problemsOf(user))
 		}
 		all := p.serverReport()

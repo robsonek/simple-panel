@@ -632,6 +632,10 @@ func (s *server) healthOf(ctx context.Context, site store.Site) (*health, oneSit
 			h.cannotCheckAt(name, about.what, aboutAgent(problems[i]), about.keys...)
 		}
 	}
+	if problems[6] != nil {
+		h.cannotCheckAt(name, texts.Of("unchecked.database_answers"), aboutAgent(problems[6]), databaseSilent)
+	}
+	h.aboutSilence(&site) // before nothing about MariaDB is left
 	h.onlyAbout(domain)
 	if f.usage = usageOf(usage, domain); f.usage == nil && problems[4] == nil {
 		h.cannotCheckAt(name, texts.Of("unchecked.memory_of_site"), inAgentLog)
@@ -799,8 +803,9 @@ const seeAdministrator = "The administrator of the server sees more about it in 
 var withheld = map[string]string{
 	"site-attention": seeAdministrator, "site-unfinished": seeAdministrator, "site-unknown": seeAdministrator, "service-old-program": seeAdministrator,
 	"backup-failed": seeAdministrator, "cron-stopped": seeAdministrator,
-	"redis-down": "What the site keeps in it is missing, and its pages may show errors. " + seeAdministrator,
-	"redis-full": "Pages of the site that put a job into its queue or use a session show an error. " + seeAdministrator,
+	"redis-down":   "What the site keeps in it is missing, and its pages may show errors. " + seeAdministrator,
+	databaseSilent: "The site cannot reach its databases there as long as that is so. " + seeAdministrator,
+	"redis-full":   "Pages of the site that put a job into its queue or use a session show an error. " + seeAdministrator,
 }
 
 // withholdFrom takes out of a report what the user of the site must not learn, and commands of root.

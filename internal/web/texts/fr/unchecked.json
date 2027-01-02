@@ -15,6 +15,7 @@
   "nginx": "la configuration de nginx",
   "network": "les règles sur ce que les sites peuvent joindre sur le réseau",
   "network_not_yet": "L’agent a démarré et ne les a pas encore vérifiées.",
+  "database_answers": "si les bases de données répondent",
   "database_access": "l’accès direct aux bases de données",
   "firewall": "le pare-feu",
   "updates": "les mises à jour",

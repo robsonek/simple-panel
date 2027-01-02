@@ -182,6 +182,11 @@ type ServerStatus struct {
 	Databases        []DatabaseTrouble
 	DatabasesUnknown bool
 
+	// Silent are the servers of databases that have given no answer at two looks, one after the other, whether they run or not.
+	// SilentLooking: the agent has started and cannot tell yet. SilentUnknown: it does not know which servers there are.
+	Silent                       []SilentServer
+	SilentLooking, SilentUnknown bool
+
 	// Panel is the domain of the panel, which no site can have. It is unset if there is none, or if
 	// it is not known.
 	Panel ident.Domain `json:",omitzero"`
@@ -193,6 +198,15 @@ type DatabaseTrouble struct {
 	Site ident.Domain
 	Name string
 	Open bool
+}
+
+// SilentServer is a server of databases that does not answer.
+type SilentServer struct {
+	Kind DatabaseKind
+	// Sites have a database there: some of them in MariaDB, and the one whose PostgreSQL it is.
+	Sites []ident.Domain
+	// Since is when the first of the last two looks began. If the server was started later, they say nothing about it.
+	Since time.Time
 }
 
 // Unguarded is one thing that sites are not kept from.

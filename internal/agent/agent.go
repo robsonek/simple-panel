@@ -169,6 +169,7 @@ type Agent struct {
 
 	lastSettle   settled // what the last look at the databases for other addresses has not managed
 	remoteLooks  remoteLooks
+	silence      silence
 	outsideRoles map[string]rolesSeen // at the last look, by the user of the site
 
 	unguarded error // why GuardSites has failed
