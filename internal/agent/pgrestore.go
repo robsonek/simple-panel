@@ -456,6 +456,24 @@ func (a *Agent) movePostgres(ctx context.Context, from, to string) error {
 	return withStderr(err)
 }
 
+// isNewPostgresLive reports whether the PostgreSQL that a restore has made is in the place of that of the site, or still next
+// to it. Where both are missing, or only the new one, the disk with them is not there. That says nothing about the restore, so
+// whoever asks has to wait: with the disk, all of it comes back as it was.
+func (a *Agent) isNewPostgresLive(j *restoreJournal) (bool, error) {
+	user := ident.DeriveSiteUser(j.Site).String()
+	for _, path := range []string{postgresData(user), importData(user)} {
+		if is, _, err := a.isInode(path, j.NewPostgres); err != nil || is {
+			return path == postgresData(user) && is, err
+		}
+	}
+	return false, a.withoutPostgresDisk(j.Site)
+}
+
+func (a *Agent) withoutPostgresDisk(site ident.Domain) error {
+	return rpc.Conflict(fmt.Sprintf("the data of PostgreSQL are not in %s as a restore of %s has left them. If they are on another disk, mount it: the restore is undone by itself then, usually within a minute. "+
+		"If they are gone for good, delete the site, which also deletes what is left of it, and then restore it from a backup: %s", postgresDataDir, a.called(site), a.commandFor(deletesSite, site, "--without-backup", "--drop-previous-tables")))
+}
+
 // putBackPostgres undoes replacePostgres, however far that has got. It can be repeated. The caller has tried to stop the site.
 func (a *Agent) putBackPostgres(ctx context.Context, j *restoreJournal) error {
 	if j.NewPostgres == 0 {
@@ -463,7 +481,7 @@ func (a *Agent) putBackPostgres(ctx context.Context, j *restoreJournal) error {
 	}
 	user := ident.DeriveSiteUser(j.Site).String()
 	live, next := postgresData(user), importData(user)
-	is, here, err := a.isInode(live, j.NewPostgres)
+	is, err := a.isNewPostgresLive(j)
 	if err != nil {
 		return err
 	}
@@ -478,16 +496,16 @@ func (a *Agent) putBackPostgres(ctx context.Context, j *restoreJournal) error {
 		if before, err := a.exists(next); err != nil {
 			return err
 		} else if before {
-			err = a.movePostgres(ctx, next, live)
-			if err != nil {
+			if err := a.movePostgres(ctx, next, live); err != nil {
 				return err
 			}
-		} else {
-			if err := a.movePostgres(ctx, live, next); err != nil {
-				return err
-			}
-			here = false
+		} else if err := a.movePostgres(ctx, live, next); err != nil {
+			return err
 		}
+	}
+	here, err := a.exists(live)
+	if err != nil {
+		return err
 	}
 	dbs, err := a.loadDatabases()
 	if err != nil {
@@ -583,6 +601,11 @@ func (a *Agent) putBackPasswords(ctx context.Context, j *restoreJournal) error {
 	if len(changed) == 0 || j.PasswordsBack {
 		return nil
 	}
+	if there, err := a.exists(postgresData(ident.DeriveSiteUser(j.Site).String())); err != nil { // which no site can delete
+		return err
+	} else if !there {
+		return a.withoutPostgresDisk(j.Site)
+	}
 	limited, cancel := context.WithTimeout(ctx, postgresBack)
 	defer cancel()
 	of, err := a.wakePostgres(limited, j.Site)
@@ -625,9 +648,11 @@ func (a *Agent) parkedPostgres(j *restoreJournal) (string, error) {
 	if j.NewPostgres == 0 || j.Phase != phaseReplacing {
 		return "", nil
 	}
+	if live, err := a.isNewPostgresLive(j); err != nil || !live {
+		return "", err
+	}
 	path := importData(ident.DeriveSiteUser(j.Site).String())
-	is, there, err := a.isInode(path, j.NewPostgres)
-	if err != nil || is || !there {
+	if there, err := a.exists(path); err != nil || !there {
 		return "", err
 	}
 	return path, nil

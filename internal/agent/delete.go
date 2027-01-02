@@ -151,6 +151,9 @@ func (a *Agent) checkPreviousTables(ctx context.Context, domain ident.Domain, o 
 	if err != nil || j == nil || o.DropPreviousTables {
 		return err
 	}
+	if _, err := a.parkedPostgres(j); err != nil {
+		return err
+	}
 	parked, copies, err := a.parkedTables(ctx, j)
 	if err != nil {
 		return rpc.Failed("a restore of the site was cut off, and MariaDB does not tell whether tables of the site are still in another database. Start MariaDB first. To delete the site nevertheless, add --drop-previous-tables", err)

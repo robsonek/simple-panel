@@ -184,6 +184,8 @@ type DBList struct {
 	CertificateLater bool
 	// PostgresSilent: PostgreSQL does not answer, so Size and Missing of its databases are not known. It is only asked if the site has any.
 	PostgresSilent bool
+	// Postgres: the site has a PostgreSQL of its own, also if none of the databases is in it.
+	Postgres bool
 	// NotInstalled are the kinds whose server does not come before somebody wants the first database of it.
 	NotInstalled []DatabaseKind
 	// PostgresConnections is how many connections all users of the site together can have to its PostgreSQL. They do not get fewer

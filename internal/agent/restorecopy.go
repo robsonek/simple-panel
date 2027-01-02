@@ -105,12 +105,17 @@ func (a *Agent) fetchAll(ctx context.Context, r *repository, snap snapshot, reco
 			return fmt.Errorf("the database %s could not be restored: %w", db.Name, err)
 		}
 	}
-	dbs, err := a.loadDatabases()
+	spec, _, err := a.createdSite(j.Site)
 	if err != nil {
 		return err
 	}
-	// Also if the backup has none there: whatever somebody has left in the one of the site goes with every restore of databases.
-	if slices.ContainsFunc(record.Databases, func(db databaseRecord) bool { return db.Kind == api.PostgreSQL }) || j.EmptyRedis && dbs.hasPostgres(j.Site) {
+	// Whatever somebody has left in the one of the site goes with every restore of databases, also if the backup has none there
+	// and the panel lists none: one with a database that it does not know stays when the last of the others is deleted.
+	has, err := a.hasPostgres(spec)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(record.Databases, func(db databaseRecord) bool { return db.Kind == api.PostgreSQL }) || j.EmptyRedis && has {
 		return a.fetchPostgres(ctx, record, j, read, p)
 	}
 	return nil

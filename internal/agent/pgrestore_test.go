@@ -519,8 +519,15 @@ func pgCut(t *testing.T, o RestoreOptions) (*server, string) {
 	t.Helper()
 	s, _ := pgChanged(t)
 	before := pgContent(t, s)
+	s.cutRestore(t, o, restartPHP)
+	return s, before
+}
+
+// cutRestore has a restore end right before a program is started.
+func (s *server) cutRestore(t *testing.T, o RestoreOptions, program string) {
+	t.Helper()
 	s.before = func(line string) {
-		if strings.Contains(line, restartPHP) {
+		if strings.Contains(line, program) {
 			panic(cutOff{})
 		}
 	}
@@ -530,7 +537,118 @@ func pgCut(t *testing.T, o RestoreOptions) (*server, string) {
 	}
 	s.before = nil
 	afterCrash(s)
-	return s, before
+}
+
+// After a power cut, the disk with the data of PostgreSQL can come later than the agent, or not at all. What is not there then says
+// nothing about how far the restore has got.
+func TestUndoingWaitsForTheDiskOfPostgres(t *testing.T) {
+	site, user := domain(t, "a.test"), phpSite(t, "a.test").User.String()
+	for name, o := range map[string]RestoreOptions{"all": {}, "the databases": {Databases: true}, "the files": {Files: true}, "a new site": {}} {
+		for beneath, leaves := range map[string]func(s *server){
+			"nothing": func(*server) {},
+			"old data": func(s *server) { // from before they were moved to that disk
+				s.mustDo(os.MkdirAll(s.at(postgresImports), 0o700))
+				if name != "the files" {
+					s.write(postgresData(user)+"/PG_VERSION", "19\n")
+				}
+			},
+		} {
+			t.Run(name+", beneath "+beneath, func(t *testing.T) {
+				s, _ := pgChanged(t)
+				if name == "a new site" {
+					s.mustDo(s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet))
+				}
+				before := pgContent(t, s)
+				at := restartPHP
+				if name == "a new site" { // whose PHP also starts before
+					at = "/usr/bin/sync --file-system " + postgresDataDir
+				}
+				s.cutRestore(t, o, at)
+				disk, aside := s.at(postgresDataDir), s.at("/disk")
+				s.mustDo(os.Rename(disk, aside))
+				s.mustDo(os.MkdirAll(disk, 0o711))
+				leaves(s)
+				delete(s.running, postgresUnit(user))
+				for range 2 {
+					if err := s.finishRestores(t.Context()); err == nil || !strings.Contains(err.Error(), "mount it") {
+						t.Errorf("without the disk: %v", err)
+					}
+					if j, err := s.loadJournal(site); err != nil || j == nil || j.Phase != phaseReplacing {
+						t.Fatalf("without the disk, the restore is settled: %+v, %v", j, err)
+					}
+				}
+				if state := s.status(phpSite(t, "a.test")); !strings.Contains(state.Attention, "the data of PostgreSQL are on another disk") {
+					t.Errorf("the panel says %q", state.Attention)
+				}
+				err := s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true}, quiet)
+				if name != "the files" && (err == nil || !strings.Contains(err.Error(), "mount it") || !strings.Contains(err.Error(), "--drop-previous-tables")) {
+					t.Errorf("a deletion: %v", err)
+				}
+				if name == "the files" { // it goes, as nothing of the site is elsewhere
+					return
+				}
+				s.mustDo(os.RemoveAll(disk))
+				s.mustDo(os.Rename(aside, disk))
+				s.mustDo(s.finishRestores(t.Context()))
+				if after := pgContent(t, s); after != before {
+					t.Errorf("before\n%s\nafter\n%s", before, after)
+				}
+				if name != "a new site" && s.read("/var/www/a.test/public/index.html") != "two" {
+					t.Error("the files are those of the backup")
+				}
+				s.wantNoImport("afterwards")
+			})
+		}
+	}
+}
+
+// If that disk is gone for good, the site can go as well, and come back from a backup.
+func TestASiteWhosePostgresIsLostInARestore(t *testing.T) {
+	s, _ := pgChanged(t)
+	site := domain(t, "a.test")
+	s.cutRestore(t, RestoreOptions{}, restartPHP)
+	s.mustDo(os.RemoveAll(s.at(postgresDataDir)))
+	delete(s.running, postgresUnit(phpSite(t, "a.test").User.String()))
+	s.mustDo(s.DeleteSite(t.Context(), site, DeleteOptions{WithoutBackup: true, DropPreviousTables: true}, quiet))
+	s.record(func(dbs databases) { delete(dbs.Databases, "other") }) // of the other site
+	s.mustRestore(t, RestoreOptions{Site: site, WithoutBackup: true})
+	s.wantPG("afterwards", "films", "editor")
+}
+
+// The panel lists no database of a site in PostgreSQL, but there is one that somebody has made by hand, so its PostgreSQL stays.
+func TestARestoreReplacesAPostgresWithoutAListedDatabase(t *testing.T) {
+	for name, fails := range map[string]bool{"restored": false, "undone": true} {
+		t.Run(name, func(t *testing.T) {
+			s, _, p, _ := pgBackups(t)
+			p.databases["hidden"] = &pgDatabase{owner: "intruder", content: "his"}
+			p.roles["intruder"] = &pgRole{password: "his", super: true}
+			if _, err := s.dropDatabase(t.Context(), s.dbDrop(t, "a.test", "films"), quiet); err != nil {
+				t.Fatal(err)
+			}
+			s.backUp(t)
+			if list, err := s.listDatabases(t.Context(), api.SiteRef{Domain: domain(t, "a.test")}, quiet); err != nil || !list.Postgres || len(list.Databases) != 1 {
+				t.Errorf("the list for the question: %+v, %v", list, err)
+			}
+			before := pgContent(t, s)
+			if fails {
+				s.failOnce, s.fail[restartPHP] = true, "no"
+			}
+			err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), Databases: true, WithoutBackup: true}, quiet)
+			if (err != nil) != fails {
+				t.Fatal(err)
+			}
+			if fails {
+				if after := pgContent(t, s); after != before {
+					t.Errorf("before\n%s\nafter\n%s", before, after)
+				}
+			} else if p := pgA(s); p.databases["hidden"] != nil || p.roles["intruder"] != nil {
+				t.Errorf("what somebody has left is there: %v, %v", p.databases, p.roles)
+			}
+			s.wantInstance("afterwards", phpSite(t, "a.test"))
+			s.wantNoImport("afterwards")
+			s.mustCreatePG("a.test", "later", "later")
+		})
+	}
 }
 
 // The previous password can only come back with the help of PostgreSQL, and the site decides whether that answers. So nobody

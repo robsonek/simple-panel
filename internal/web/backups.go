@@ -463,10 +463,11 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	return restoreQuestion(site, req, backup, redis, programs, s.canHavePostgres(r.Context(), site)), true, nil
 }
 
-// canHavePostgres reports whether a site has a database in PostgreSQL, or nobody can say that it has none.
+// canHavePostgres reports whether a site has a PostgreSQL, or nobody can say that it has none. There can be something in it also if
+// the panel lists no database there.
 func (s *server) canHavePostgres(ctx context.Context, site store.Site) bool {
 	list, err := s.databasesOf(ctx, site)
-	return err != nil || slices.ContainsFunc(list.Databases, func(db api.Database) bool { return db.Kind == api.PostgreSQL })
+	return err != nil || list.Postgres
 }
 
 // restoreQuestion says in a few points what a restore does. The page "Backups" of the documentation has the rest.
