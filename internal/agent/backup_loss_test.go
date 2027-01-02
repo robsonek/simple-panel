@@ -1046,7 +1046,7 @@ func TestAStrangePasswordIsNotPutBack(t *testing.T) {
 	s.failOnce = true
 	s.fail["restart sp-fpm-"] = "broken"
 	err := s.Restore(t.Context(), RestoreOptions{Site: domain(t, "a.test"), WithoutBackup: true}, quiet)
-	if err == nil || !strings.Contains(err.Error(), "the database user shop had a password of an unusual kind") || !strings.Contains(err.Error(), "New password") {
+	if err == nil || !strings.Contains(err.Error(), "the previous password of the database user shop could not be put back") || !strings.Contains(err.Error(), "New password") {
 		t.Errorf("error %v", err)
 	}
 	// One that could be put back is.

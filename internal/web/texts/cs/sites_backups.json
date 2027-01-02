@@ -54,6 +54,7 @@
   "ask_redis_stays": "Redis webu zůstane se všemi daty.",
   "ask_redis_emptied": "**Vyprázdní se:** Redis webu, i s úlohami a relacemi, které v něm jsou. Nejsou v žádné záloze.",
   "ask_any_redis_emptied": "**Vyprázdní se:** Redis webu, pokud nějaký má, i s úlohami a relacemi, které v něm jsou. Nejsou v žádné záloze.",
+  "ask_postgres": "**Zmizí:** to, co někdo přidal do PostgreSQL ručně, například databáze, která není v seznamu panelu, další uživatel nebo další práva. Není to v žádné záloze.",
   "ask_cut_off": "**Přeruší se:** to, co programy webu nedokončí do 30 sekund.",
   "ask_lost": "**Může se ztratit:** to, co se na webu mezitím změní, například nová objednávka. U velkého webu to může trvat hodinu. Pokud na tom záleží, web nejdřív na kartě Nastavení vypněte a potom ho znovu zapněte.",
   "ask_way_back": "**Cesta zpět:** záloha současného stavu, která se vytvoří nejdřív. Pokud selže, nic se neobnoví."

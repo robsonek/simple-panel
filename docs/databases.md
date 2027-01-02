@@ -1,6 +1,6 @@
 # Databases
 
-A database is on MariaDB or on PostgreSQL. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site. MariaDB and PostgreSQL come to the server with the first database that needs them, and then stay. Not everything works with PostgreSQL yet: as long as a site has a database there, the panel cannot back up this site, and only programs of the site reach the database, neither SSH nor other computers.
+A database is on MariaDB or on PostgreSQL. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site. MariaDB and PostgreSQL come to the server with the first database that needs them, and then stay. So far, only programs of the site reach a database in PostgreSQL, neither SSH nor other computers.
 
 ## Creating a database
 
@@ -22,6 +22,8 @@ Your application needs these:
 The tab **Databases** has the host, the port and the socket below the list. The name and the user are in the row of the database.
 
 The user can do everything in this database and nothing outside of it. A site can have 20 databases.
+
+Over SSH, the site can also be the user `postgres` of its PostgreSQL, who may do everything there. What only he can add to a database, for example the extension `dblink`, is in the backups, but the panel cannot restore a database that has it: the restore stops, and the site is as it was before. So do without that.
 
 PHP needs the extension **pgsql** for PostgreSQL. If the version of the site does not have it, the tab says so and leads to the page **PHP**.
 

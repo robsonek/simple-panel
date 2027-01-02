@@ -54,6 +54,7 @@
   "ask_redis_stays": "Il suo Redis rimane con tutti i suoi dati.",
   "ask_redis_emptied": "**Viene svuotato:** il suo Redis, con i job in coda e le sessioni che contiene. Nessun backup li contiene.",
   "ask_any_redis_emptied": "**Viene svuotato:** il suo Redis, se ne ha uno, con i job in coda e le sessioni che contiene. Nessun backup li contiene.",
+  "ask_postgres": "**Sparisce:** ciò che qualcuno ha aggiunto a mano in PostgreSQL, per esempio un database che il pannello non elenca, un altro utente o altri permessi. Nessun backup lo contiene.",
   "ask_cut_off": "**Viene interrotto:** ciò che i suoi programmi non finiscono entro 30 secondi.",
   "ask_lost": "**Può andare perso:** ciò che cambia lì durante il ripristino, come un nuovo ordine. Per un sito grande può durare un’ora. Se è importante, prima disattiva il sito in Impostazioni, e poi riattivalo.",
   "ask_way_back": "**Per tornare indietro:** un backup dello stato attuale, che viene fatto prima. Se non riesce, non viene ripristinato nulla."

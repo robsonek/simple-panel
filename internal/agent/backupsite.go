@@ -82,8 +82,11 @@ type databaseRecord struct {
 	Size   int64
 	SHA256 string
 
+	// Settings are those that PostgreSQL has of it and of its user. pg_dump leaves them out.
+	Settings []postgresSetting `json:",omitempty"`
+
 	id string // in the record of the agent, only while the backup is made
-	// strange: MariaDB has a password of another kind, or none, and Hash is one that nobody knows.
+	// strange: its server has a password of another kind, or none, and Hash is one that nobody knows.
 	strange bool
 }
 
@@ -91,12 +94,21 @@ type databaseRecord struct {
 // made again.
 var certificateNames = []string{"custom.pem", "letsencrypt.pem"}
 
-func databaseDump(name string) string { return name + ".sql" }
+// databaseDump is the name of the file with a database in a backup.
+func databaseDump(kind api.DatabaseKind, name string) string {
+	if kind == api.PostgreSQL {
+		return name + ".pgdump"
+	}
+	return name + ".sql"
+}
+
+// lostDatabases are the names of databases that their server does not have any more.
+type lostDatabases map[api.DatabaseKind][]string
 
 // collectRecord reads the settings of a site, without the databases. missing are those that
-// their user has dropped. That must not keep the rest of the site from being saved, nor the
-// site from being deleted or restored.
-func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record *siteRecord, found []databaseRecord, missing []string, err error) {
+// their server has lost, usually because their user has dropped them. That must not keep the
+// rest of the site from being saved, nor the site from being deleted or restored.
+func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record *siteRecord, found []databaseRecord, missing lostDatabases, err error) {
 	release, err := a.acquireWithin(ctx, changeLock, collectTimeout)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("another command is changing this server: %w", err)
@@ -132,7 +144,13 @@ func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	for _, name := range dbs.of(domain) {
+	missing = lostDatabases{}
+	// The site decides how long its PostgreSQL takes for an answer, and how many databases it has there. So that comes first, and
+	// a slow MariaDB does not count for it.
+	asking, cancel := context.WithTimeout(ctx, 2*postgresPatience)
+	defer cancel()
+	for _, name := range slices.Concat(dbs.ofKind(api.PostgreSQL).of(domain), dbs.ofKind(api.MariaDB).of(domain)) {
+		kind := dbs.Databases[name].Kind
 		if !dbs.Databases[name].Complete {
 			continue // nobody has its password yet, so there is nothing in it
 		}
@@ -140,12 +158,16 @@ func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record 
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if dbs.Databases[name].Kind == api.PostgreSQL { // or the backup would lack it and not say so
-			return nil, nil, nil, fmt.Errorf("the database %s: %w", name, notForPostgres())
+		var db databaseRecord
+		if kind == api.PostgreSQL {
+			if db, err = a.describePostgres(asking, domain, parsed, dbs.Databases[name].User); err != nil && asking.Err() != nil && ctx.Err() == nil {
+				err = errors.New("PostgreSQL does not answer in time")
+			}
+		} else {
+			db, err = a.describeDatabase(ctx, parsed, dbs.Databases[name].User)
 		}
-		db, err := a.describeDatabase(ctx, parsed, dbs.Databases[name].User)
 		if errors.Is(err, errDatabaseMissing) {
-			missing = append(missing, name)
+			missing[kind] = append(missing[kind], name)
 			continue
 		}
 		if err != nil {
@@ -157,15 +179,15 @@ func (a *Agent) collectRecord(ctx context.Context, domain ident.Domain) (record 
 	return record, found, missing, nil
 }
 
-// errDatabaseMissing: MariaDB has the user of a database, but not the database.
-var errDatabaseMissing = errors.New("MariaDB does not have it any more")
+// errDatabaseMissing: the server of a database answers, but does not have it.
+var errDatabaseMissing = errors.New("its server does not have it any more")
 
 var (
 	passwordHashSQL = regexp.MustCompile(`^\*[0-9A-F]{40}$`)
 	charsetName     = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
 )
 
-// describeDatabase asks MariaDB. With errDatabaseMissing, only the hash is known.
+// describeDatabase asks MariaDB. With errDatabaseMissing, its user is still there, and only the hash is known.
 func (a *Agent) describeDatabase(ctx context.Context, name, user ident.DBName) (databaseRecord, error) {
 	db := databaseRecord{Name: name, User: user}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -272,6 +294,12 @@ func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path strin
 		p(fmt.Sprintf("Leaving out the view %q of %s, which uses something that does not exist", view, name))
 		args = append(args, "--ignore-table="+name+"."+string(view))
 	}
+	return a.writeDump(ctx, db, path, leaves, sysrun.Cmd{Path: mariadbDump, Args: append(args, "--", name)}, dumpEnd)
+}
+
+// writeDump runs a program that writes a dump to its output, and puts that into a new file of root. end is what a complete
+// one has in its last line, or "" if only the program itself says whether it is.
+func (a *Agent) writeDump(ctx context.Context, db *databaseRecord, path string, leaves func(total uint64) uint64, dump sysrun.Cmd, end string) error {
 	f, err := os.OpenFile(a.at(path), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -283,13 +311,14 @@ func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path strin
 	defer cancel()
 	watched, stop := a.watchSpace(dumping, leaves, backupVarDir)
 	defer stop()
-	_, err = a.run.Run(watched, sysrun.Cmd{Path: mariadbDump, Args: append(args, "--", name), Stdout: w})
+	dump.Stdout = w
+	_, err = a.run.Run(watched, dump)
 	switch {
 	case err != nil && ctx.Err() == nil && dumping.Err() != nil:
 		return fmt.Errorf("nothing came for %s; does the site hold a lock on a table?", stallLimit)
 	case err != nil:
 		return spaceError(watched, withStderr(err))
-	case !strings.Contains(string(w.end), dumpEnd):
+	case w.size == 0 || !strings.Contains(string(w.end), end):
 		return errors.New("the dump is not complete")
 	}
 	db.Size, db.SHA256 = w.size, hex.EncodeToString(w.hash.Sum(nil))
@@ -300,40 +329,52 @@ func (a *Agent) dumpDatabase(ctx context.Context, db *databaseRecord, path strin
 // root, for restic to read. If anything is missing, so is the backup.
 // Only the databases in missing are left out, see collectRecord. leaves is what the dumps have
 // to leave free.
-func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leaves func(total uint64) uint64, p rpc.Progress) (missing []string, err error) {
+func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leaves func(total uint64) uint64, p rpc.Progress) (missing lostDatabases, err error) {
 	if err := os.RemoveAll(a.at(dir)); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(a.at(filepath.Join(dir, "databases")), 0o700); err != nil {
 		return nil, err
 	}
-	// A site without databases, of whatever kind, does not have to wait for this lock.
+	// A site without databases in MariaDB does not have to wait for this lock. Its PostgreSQL has that of the site.
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return nil, err
 	}
-	needed := len(dbs.of(domain)) > 0
+	if dbs.hasPostgres(domain) {
+		if err := a.awaitPostgres(ctx, domain); err != nil { // as long as nobody waits for changeLock
+			return nil, fmt.Errorf("the databases in PostgreSQL could not be dumped: %w", err)
+		}
+	}
+	needed := len(dbs.ofKind(api.MariaDB).of(domain)) > 0
 	var record *siteRecord
 	var databases []databaseRecord
+	release := func() {}
+	defer func() { release() }()
 	for held := false; ; needed = true {
 		if needed {
-			release, err := a.useMariaDB(ctx, siteLockWait)
-			if err != nil {
+			if release, err = a.useMariaDB(ctx, siteLockWait); err != nil {
+				release = func() {}
 				return nil, err
 			}
-			defer release()
 			held = true
 		}
 		if record, databases, missing, err = a.collectRecord(ctx, domain); err != nil {
 			return nil, err
 		}
-		if held || len(databases)+len(missing) == 0 {
+		if held || len(missing[api.MariaDB]) == 0 && !slices.ContainsFunc(databases, func(db databaseRecord) bool { return db.Kind == api.MariaDB }) {
 			break // and not one that was created since
 		}
 	}
+	// Those in MariaDB first: whoever wants to restart it does not wait for PostgreSQL of a site.
+	slices.SortStableFunc(databases, func(a, b databaseRecord) int { return cmp.Compare(a.Kind, b.Kind) })
 	for i := range databases {
 		db := &databases[i]
-		path := filepath.Join(dir, "databases", databaseDump(db.Name.String()))
+		if db.Kind != api.MariaDB {
+			release()
+			release = func() {}
+		}
+		path := filepath.Join(dir, "databases", databaseDump(db.Kind, db.Name.String()))
 		p("Dumping the database " + db.Name.String())
 		// gone reports whether somebody has deleted the database since its name was read.
 		// Another site may have one with this name now, whose data is in the dump then. No
@@ -347,7 +388,13 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leav
 			}
 			return gone, err
 		}
-		err := a.dumpDatabase(ctx, db, path, leaves, p)
+		dump := a.dumpDatabase
+		if db.Kind == api.PostgreSQL {
+			dump = func(ctx context.Context, db *databaseRecord, path string, leaves func(uint64) uint64, _ rpc.Progress) error {
+				return a.dumpPostgres(ctx, domain, db, path, leaves)
+			}
+		}
+		err := dump(ctx, db, path, leaves, p)
 		if err != nil && ctx.Err() == nil {
 			// That may be the reason, or somebody has changed a table.
 			if gone, err := gone(); err != nil {
@@ -359,7 +406,12 @@ func (a *Agent) stage(ctx context.Context, domain ident.Domain, dir string, leav
 				return nil, err
 			}
 			slog.Warn("a dump failed and is tried again", "site", domain.String(), "database", db.Name.String(), "error", err)
-			err = a.dumpDatabase(ctx, db, path, leaves, func(string) {})
+			if db.Kind == api.PostgreSQL {
+				if err := a.awaitPostgres(ctx, domain); err != nil {
+					return nil, fmt.Errorf("the database %s could not be dumped: %w", db.Name, err)
+				}
+			}
+			err = dump(ctx, db, path, leaves, func(string) {})
 		}
 		if err != nil {
 			return nil, fmt.Errorf("the database %s could not be dumped: %w", db.Name, err)
@@ -483,11 +535,14 @@ type incompleteError struct{ text string }
 
 func (e *incompleteError) Error() string { return e.text }
 
-// incomplete says what a backup lacks: databases that MariaDB has lost, and files. It returns nil if it has everything.
-func incomplete(databases []string, files int) error {
-	var lacks []string
-	if len(databases) > 0 {
-		lacks = append(lacks, fmt.Sprintf("Restore the databases of the site from an earlier backup, or delete what can go in the panel, because the new one has everything but that: MariaDB does not have the database %s any more", strings.Join(databases, ", ")))
+// incomplete says what a backup lacks: databases that their server has lost, and files. It returns nil if it has everything.
+func incomplete(databases lostDatabases, files int) error {
+	var lacks, lost []string
+	for _, kind := range slices.Sorted(maps.Keys(databases)) {
+		lost = append(lost, fmt.Sprintf("%s does not have the database %s any more", kind, strings.Join(databases[kind], ", ")))
+	}
+	if len(lost) > 0 {
+		lacks = append(lacks, "Restore the databases of the site from an earlier backup, or delete what can go in the panel, because the new one has everything but that: "+strings.Join(lost, ", and "))
 	}
 	if files > 0 {
 		lacks = append(lacks, fmt.Sprintf("the new backup lacks directories or files whose paths are too long for any program to open: %d", files))

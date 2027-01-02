@@ -26,6 +26,8 @@ type backupPanel struct {
 	// listFails: the agent answers everything but the list of the backups.
 	listFails bool
 
+	postgres, dbFails bool // the site has a PostgreSQL, and nobody can say that
+
 	network      api.BackupNetwork // of each backup
 	networkFails error
 	networksRead int
@@ -53,7 +55,10 @@ func newBackupPanel(t *testing.T) *backupPanel {
 		case api.OpSiteStatus:
 			return p.state, nil
 		case api.OpDBList:
-			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop")}}}, nil
+			if p.dbFails {
+				return nil, rpc.Failed("no", nil)
+			}
+			return api.DBList{Databases: []api.Database{{Name: dbName("shop"), User: dbName("shop")}}, Postgres: p.postgres}, nil
 		case api.OpBackupList:
 			list := p.list
 			if p.listFails {
@@ -386,7 +391,7 @@ func TestRestoreABackup(t *testing.T) {
 		redis    hasRedis
 		programs hasPrograms
 	}{151: {}, 166: {redis: hasRedis{Names: ident.RedisNames()}}, 178: {hasRedis{Names: ident.RedisNames()}, hasPrograms{some: true}}} {
-		if words := len(strings.Fields(inQuestion(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0], site.Spec.Domain, site.Spec.Domain.String()), has.redis, has.programs)))); points != 4 || words > most {
+		if words := len(strings.Fields(inQuestion(restoreQuestion(site, api.BackupRestore{Files: true, Databases: true}, describeBackup(p.list.Snapshots[0], site.Spec.Domain, site.Spec.Domain.String()), has.redis, has.programs, false)))); points != 4 || words > most {
 			t.Errorf("nobody reads %d points with %d words", points, words)
 		}
 	}
@@ -408,6 +413,30 @@ func TestRestoreABackup(t *testing.T) {
 		t.Errorf("%d %+v", res.StatusCode, job)
 	}
 	p.wantAudit(fmt.Sprintf("admin | backup.restore | %s | %s | queued as job %d", job.Title, clientIP, job.ID))
+}
+
+// A new PostgreSQL has only what the panel lists, so the question says what goes.
+func TestTheQuestionBeforeARestoreNamesWhatGoesInPostgres(t *testing.T) {
+	p := newBackupPanel(t)
+	path := sitePath(p.activeSite("a.example")) + "/backups"
+	p.list.Snapshots = []api.BackupSnapshot{{Place: api.BackupLocal, ID: snapID, Time: p.time.Add(-time.Hour)}}
+	const gone = "Gone: what somebody has added to PostgreSQL by hand"
+	for _, tt := range []struct {
+		name     string
+		postgres bool
+		silent   bool
+		what     string
+		wantGone bool
+	}{
+		{"without", false, false, "both", false}, {"both", true, false, "both", true}, {"the databases", true, false, "databases", true}, {"the files", true, false, "files", false},
+		{"no answer", false, true, "both", true},
+	} {
+		p.change(func() { p.postgres, p.dbFails = tt.postgres, tt.silent })
+		res := p.post(path+"/restore", "version", p.version(), "backup", "local "+snapID, "what", tt.what)
+		if text := res.text(); res.StatusCode != 200 || strings.Contains(text, gone) != tt.wantGone {
+			t.Errorf("%s: %d %s", tt.name, res.StatusCode, text)
+		}
+	}
 }
 
 // Whoever has lost a server and creates a site by hand gets an empty one, whose backups take

@@ -352,6 +352,7 @@ func databases(spec api.SiteSpec) api.DBList {
 		other := must(ident.ParseDBName("stats"))
 		list.Databases = append(list.Databases, api.Database{Name: other, User: other, Kind: api.PostgreSQL, ID: "2", Passwords: 1, Size: 13_002_342})
 		list.Certificate = "a file that the demo does not have"
+		list.Postgres = true
 	}
 	return list
 }

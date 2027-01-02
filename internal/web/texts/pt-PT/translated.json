@@ -1364,6 +1364,7 @@
   "sites_backups.ask_any_redis_emptied": "923e7c170a44",
   "sites_backups.ask_cut_off": "c1a727abec54",
   "sites_backups.ask_lost": "f5e532b83ba9",
+  "sites_backups.ask_postgres": "b43b41d4dab0",
   "sites_backups.ask_redis_emptied": "0d378a327bd3",
   "sites_backups.ask_redis_stays": "a57a906b088d",
   "sites_backups.ask_replaced": "c61d73b67f8d",

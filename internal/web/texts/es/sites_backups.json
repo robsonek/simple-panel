@@ -54,6 +54,7 @@
   "ask_redis_stays": "Su Redis se conserva con todos sus datos.",
   "ask_redis_emptied": "**Se vacía:** su Redis, con los trabajos y las sesiones que contiene. Ninguna copia los tiene.",
   "ask_any_redis_emptied": "**Se vacía:** su Redis, si tiene alguno, con los trabajos y las sesiones que contiene. Ninguna copia los tiene.",
+  "ask_postgres": "**Desaparece:** lo que alguien haya añadido a mano en PostgreSQL, como una base de datos que el panel no muestra, otro usuario u otros permisos. Ninguna copia lo tiene.",
   "ask_cut_off": "**Se interrumpe:** lo que sus programas no terminen en 30 segundos.",
   "ask_lost": "**Se puede perder:** lo que cambie allí mientras esto está en curso, como un pedido nuevo. En un sitio grande puede tardar una hora. Si eso importa, desactiva primero el sitio en Ajustes y actívalo de nuevo después.",
   "ask_way_back": "**Vuelta atrás:** una copia del estado actual, que se hace primero. Si esa copia falla, no se restaura nada."

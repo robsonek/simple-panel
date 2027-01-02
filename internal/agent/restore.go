@@ -77,6 +77,10 @@ type restoreJournal struct {
 	Created  bool
 	Files    bool
 	NewFiles uint64 // the inode of the new directory
+	// NewPostgres is the inode of the data of the new PostgreSQL, once it is complete.
+	NewPostgres uint64 `json:",omitempty"`
+	// PasswordsBack: undoing has had its one chance to give databases in PostgreSQL their previous passwords.
+	PasswordsBack bool `json:",omitempty"`
 	// EmptyRedis: the instances of Redis start empty. What they had belongs to the databases that are
 	// replaced: jobs in a queue would do again what the restored database knows nothing of.
 	EmptyRedis bool
@@ -140,7 +144,10 @@ func (j *restoreJournal) attention() string {
 	if !j.Created {
 		text += " Until its previous files and tables are back, the site stays off: no PHP, no cron jobs and no programs run, and only nginx goes on, for example with static files."
 	}
-	if len(j.Databases) > 0 {
+	if j.NewPostgres != 0 || slices.ContainsFunc(j.Databases, func(db *restoredDatabase) bool { return db.Kind == api.PostgreSQL && db.PasswordSet }) {
+		text += " If the data of PostgreSQL are on another disk, it has to be mounted."
+	}
+	if slices.ContainsFunc(j.Databases, func(db *restoredDatabase) bool { return db.Kind == api.MariaDB }) {
 		text += " If this takes longer, MariaDB may not be running. Then start it as root: sudo systemctl start mariadb"
 	}
 	return text
@@ -452,7 +459,7 @@ func (a *Agent) checkRecord(record *siteRecord, domain ident.Domain) error {
 	}
 	seen := map[string]bool{}
 	for _, db := range record.Databases {
-		if !charsetName.MatchString(db.Charset) || !charsetName.MatchString(db.Collation) || !passwordHashSQL.MatchString(db.Hash) || seen[db.Name.String()] {
+		if !db.isWhole() || seen[db.Name.String()] {
 			return fmt.Errorf("the settings in the backup have a database %s that is not as it should be", db.Name)
 		}
 		if err := (api.DBCreate{Name: db.Name, User: db.User, Kind: db.Kind}).Check(); err != nil {
@@ -635,7 +642,7 @@ func (a *Agent) restoreSite(ctx context.Context, o RestoreOptions, began time.Ti
 	}
 	p(fmt.Sprintf("Using the backup %.8s of %s from %s", snap.ID, backupTime(snap.Time), r.title()))
 	if snap.Lacking {
-		p("Warning: this backup was made when MariaDB had lost a database of the site, so it lacks that. An earlier one may have it: " + a.commandFor("backup list", o.Site))
+		p("Warning: this backup was made when a database of the site was lost, so it lacks that. An earlier one may have it: " + a.commandFor("backup list", o.Site))
 	}
 	record, err := a.readRecord(ctx, r, snap, o.Site)
 	if err != nil {
@@ -810,7 +817,7 @@ func (a *Agent) passwordsOf(before []databaseRecord, site ident.Domain) (changes
 	for _, db := range before {
 		if now, ok := dbs.Databases[db.Name.String()]; ok && now.Site == site && now.User == db.User && now.Kind == db.Kind && now.Complete {
 			changes = append(changes, &restoredDatabase{Name: db.Name, User: db.User, Kind: db.Kind, Hash: db.Hash, PasswordOnly: true})
-			needed = append(needed, reservedDatabase{db.Name, db.User, db.Kind, now.ID})
+			needed = append(needed, reservedDatabase{Name: db.Name, User: db.User, Kind: db.Kind, ID: now.ID})
 		}
 	}
 	return changes, needed, nil
@@ -912,7 +919,19 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	if err := a.stopSite(ctx, spec, uid); err != nil {
 		return fmt.Errorf("the site could not be stopped: %w", err)
 	}
+	if j.NewPostgres != 0 {
+		p("Putting the new PostgreSQL in place")
+	}
+	if err := a.replacePostgres(ctx, j); err != nil {
+		return fmt.Errorf("PostgreSQL could not be replaced: %w", err)
+	}
+	if err := a.replacePasswords(ctx, j, p); err != nil {
+		return fmt.Errorf("the earlier passwords of the databases in PostgreSQL could not be set: %w", err)
+	}
 	for _, db := range j.Databases {
+		if db.Kind == api.PostgreSQL {
+			continue
+		}
 		if db.PasswordOnly {
 			p("Setting the earlier password of the database " + db.Name.String())
 		} else {
@@ -938,6 +957,11 @@ func (a *Agent) replace(ctx context.Context, record *siteRecord, j *restoreJourn
 	p("Starting the site")
 	if err := a.startSite(ctx, spec); err != nil {
 		return fmt.Errorf("the site does not start with what was restored: %w", err)
+	}
+	if j.NewPostgres != 0 {
+		if _, err := a.wakePostgres(ctx, j.Site); err != nil {
+			return fmt.Errorf("PostgreSQL of the site does not start with what was restored: %w", err)
+		}
 	}
 	if j.Created {
 		if err := a.recreateLists(ctx, record, p); err != nil {
@@ -1287,10 +1311,17 @@ func (a *Agent) undo(ctx context.Context, j *restoreJournal) error {
 	defer release()
 	switch {
 	case j.Created:
+		if kind, err := a.unfinished(j.Site.String()); err != nil {
+			return err
+		} else if kind != markDelete { // a deletion that was cut off can have taken it already
+			if err := a.putBackPostgres(ctx, j); err != nil {
+				return fmt.Errorf("PostgreSQL: %w", err)
+			}
+		}
 		// Its databases are the new ones, which go with it, unless it is not certain that they
 		// are.
 		for _, db := range j.Databases {
-			if db.Created && !db.Own {
+			if db.Created && !db.Own && db.Kind != api.PostgreSQL { // the other ones go with the site
 				if err := a.removeCreated(ctx, j, db); err != nil {
 					return fmt.Errorf("the database %s: %w", db.Name, err)
 				}
@@ -1338,6 +1369,9 @@ func (a *Agent) putBack(ctx context.Context, j *restoreJournal) (missing string,
 	}
 	// Each by itself: nothing keeps the files away because of a database.
 	err = errors.Join(a.putBackFiles(ctx, j), a.returnRedis(ctx, spec.User.String()))
+	if pgErr := cmp.Or(a.putBackPostgres(ctx, j), a.putBackPasswords(ctx, j)); pgErr != nil {
+		err = errors.Join(err, fmt.Errorf("PostgreSQL: %w", pgErr))
+	}
 	for _, db := range slices.Backward(j.Databases) {
 		if dbErr := a.putBackDatabase(ctx, j, db); dbErr != nil {
 			err = errors.Join(err, fmt.Errorf("the database %s: %w", db.Name, dbErr))
@@ -1412,17 +1446,7 @@ func (a *Agent) putBackFiles(ctx context.Context, j *restoreJournal) error {
 	if j.NewFiles == 0 {
 		return nil
 	}
-	isNew := func(path string) (new, exists bool, err error) {
-		info, err := os.Lstat(a.at(path))
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, false, nil
-		}
-		if err != nil {
-			return false, false, err
-		}
-		st, ok := info.Sys().(*syscall.Stat_t)
-		return ok && st.Ino == j.NewFiles, true, nil
-	}
+	isNew := func(path string) (new, exists bool, err error) { return a.isInode(path, j.NewFiles) }
 	new, here, err := isNew(siteHome(j.Site))
 	switch {
 	case err != nil:
@@ -1477,6 +1501,9 @@ func (a *Agent) cleanUpRestore(ctx context.Context, j *restoreJournal) error {
 		if err := a.removeNewFiles(ctx, j.Site); err != nil {
 			return err
 		}
+	}
+	if err := a.dropImport(ctx, ident.DeriveSiteUser(j.Site).String()); err != nil {
+		return err
 	}
 	if err := a.dropRedisAside(ctx, ident.DeriveSiteUser(j.Site).String()); err != nil {
 		return err

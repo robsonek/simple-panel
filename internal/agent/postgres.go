@@ -126,21 +126,28 @@ type postgresTemplate struct {
 	Group, Programs, Own   string
 	Zone                   string
 	Port, BuffersMB        int
+	Import                 string // where the data of one really are that a restore fills, see pgrestore.go
 }
 
-// postgresFiles are all files of the one of a site. The superuser has no password, so nobody is him but the user of the site
-// over the socket, which the panel uses as well.
-func (a *Agent) postgresFiles(spec api.SiteSpec, uid int) []file {
+// postgresTemplateOf is what the files have to say about the one of a site.
+func (a *Agent) postgresTemplateOf(spec api.SiteSpec, uid int) postgresTemplate {
 	user := spec.User.String()
 	zone, _ := a.zone()
 	if zone == "" {
 		zone = "UTC"
 	}
 	total, _ := a.memoryMB()
-	data := postgresTemplate{
+	return postgresTemplate{
 		Domain: spec.Domain, User: user, Slice: sliceName(user), Data: postgresData(user), Conf: postgresConf(user), HBA: postgresHBA(user), Ident: postgresIdent(user),
 		Group: postgresGroup, Programs: postgresPrograms, Own: postgresOwn, Zone: zone, Port: portOf(uid), BuffersMB: postgresBuffers(total),
 	}
+}
+
+// postgresFiles are all files of the one of a site. The superuser has no password, so nobody is him but the user of the site
+// over the socket, which the panel uses as well.
+func (a *Agent) postgresFiles(spec api.SiteSpec, uid int) []file {
+	user := spec.User.String()
+	data := a.postgresTemplateOf(spec, uid)
 	const head = "# Managed by simple-panel; changes are overwritten.\n"
 	return []file{
 		sliceFile(spec.Domain, user),
@@ -363,6 +370,11 @@ func (a *Agent) makePostgresData(ctx context.Context, user string, uid int) erro
 	return errStillMade
 }
 
+// initdb is the command that makes empty data.
+func initdb(data string) []string {
+	return []string{postgresPrograms + "/bin/initdb", "--pgdata=" + data, "--username=postgres", "--auth=reject", "--encoding=UTF8", "--locale=C.UTF-8", "--locale-provider=icu", "--icu-locale=und", "--data-checksums", "--no-instructions"}
+}
+
 // initPostgres is makePostgresData for whoever has makingPostgres.
 func (a *Agent) initPostgres(ctx context.Context, user string, uid int) error {
 	data := postgresData(user) + postgresNew
@@ -372,8 +384,8 @@ func (a *Agent) initPostgres(ctx context.Context, user string, uid int) error {
 	if err := a.ensureDir(data, 0o700, uid, uid); err != nil {
 		return err
 	}
-	if _, err := a.run.Run(ctx, sysrun.Cmd{Path: postgresPrograms + "/bin/initdb", As: &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)},
-		Args: []string{"--pgdata=" + data, "--username=postgres", "--auth=reject", "--encoding=UTF8", "--locale=C.UTF-8", "--locale-provider=icu", "--icu-locale=und", "--data-checksums", "--no-instructions"}}); err != nil {
+	command := initdb(data)
+	if _, err := a.run.Run(ctx, sysrun.Cmd{Path: command[0], As: &sysrun.Cred{UID: uint32(uid), GID: uint32(uid)}, Args: command[1:]}); err != nil {
 		return withStderr(err)
 	}
 	return os.Rename(a.at(data), a.at(postgresData(user)))
@@ -551,11 +563,19 @@ type postgresOf struct {
 // postgresSQL runs statements as the superuser, in the database "postgres". Each has limit to end, also if it waits for a
 // lock. It returns the rows, with "|" between the columns.
 func (a *Agent) postgresSQL(ctx context.Context, of postgresOf, limit time.Duration, statements ...string) (string, error) {
+	return a.psql(ctx, besidePostgres(of, psqlAt(postgresData(of.user), of.uid)...), limit, statements...)
+}
+
+// psqlAt is the program that postgresSQL runs, for one whose socket is in this directory.
+func psqlAt(dir string, uid int) []string {
+	return slices.Concat([]string{postgresPrograms + "/bin/psql", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--set=ON_ERROR_STOP=1", "--set=VERBOSITY=sqlstate", "--file=-"}, connectionOf(dir, uid, "postgres", "postgres"))
+}
+
+// psql has a call of psqlAt run statements, see postgresSQL.
+func (a *Agent) psql(ctx context.Context, cmd sysrun.Cmd, limit time.Duration, statements ...string) (string, error) {
 	// PostgreSQL ends a statement itself. This is for one that does not get there.
 	ctx, cancel := context.WithTimeout(ctx, limit*time.Duration(len(statements))+postgresPatience)
 	defer cancel()
-	cmd := besidePostgres(of, postgresPrograms+"/bin/psql", "--no-psqlrc", "--quiet", "--no-align", "--tuples-only", "--no-password", "--set=ON_ERROR_STOP=1", "--set=VERBOSITY=sqlstate",
-		"--host="+postgresData(of.user), fmt.Sprintf("--port=%d", portOf(of.uid)), "--username=postgres", "--dbname=postgres", "--file=-")
 	cmd.Env = []string{"PGCONNECT_TIMEOUT=5", fmt.Sprintf("PGOPTIONS=-c statement_timeout=%[1]d -c lock_timeout=%[1]d", limit.Milliseconds())}
 	cmd.Stdin = strings.NewReader(strings.Join(statements, ";\n") + ";\n")
 	out := &limitedBuffer{limit: postgresAnswer}

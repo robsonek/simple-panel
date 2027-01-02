@@ -54,6 +54,7 @@
   "ask_redis_stays": "Das Redis der Website bleibt mit allen seinen Daten.",
   "ask_redis_emptied": "**Wird geleert:** ihr Redis, mit den Jobs und Sitzungen darin. Kein Backup enthält sie.",
   "ask_any_redis_emptied": "**Wird geleert:** ihr Redis, falls sie eines hat, mit den Jobs und Sitzungen darin. Kein Backup enthält sie.",
+  "ask_postgres": "**Verschwindet:** was jemand von Hand in PostgreSQL hinzugefügt hat, etwa eine Datenbank, die das Panel nicht auflistet, ein weiterer Benutzer oder weitere Rechte. Kein Backup enthält das.",
   "ask_cut_off": "**Wird abgebrochen:** was ihre Programme nicht innerhalb von 30 Sekunden abschließen.",
   "ask_lost": "**Kann verloren gehen:** was sich dort ändert, während das läuft, zum Beispiel eine neue Bestellung. Bei einer großen Website kann das eine Stunde dauern. Wenn das wichtig ist, deaktivieren Sie die Website zuerst unter Einstellungen und aktivieren Sie sie danach wieder.",
   "ask_way_back": "**Weg zurück:** ein Backup des jetzigen Stands, das zuerst gemacht wird. Falls das fehlschlägt, wird nichts wiederhergestellt."

@@ -497,9 +497,9 @@ func checkNoBackupSecrets(t *testing.T) {
 	}
 }
 
-// checkHostileDump restores a backup that somebody has changed, so that the dump wants a
-// file of root. The database must not get it.
-func checkHostileDump(t *testing.T, spec api.SiteSpec) {
+// forgeBackup makes a backup of a site as somebody could who has the place for backups and its key: the newest one, as change
+// leaves it. It returns what takes it away again.
+func forgeBackup(t *testing.T, host string, change func(dir string)) (forget func()) {
 	t.Helper()
 	const dir = "/root/sp-test-hostile"
 	key := strings.TrimSpace(output(t, "/usr/bin/cat", localKey))
@@ -511,16 +511,43 @@ func checkHostileDump(t *testing.T, spec api.SiteSpec) {
 			t.Fatalf("%s %q: %v\n%s", program, args, err, out)
 		}
 	}
-	run("/usr/bin/restic", "-r", localRepo, "--no-cache", "restore", "latest", "--host", "shop.test", "--target", dir)
-	dump, err := os.ReadFile(dir + "/databases/shop.sql")
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	run("/usr/bin/restic", "-r", localRepo, "--no-cache", "restore", "latest", "--host", host, "--target", dir)
+	change(dir)
+	run("/usr/bin/bwrap", "--bind", "/", "/", "--tmpfs", "/mnt", "--bind", dir, "/mnt", "--chdir", "/mnt",
+		"/usr/bin/restic", "-r", localRepo, "--no-cache", "backup", "--host", host, "files", "databases", "site.json")
+	return func() { run("/usr/bin/restic", "-r", localRepo, "--no-cache", "forget", "latest", "--host", host) }
+}
+
+// forgeDump changes the dump of a database in a backup, and the size and hash of it in the settings.
+func forgeDump(t *testing.T, dir, file string, change func(dump string) string) {
+	t.Helper()
+	dump, err := os.ReadFile(dir + "/databases/" + file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const end = "\n-- Dump completed"
-	changed := strings.Replace(string(dump), end, "\nCREATE TABLE stolen (line TEXT);\nLOAD DATA LOCAL INFILE '/etc/shadow' INTO TABLE stolen;\n"+end, 1)
-	if err := os.WriteFile(dir+"/databases/shop.sql", []byte(changed), 0o600); err != nil {
+	changed := change(string(dump))
+	if changed == string(dump) {
+		t.Fatalf("%s is as it was", file)
+	}
+	if err := os.WriteFile(dir+"/databases/"+file, []byte(changed), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	forgeRecord(t, dir, func(record map[string]any) {
+		name, _, _ := strings.Cut(file, ".")
+		for _, one := range record["Databases"].([]any) {
+			if db := one.(map[string]any); db["Name"] == name {
+				db["Size"], db["SHA256"] = len(changed), fmt.Sprintf("%x", sha256.Sum256([]byte(changed)))
+			}
+		}
+	})
+}
+
+// forgeRecord changes the settings in a backup.
+func forgeRecord(t *testing.T, dir string, change func(record map[string]any)) {
+	t.Helper()
 	var record map[string]any
 	data, err := os.ReadFile(dir + "/site.json")
 	if err == nil {
@@ -529,16 +556,25 @@ func checkHostileDump(t *testing.T, spec api.SiteSpec) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db := record["Databases"].([]any)[0].(map[string]any)
-	db["Size"], db["SHA256"] = len(changed), fmt.Sprintf("%x", sha256.Sum256([]byte(changed)))
+	change(record)
 	if data, err = json.Marshal(record); err == nil {
 		err = os.WriteFile(dir+"/site.json", data, 0o600)
 	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	run("/usr/bin/bwrap", "--bind", "/", "/", "--tmpfs", "/mnt", "--bind", dir, "/mnt", "--chdir", "/mnt",
-		"/usr/bin/restic", "-r", localRepo, "--no-cache", "backup", "--host", "shop.test", "files", "databases", "site.json")
+}
+
+// checkHostileDump restores a backup that somebody has changed, so that the dump wants a
+// file of root. The database must not get it.
+func checkHostileDump(t *testing.T, spec api.SiteSpec) {
+	t.Helper()
+	const end = "\n-- Dump completed"
+	forget := forgeBackup(t, "shop.test", func(dir string) {
+		forgeDump(t, dir, "shop.sql", func(dump string) string {
+			return strings.Replace(dump, end, "\nCREATE TABLE stolen (line TEXT);\nLOAD DATA LOCAL INFILE '/etc/shadow' INTO TABLE stolen;\n"+end, 1)
+		})
+	})
 	before := siteStateOf(t, spec)
 	out, err := simplePanel("backup", "restore", "--site", "shop.test", "--from", "local", "--no-safety-backup")
 	t.Logf("a dump that wants a file of root:\n%s", out)
@@ -552,7 +588,7 @@ func checkHostileDump(t *testing.T, spec api.SiteSpec) {
 		t.Errorf("before\n%s\nafter\n%s", before, after)
 	}
 	checkNoLeftovers(t)
-	run("/usr/bin/restic", "-r", localRepo, "--no-cache", "forget", "latest", "--host", "shop.test")
+	forget()
 	checkShop(t, spec, "apple one")
 }
 
@@ -1180,7 +1216,7 @@ func TestPackageAgentRestartDuringARestore(t *testing.T) {
 }
 
 // expected is what a server had before it was lost, for TestDisasterRecovery.
-type expected struct{ RecoveryKey, Password, SitePassword string }
+type expected struct{ RecoveryKey, Password, SitePassword, Orders string }
 
 // TestDisasterRecovery loses a server. The new one is another VM, to which run.sh
 // brings nothing but the content of handoverDir: the data of the S3 server, which stands
@@ -1203,6 +1239,11 @@ func TestDisasterRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec, password := shop(t, "shop.test", "8.3", "shop")
+	installPostgres(t)
+	orders := createPG(t, spec, "orders", "orders")
+	if out := ofOwner(t, spec, "orders", orders, "CREATE SCHEMA app; CREATE TABLE app.orders AS SELECT 'first' AS name; ALTER ROLE orders SET search_path = app, public"); out != "" {
+		t.Fatal(out)
+	}
 	applyCron(t, spec, cronJobSpec(t, 7, never, "true"))
 	_, ola := newKey(t, "ola")
 	applyKeys(t, spec, ola)
@@ -1245,7 +1286,7 @@ func TestDisasterRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	output(t, "/usr/bin/tar", "--xattrs", "--xattrs-include=*", "-C", s3Root, "-cf", handoverDir+"/s3.tar", ".")
-	data, err := json.Marshal(expected{key, password, sitePassword})
+	data, err := json.Marshal(expected{key, password, sitePassword, orders})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1363,14 +1404,20 @@ func recoverServer(t *testing.T) {
 	}
 	if said := mustDocumented(t, "sudo simple-panel backup restore --all"); strings.Count(said, "need MariaDB, which is not on this server yet") != 1 {
 		t.Errorf("the restore says nothing about MariaDB:\n%s", said)
+	} else if strings.Count(said, "need PostgreSQL, which is not on this server yet") != 1 {
+		t.Errorf("the restore says nothing about PostgreSQL:\n%s", said)
 	}
 	wantMariaDB(t)
 
 	spec := phpSpec(t, "shop.test", "8.3")
 	checkShop(t, spec, "apple one")
 	checkObjects(t, spec, "shop", want.Password)
+	if got := ofOwner(t, spec, "orders", want.Orders, "SELECT name FROM orders"); got != "first\n" {
+		t.Errorf("the database in PostgreSQL: %q", got)
+	}
+	wantPostgres(t, spec)
+	nothingOfARestore(t)
 	checkHealthy(t, spec)
-	checkNoLeftovers(t)
 	static := phpSpec(t, "static.test", "8.3")
 	if a := get(t, "http://static.test/"); a.status != 401 {
 		t.Errorf("static.test without its password: %d %q", a.status, a.body)

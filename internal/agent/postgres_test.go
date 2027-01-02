@@ -234,6 +234,7 @@ func TestDataOfPostgresThatAreMissing(t *testing.T) {
 
 // On a slow server the data of a new one need longer than anybody waits. They are made nevertheless, and nobody begins anew.
 func TestPostgresOnASlowServer(t *testing.T) {
+	inAHurry(t)
 	s, _ := pgSites(t)
 	s.postgres.slow = make(chan struct{})
 	began := time.Now()
@@ -739,6 +740,7 @@ func TestTheRenewalLeavesPostgresToABackup(t *testing.T) {
 
 // An attempt that fails after everybody has stopped waiting: the next one says why.
 func TestWhyPostgresCouldNotBeMade(t *testing.T) {
+	inAHurry(t)
 	s, _ := pgSites(t)
 	s.postgres.slow, s.postgres.initdb = make(chan struct{}), errors.New("initdb: error: No space left on device")
 	_, err := s.createPG("a.test", "shop", "clerk")
@@ -765,6 +767,7 @@ func TestWhyPostgresCouldNotBeMade(t *testing.T) {
 
 // The owner deletes a first database that was late, in the place of asking for a password. Its data are there by then.
 func TestADeletionOfAPostgresThatWasLate(t *testing.T) {
+	inAHurry(t)
 	s, _ := pgSites(t)
 	a := phpSite(t, "a.test")
 	s.postgres.slow = make(chan struct{})

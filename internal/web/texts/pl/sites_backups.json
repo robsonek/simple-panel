@@ -60,6 +60,7 @@
   "ask_redis_stays": "Redis witryny zostaje ze wszystkimi danymi.",
   "ask_redis_emptied": "**Opróżnia:** Redisa witryny, razem z kolejkami zadań i sesjami, które w nim są. Nie ma ich w żadnej kopii.",
   "ask_any_redis_emptied": "**Opróżnia:** Redisa witryny, jeśli go ma, razem z kolejkami zadań i sesjami, które w nim są. Nie ma ich w żadnej kopii.",
+  "ask_postgres": "**Usuwa:** to, co ktoś dodał ręcznie w PostgreSQL, na przykład bazę danych, której nie ma na liście panelu, innego użytkownika albo inne uprawnienia. Nie ma tego w żadnej kopii.",
   "ask_cut_off": "**Przerywa:** to, czego programy witryny nie skończą w ciągu 30 sekund.",
   "ask_lost": "**Może przepaść:** to, co zmieni się w witrynie w trakcie przywracania, na przykład nowe zamówienie. Przy dużej witrynie może to potrwać godzinę. Jeśli to ważne, najpierw wyłącz witrynę na zakładce Ustawienia, a potem włącz ją z powrotem.",
   "ask_way_back": "**Można wrócić:** najpierw powstaje kopia obecnego stanu. Jeśli się nie uda, nic nie zostanie przywrócone."

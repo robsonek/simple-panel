@@ -126,7 +126,7 @@ VM_SECURITY_TESTS := TestNothingOfAnotherSiteIsInReach TestSitesAreIsolated \
 	TestPHPSessionAndTemporaryFiles TestPHPSocketPermissionsInSiteStatus TestRevokingAccessToOneSite \
 	TestDatabases TestRedisIsolationAfterACrash TestPHPCrashLeavesTheOtherSiteRunning \
 	TestSaturatedSiteDoesNotStopOthers TestRestoreLeavesTheOtherShopRunning \
-	TestRecreatedSiteStartsEmpty TestDatabaseGrantsAfterRestore
+	TestRecreatedSiteStartsEmpty TestDatabaseGrantsAfterRestore TestPostgresRestoreWithAnIntruder
 
 .PHONY: vm-security vm-panel-security
 vm-security:

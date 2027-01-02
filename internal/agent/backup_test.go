@@ -318,8 +318,19 @@ func makeBackupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	t.Helper()
 	s := newServer(t)
 	m := newMariaServer()
-	s.mariadb = m.run
-	s.mariadbDump = m.dump
+	r := giveBackups(t, s, m)
+	s.write("/var/www/a.test/public/index.html", "one")
+	s.createDB(t, "a.test", "shop", "shop")
+	m.tables["shop"]["orders"] = "one"
+	m.definitions["shop"] = map[string]string{"PROCEDURE p": "shop"}
+	s.reset()
+	return s, r, m
+}
+
+// giveBackups sets the backups up on a server with this MariaDB, and creates the site a.test.
+func giveBackups(t *testing.T, s *server, m *mariaServer) *fakeRestic {
+	t.Helper()
+	s.maria, s.mariadb, s.mariadbDump = m, m.run, m.dump
 	clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return clock }
 	r := &fakeRestic{s: s, repos: map[string]*fakeRepo{}, now: func() time.Time { return clock }, fail: map[string]string{}, unreadable: map[string]bool{}}
@@ -339,12 +350,7 @@ func makeBackupServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	}
 	s.write(retentionPath, "14 days 0 weeks 0 months\n") // so that what goes is easy to count
 	s.apply(phpSite(t, "a.test"))
-	s.write("/var/www/a.test/public/index.html", "one")
-	s.createDB(t, "a.test", "shop", "shop")
-	m.tables["shop"]["orders"] = "one"
-	m.definitions["shop"] = map[string]string{"PROCEDURE p": "shop"}
-	s.reset()
-	return s, r, m
+	return r
 }
 
 // remote adds a remote repository on S3.
@@ -2079,7 +2085,7 @@ func TestWhatABackupLacks(t *testing.T) {
 	if err := incomplete(nil, 0); err != nil {
 		t.Errorf("a whole one: %v", err)
 	}
-	both := incomplete([]string{"shop"}, 2)
+	both := incomplete(lostDatabases{api.MariaDB: {"shop"}}, 2)
 	if _, ok := errors.AsType[*incompleteError](both); !ok || !strings.Contains(both.Error(), "the database shop any more") || !strings.HasSuffix(both.Error(), "for any program to open: 2") {
 		t.Errorf("%v", both)
 	}

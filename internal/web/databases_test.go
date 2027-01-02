@@ -642,6 +642,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"Databases":   {func(p *dbPanel) { p.list["a.example"] = nil }, "This site has no database."},
 			"Silent":      {func(p *dbPanel) { p.silent = true }, "MariaDB does not answer, so it is not known"},
 			"Certificate": {},
+			"Postgres":    {}, // for the question before a restore
 			"CertificateLater": {func(p *dbPanel) {
 				p.list["a.example"][0].Remote, p.certificateLater = &api.RemoteAccess{From: networks("203.0.113.9")}, true
 			}, "CA certificate Available after the next restart of MariaDB"},

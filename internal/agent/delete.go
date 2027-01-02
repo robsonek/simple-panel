@@ -151,16 +151,15 @@ func (a *Agent) checkPreviousTables(ctx context.Context, domain ident.Domain, o 
 	if err != nil || j == nil || o.DropPreviousTables {
 		return err
 	}
-	parked, err := a.parkedTables(ctx, j)
+	if _, err := a.parkedPostgres(j); err != nil {
+		return err
+	}
+	parked, copies, err := a.parkedTables(ctx, j)
 	if err != nil {
 		return rpc.Failed("a restore of the site was cut off, and MariaDB does not tell whether tables of the site are still in another database. Start MariaDB first. To delete the site nevertheless, add --drop-previous-tables", err)
 	}
 	if len(parked) == 0 {
 		return nil
-	}
-	var copies []string
-	for _, name := range parked {
-		copies = append(copies, fmt.Sprintf("sudo mariadb-dump %s > %s.sql", name, name))
 	}
 	return rpc.Conflict(fmt.Sprintf("a restore of the site was cut off and could not be undone. The tables that the site had before are still in %s, and nowhere else. This deletion would delete them. To keep a copy, run first: %s. Then add --drop-previous-tables", strings.Join(parked, ", "), strings.Join(copies, "; ")))
 }

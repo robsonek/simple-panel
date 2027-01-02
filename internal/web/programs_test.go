@@ -2034,7 +2034,7 @@ func TestQuestionsNameTheProgramsOfASite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return inQuestion(restoreQuestion(site, api.BackupRestore{Files: true}, siteBackup{BackupSnapshot: api.BackupSnapshot{ID: snapID, Time: p.time}}, hasRedis{}, programs))
+		return inQuestion(restoreQuestion(site, api.BackupRestore{Files: true}, siteBackup{BackupSnapshot: api.BackupSnapshot{ID: snapID, Time: p.time}}, hasRedis{}, programs, false))
 	}
 	deletion := func() string { return inQuestion(p.deletionOf(t.Context(), site)) }
 	const cutOff, goes = "- Cut off: what its programs do not finish within 30 seconds.", "Its programs go as well, and what they do not finish within 30 seconds is cut off."
