@@ -28,7 +28,8 @@
   "new_password": "Nowe hasło",
   "application_needs": "Aplikacja tej witryny potrzebuje nazwy bazy, użytkownika i jego hasła, a także:",
   "connections": {"one": "Każdy użytkownik może mieć naraz {n} połączenie.", "few": "Każdy użytkownik może mieć naraz {n} połączenia.", "many": "Każdy użytkownik może mieć naraz {n} połączeń.", "other": "Każdy użytkownik może mieć naraz {n} połączenia."},
-  "connections_each": "Tyle połączeń może mieć naraz każdy użytkownik: {mariadb} w MariaDB, {postgresql} w PostgreSQL.",
+  "connections_shared": {"one": "Wszyscy użytkownicy tej witryny razem mogą mieć naraz {n} połączenie.", "few": "Wszyscy użytkownicy tej witryny razem mogą mieć naraz {n} połączenia.", "many": "Wszyscy użytkownicy tej witryny razem mogą mieć naraz {n} połączeń.", "other": "Wszyscy użytkownicy tej witryny razem mogą mieć naraz {n} połączenia."},
+  "connections_both": "Połączenia naraz: {mariadb} na każdego użytkownika w MariaDB, {postgresql} na wszystkich użytkowników razem w PostgreSQL.",
 
   "add": "Dodaj bazę danych",
   "kind": "Rodzaj",

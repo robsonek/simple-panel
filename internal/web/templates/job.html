@@ -9,7 +9,7 @@
 {{/* The status and log of a job. It replaces itself every second until the job
      has ended. Argument: a jobView. */}}
 {{define "job-progress" -}}
-<div class="card form-card" id="job-progress"{{if .Active}} hx-get="/jobs/{{.ID}}/progress?seen={{.Seen}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
+<div class="card form-card" id="job-progress"{{if .Active}} hx-get="/jobs/{{.ID}}/progress?seen={{.Seen}}{{with .Way}}&amp;{{.}}{{end}}" hx-trigger="every 1s" hx-swap="outerHTML"{{end}}>
   <section class="card-body" aria-labelledby="state-title">
     <h2 id="state-title">{{text "job.state"}}</h2>
     <div>
