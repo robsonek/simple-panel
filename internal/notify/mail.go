@@ -130,6 +130,7 @@ var commands = map[string][]string{
 	"certificate-expired": {setupCommand},
 	"certificate-missing": {setupCommand},
 	"clock":               {setupCommand},
+	"database-silent":     {"sudo journalctl --unit=mariadb --lines=50"},
 	"kernel-guard":        {"sudo systemctl restart simple-panel-agent", "sudo systemctl status simple-panel-guard"},
 	"network-rules":       {"sudo systemctl status simple-panel-network"},
 	"network-waited":      {"sudo journalctl --boot --unit=simple-panel-network"},

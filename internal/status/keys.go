@@ -30,6 +30,7 @@ var Keys = map[string]string{
 	"firewall-off":  "there is no firewall, or it is off",
 	"firewall-open": "the firewall lets in whatever no rule is about",
 
+	"database-silent": "MariaDB, or the PostgreSQL of a site, runs, but does not answer",
 	"database-access": "nobody gets in to a database with direct access, or somebody may still get in although it is off",
 
 	"backup-none":          "the server makes no backups",

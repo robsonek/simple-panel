@@ -148,11 +148,14 @@ func (h *health) serviceRows() (rows, php, postgres []serviceRow) {
 		switch service.State {
 		case api.ServiceRuns:
 			row.statusLabel = statusLabel{texts.Of("server.running"), "status-green"}
-			if service.Disabled {
+			if service.Disabled && service.Site == nil {
+				row.Enable = "sudo systemctl enable " + service.Name + ".service"
+			}
+			if h.isSilent(service) {
+				row.statusLabel = statusLabel{texts.Of("server.running_but_silent"), "status-red"}
+				row.Since = time.Time{} // the start of the service, and not of its silence
+			} else if service.Disabled {
 				row.statusLabel = statusLabel{texts.Of("server.running_but_off"), "status-orange"}
-				if service.Site == nil {
-					row.Enable = "sudo systemctl enable " + service.Name + ".service"
-				}
 			} else if row.Old != nil {
 				row.statusLabel = statusLabel{texts.Of("server.running_but_old"), "status-orange"}
 			}
@@ -188,7 +191,7 @@ func (h *health) serviceRows() (rows, php, postgres []serviceRow) {
 				row.OnlyUntil = texts.Of("server.postgresql_only_until")
 			}
 		}
-		if len(doubtsAboutService(service)) > 0 {
+		if len(doubtsAboutService(service)) > 0 || h.isSilent(service) {
 			rows = append(rows, row)
 			continue
 		}

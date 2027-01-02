@@ -207,6 +207,9 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 			if key == "site-missing" { // the two answers of the agent agree
 				p.state = api.SiteState{}
 			}
+			if key == databaseSilent { // as the agent says it to the tab, which asks it right then
+				all["PostgreSQL, silent"](p)
+			}
 			if key == "php-old" {
 				p.signIn()
 			}

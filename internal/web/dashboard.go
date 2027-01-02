@@ -188,7 +188,7 @@ func (s *server) askAboutSites(ctx context.Context, all *sync.WaitGroup, questio
 
 // What the warnings are about that need the same answer of the agent.
 var (
-	aboutServices     = []string{"service-down", "service-off", "service-disabled", "service-missing", "service-replaced", "service-old-program"}
+	aboutServices     = []string{"service-down", "service-off", "service-disabled", "service-missing", "service-replaced", "service-old-program", databaseSilent}
 	aboutUpdates      = []string{"updates-unknown", "updates-off", "updates-overdue", "updates-held", "updates-failed", "updates-not-seen", "packages-broken", "packages-stuck", "repository", "repository-changed", "repository-key"}
 	aboutNetwork      = []string{"network-rules", "network-idle", "network-waited"}
 	aboutBackups      = []string{"backup-none", "backup-unscheduled", "backup-old", "backup-failed", "backup-damaged", "backup-not-expiring", "backup-no-remote"}
@@ -214,7 +214,7 @@ var dashboardQuestions = []struct {
 	keys []string
 }{
 	// It also says since when the server runs, without which nobody can tell whether something is overdue.
-	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-waited", "backup-old", "updates-not-seen", "database-access"}},
+	{texts.Of("unchecked.disks"), []string{"disk-full", "reboot-needed", "kernel-guard", "network-rules", "network-idle", "network-waited", "backup-old", "updates-not-seen", "database-access", databaseSilent}},
 	{texts.Of("unchecked.services"), aboutServices},
 	{texts.Of("unchecked.updates"), aboutUpdates},
 	{texts.Of("unchecked.backups"), aboutBackups},
@@ -297,6 +297,7 @@ func (s *server) health(ctx context.Context) (*health, error) {
 
 	h.aboutNginx()
 	h.aboutServices(s.now())
+	h.aboutSilence(nil)
 	h.aboutServer()
 	h.aboutSettings(hidden)
 	h.aboutFirewall()

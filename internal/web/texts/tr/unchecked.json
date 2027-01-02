@@ -15,6 +15,7 @@
   "nginx": "nginx yapılandırması",
   "network": "sitelerin ağda nerelere erişeceğini belirleyen kurallar",
   "network_not_yet": "Sunucu aracısı yeni başladı ve bunlara henüz bakmadı.",
+  "database_answers": "veritabanlarının yanıt verip vermediği",
   "database_access": "veritabanlarına doğrudan erişim",
   "firewall": "güvenlik duvarı",
   "updates": "güncellemeler",
