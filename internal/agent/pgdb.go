@@ -296,7 +296,7 @@ func (a *Agent) dropPostgres(ctx context.Context, dbs databases, name string) er
 		strange, err := a.strangeInPostgres(ctx, of, db, name, mine)
 		if err != nil {
 			return rpc.Failed(fmt.Sprintf("PostgreSQL of this site does not answer, so nothing was deleted: it can have databases that the panel does not know. See why on the server: sudo journalctl -u %[1]s. "+
-				"If it never runs again, have it start without its data, and then delete again: sudo systemctl stop %[1]s; sudo mv %[2]s /root/", postgresUnit(of.user), postgresData(of.user)), err)
+				"If it never runs again, this has it start without its data: sudo systemctl stop %[1]s; sudo mv %[2]s /root/. Then delete again", postgresUnit(of.user), postgresData(of.user)), err)
 		}
 		goes = goes && !strange
 	}

@@ -70,7 +70,7 @@ func (b bootUnits) starts(unit string) (why string, needs []string) {
 // comesBack makes sure that the owner reaches this server after a restart: over SSH as now, and with
 // the panel. Whatever is not certain is a reason to refuse.
 func (a *Agent) comesBack(ctx context.Context) error {
-	const force = ". If you want to restart it nevertheless, run on the server: sudo systemctl reboot"
+	const force = ". If you want to restart the whole server nevertheless, run on the server: sudo systemctl reboot"
 	unknown := func(err error) error {
 		return rpc.Failed("it cannot be told whether you could log in after a restart of the server, so it was not restarted"+force, err)
 	}

@@ -357,7 +357,7 @@ func (a *Agent) rebootServer(ctx context.Context, req api.ServerReboot, p rpc.Pr
 // package manager begins, and no backup or restore uses MariaDB. Whatever else begins between this
 // and the end of the server has not changed anything yet, or can be repeated.
 func (a *Agent) mayReboot(ctx context.Context) (release func(), err error) {
-	const force = ". If you want to restart it nevertheless, run on the server: sudo systemctl reboot"
+	const force = ". If you want to restart the whole server nevertheless, run on the server: sudo systemctl reboot"
 	var held []func()
 	releaseAll := func() {
 		for _, release := range held {
