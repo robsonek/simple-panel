@@ -8,7 +8,8 @@ import (
 
 // The panel has the same texts packed as the commands of the translators have them in one piece, in every language of the program.
 func TestPackedTextsAreTheSame(t *testing.T) {
-	whole, err := Load(files)
+	t.Parallel() // it takes long with the race detector
+	whole, err := program()
 	if err != nil {
 		t.Fatal(err)
 	}

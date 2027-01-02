@@ -350,7 +350,7 @@ func (a *Agent) checkSSHServer(ctx context.Context, interrupted bool) (conf sshd
 	if path, err := a.unreadSSHFile(read, interrupted); err != nil {
 		return conf, err
 	} else if path != "" {
-		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet, and it may let in more then, or not you. Run \"sudo simple-panel setup\" on the server, which looks at that. If it has nothing against it, keep that session open, run \"sudo systemctl reload ssh\", and try in a second terminal whether you can still log in. Then try again", path))
+		return conf, rpc.Conflict(fmt.Sprintf("%s was changed, but the SSH server has not read it yet. Once it has, it may let in more people, or not let you in any more. Run \"sudo simple-panel setup\" on the server, which looks at that. If it has nothing against it, keep that session open, run \"sudo systemctl reload ssh\", and try in a second terminal whether you can still log in. Then try again", path))
 	}
 	return conf, a.checkSiteNames()
 }

@@ -279,7 +279,7 @@ func (s *sentence) fit(rest string, within int) (pairs []any, ok bool) {
 		if before, twice := found[name]; twice {
 			return before == text
 		}
-		if edge && !strings.HasPrefix(name, "reason") && hasPlainWord(text) {
+		if edge && !strings.HasPrefix(name, "reason") && name != "instance" && hasPlainWord(text) {
 			return false
 		}
 		if found == nil {
@@ -297,11 +297,8 @@ func (s *sentence) fit(rest string, within int) (pairs []any, ok bool) {
 			continue
 		}
 		at := strings.Index(rest, p.text)
-		switch {
-		case i == len(s.parts)-1:
+		if i == len(s.parts)-1 {
 			at = len(rest) - len(p.text)
-		case p.text == ", " && i+2 < len(s.parts): // behind a list, which has more of them, and before how many others there are
-			at = strings.LastIndex(rest[:max(strings.Index(rest, s.parts[i+2].text), 0)], p.text)
 		}
 		if at < 0 || rest[at:at+len(p.text)] != p.text || (open == "") != (at == 0) || open != "" && !take(open, rest[:at], edge) {
 			return nil, false
@@ -397,7 +394,8 @@ func parseAgentSize(text string) (Text, bool) {
 // hasPlainWord reports whether one of several names could be a usual word, such as "Nothing" in "Nothing was changed". Within a sentence
 // its words on both sides tell a name, but at the beginning or the end nothing does, and the translation would say the opposite: that
 // something called Nothing has changed. Paths, units, domains, addresses and versions have other signs than letters and hyphens, and
-// MariaDB has a large letter within it.
+// MariaDB has a large letter within it. An instance of Redis is not asked for that: its name stands at an end only in "Redis cache", which
+// says the same in every language.
 func hasPlainWord(names string) bool {
 	return slices.ContainsFunc(strings.Split(names, ", "), func(name string) bool {
 		name = strings.Trim(name, `.,;:!?'"()`)

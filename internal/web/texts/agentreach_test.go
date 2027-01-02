@@ -93,7 +93,7 @@ func (c *agentCode) givenTo(reached map[*ast.FuncDecl]bool) map[*ast.FuncDecl]ma
 						}
 						ways := all[found[0]][param.Name]
 						for _, way := range c.says(reading{pkg: c.of[from], in: from}, call.Args[i]) {
-							if !strings.Contains(way, " ") { // a name, a path or a unit, of which it does not matter which one it is
+							if way != cause && !strings.Contains(way, " ") { // a name, a path or a unit, of which it does not matter which one it is
 								way = gap
 							}
 							ways = append(ways, way)

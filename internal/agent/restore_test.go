@@ -1611,7 +1611,7 @@ func TestADamagedJournalIsNoEndOfARestore(t *testing.T) {
 		}
 		_, _, reserving := s.reservedFor("shop", shop, nil)
 		for name, err := range map[string]error{"the site": loading, "the agent": s.finishRestores(t.Context()), "the databases": reserving} {
-			if err == nil || !strings.Contains(err.Error(), path+" is damaged") || !strings.Contains(err.Error(), "delete it if none is") {
+			if err == nil || !strings.Contains(err.Error(), path+" is damaged") || !strings.Contains(err.Error(), "delete it only if none is") {
 				t.Errorf("%q, %s: %v", journal, name, err)
 			}
 		}

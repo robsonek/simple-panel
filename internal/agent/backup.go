@@ -1179,7 +1179,7 @@ func (e *noSpace) Error() string {
 	if e.need > 0 {
 		text += fmt.Sprintf(" and this needs about %s", formatSize(e.need))
 	}
-	return text + fmt.Sprintf("; %s stay free for the sites and databases. Make room or use a larger disk", formatSize(e.spare))
+	return text + fmt.Sprintf("; %s have to stay free for the sites and databases. Make room or use a larger disk", formatSize(e.spare))
 }
 
 func formatSize(n uint64) string {

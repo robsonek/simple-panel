@@ -226,7 +226,7 @@ func (a *Agent) installExtension(ctx context.Context, ref api.PHPExtensionRef, p
 		}
 		if err := a.removeOnceFree(ctx, runner, p, name); err != nil {
 			slog.Error("an extension of PHP that cannot be used stays", "package", name, "error", err)
-			return rpc.Failed(text+", but those that start again may show errors. Remove the extension on the page PHP"+aptErrors(err), err)
+			return rpc.Failed(text+", but those that start again may show errors. Remove the extension on the page PHP. The panel could not remove it now"+aptErrors(err), err)
 		}
 		return rpc.Failed(fmt.Sprintf("the extension %s cannot be used with PHP %s and was removed again: %s. No site was restarted", ref.Extension, ref.Version, reason), nil)
 	})

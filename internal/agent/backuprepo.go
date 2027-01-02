@@ -422,7 +422,7 @@ func (e *anotherRepository) Error() string {
 	if e.r.remote != nil {
 		command = "simple-panel backup setup"
 	}
-	return "in the place of " + e.r.title() + " there is another one now than the one that was set up. If that is right, run: sudo " + command
+	return "in the place of " + e.r.title() + " there is another repository now than the one that was set up. If that is right, run: sudo " + command
 }
 
 // probe finds out whether a repository can be opened. The error is nil only if it can. A

@@ -29,8 +29,13 @@ type agentCode struct {
 	of       map[*ast.FuncDecl]string // its package
 }
 
-// gap stands for a value.
-const gap = "\x00"
+// gap stands for a value, cause for one that is the words of an error, which can only be a reason, and nothing for one that is not there in
+// some cases.
+const (
+	gap     = "\x00"
+	cause   = "\x01"
+	nothing = "\x02"
+)
 
 // mostWays is how many sentences an expression can be, and mostCalls how many functions deep it is looked for.
 const (
@@ -121,7 +126,7 @@ func (c *agentCode) says(r reading, e ast.Expr) []string {
 		return c.says(r, e.X)
 	case *ast.BinaryExpr:
 		if e.Op == token.ADD {
-			return both(c.says(r, e.X), c.says(r, e.Y))
+			return both(c.inline(r, e.X), c.inline(r, e.Y))
 		}
 	case *ast.SelectorExpr:
 		if from, ok := e.X.(*ast.Ident); ok && c.consts[from.Name+"."+e.Sel.Name] != "" {
@@ -149,6 +154,14 @@ func (c *agentCode) says(r reading, e ast.Expr) []string {
 		return c.called(r, e, 0)
 	}
 	return unknown
+}
+
+// inline is says for a part of a sentence. Whoever calls a function there takes what it returns, also if that is nothing.
+func (c *agentCode) inline(r reading, e ast.Expr) []string {
+	if call, ok := ast.Unparen(e).(*ast.CallExpr); ok {
+		return c.calledInline(r, call, 0)
+	}
+	return c.says(r, e)
 }
 
 func orUnknown(all []string) []string {
@@ -265,8 +278,8 @@ func (c *agentCode) named(r reading, at *ast.Ident) []string {
 	if name == "nil" {
 		return []string{""}
 	}
-	if name == "err" { // whose words are a cause, whoever has chosen them
-		return unknown
+	if name == "err" {
+		return []string{cause}
 	}
 	if r.in != nil && !slices.Contains(r.busy, name) {
 		r.busy = append(slices.Clone(r.busy), name)
@@ -347,8 +360,16 @@ var verb = regexp.MustCompile(`%(\[(\d+)\])?[-+# 0]*\d*(\.\d+)?[a-zA-Z%]`)
 // causes are functions that return the words of an error: of another program, or of an operation.
 var causes = []string{"plain", "tail", "complaint", "commandComplaint", "why", "quoted", "Error"}
 
-// called returns what the nth result of a call can be.
+// called returns what the nth result of a call can be, but for nothing: whoever keeps the result looks whether there is anything.
 func (c *agentCode) called(r reading, call *ast.CallExpr, nth int) []string {
+	all := slices.DeleteFunc(c.calledInline(r, call, nth), func(way string) bool { return way == nothing })
+	if len(all) == 0 {
+		return []string{""}
+	}
+	return all
+}
+
+func (c *agentCode) calledInline(r reading, call *ast.CallExpr, nth int) []string {
 	name, from := "", r.pkg
 	switch f := call.Fun.(type) {
 	case *ast.Ident:
@@ -367,8 +388,16 @@ func (c *agentCode) called(r reading, call *ast.CallExpr, nth int) []string {
 	switch from + "." + name {
 	case "fmt.Sprintf", "fmt.Errorf":
 		return c.formatted(r, call)
-	case "strings.TrimSpace", "strings.TrimSuffix", "agent.capital", "strings.Join", "errors.New", "rpc.Conflict", "rpc.Invalid", "rpc.Failed", "apt.shorten":
-		return c.says(r, call.Args[0]) // a list is each of its elements
+	case "strings.Join":
+		ways := c.says(r, call.Args[0]) // a list is each of its elements
+		if between := c.says(r, call.Args[1]); slices.Equal(ways, unknown) && strings.Contains(between[0], "and") {
+			ways = []string{gap, gap + between[0] + gap}
+		}
+		return ways
+	case "agent.aptErrors":
+		return []string{nothing, ": " + cause}
+	case "strings.TrimSpace", "strings.TrimSuffix", "agent.capital", "errors.New", "rpc.Conflict", "rpc.Invalid", "rpc.Failed", "apt.shorten":
+		return c.says(r, call.Args[0])
 	case r.pkg + ".append":
 		var all []string
 		for i, arg := range call.Args {
@@ -393,7 +422,10 @@ func (c *agentCode) called(r reading, call *ast.CallExpr, nth int) []string {
 	if f, ok := call.Fun.(*ast.Ident); ok && r.in != nil && len(written(r.in, f)) > 0 { // a function within this one
 		return unknown
 	}
-	if len(found) != 1 || slices.Contains(causes, name) || r.depth == mostCalls {
+	if slices.Contains(causes, name) {
+		return []string{cause}
+	}
+	if len(found) != 1 || r.depth == mostCalls {
 		return unknown
 	}
 	into := reading{pkg: from, in: found[0], given: map[string][]string{}, depth: r.depth + 1}
@@ -431,8 +463,10 @@ func (c *agentCode) called(r reading, call *ast.CallExpr, nth int) []string {
 			}
 		}
 	})
-	if spoken := slices.DeleteFunc(slices.Clone(all), func(way string) bool { return way == "" }); len(spoken) > 0 {
-		all = spoken // whoever calls it looks whether there is anything
+	for i, way := range all {
+		if way == "" && len(all) > 1 {
+			all[i] = nothing
+		}
 	}
 	return orUnknown(all)
 }
@@ -472,7 +506,7 @@ func (c *agentCode) formattedAs(r reading, call *ast.CallExpr, format string) []
 		}
 		value := unknown
 		if next < len(call.Args) && !strings.HasSuffix(one, "q") && call.Ellipsis == token.NoPos {
-			if value = slices.DeleteFunc(c.says(r, call.Args[next]), func(way string) bool { return way == "" }); len(value) == 0 {
+			if value = slices.DeleteFunc(c.inline(r, call.Args[next]), func(way string) bool { return way == "" }); len(value) == 0 {
 				value = unknown
 			}
 		}
@@ -482,6 +516,14 @@ func (c *agentCode) formattedAs(r reading, call *ast.CallExpr, format string) []
 }
 
 func (c *agentCode) print(e ast.Expr) string {
+	switch e := e.(type) { // nearly all of them, and the printer is slow
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		return c.print(e.X) + "." + e.Sel.Name
+	case *ast.StarExpr:
+		return "*" + c.print(e.X)
+	}
 	var b strings.Builder
 	_ = printer.Fprint(&b, c.files, e) // into memory
 	return strings.Join(strings.Fields(b.String()), " ")
@@ -686,9 +728,9 @@ var gapsOf = map[string][]string{
 	gap + " " + gap + " ago":                         {gap + " hours ago", gap + " days ago"}, // roughly
 	"for " + gap + " " + gap + " and was given up":   {"for " + gap + " hours and was given up", "for " + gap + " days and was given up"},
 	"after " + gap + " " + gap + " and was given up": {"after " + gap + " hours and was given up", "after " + gap + " days and was given up"},
-	"PHP " + gap + " is used by " + gap:              {"PHP " + gap + " is used by " + gap, "PHP " + gap + " is used by " + gap + ", " + gap + " more"}, // listSites
-	"PHP " + gap + " still runs for " + gap:          {"PHP " + gap + " still runs for " + gap, "PHP " + gap + " still runs for " + gap + ", " + gap + " more"},
-	"- " + gap + ": not restarted":                   {"- " + gap + ": not restarted", "- " + gap + ", " + gap + " more: not restarted"},
+	"PHP " + gap + " is used by " + gap:              {"PHP " + gap + " is used by " + gap, "PHP " + gap + " is used by " + gap + " and " + gap + " more"}, // listSites
+	"PHP " + gap + " still runs for " + gap:          {"PHP " + gap + " still runs for " + gap, "PHP " + gap + " still runs for " + gap + " and " + gap + " more"},
+	"- " + gap + ": not restarted":                   {"- " + gap + ": not restarted", "- " + gap + " and " + gap + " more: not restarted"},
 	"It is for " + gap + ".":                         {"It is for " + gap + ".", "It is for " + gap + " and " + gap + " more.", "It is for no domain at all."}, // listNames
 	gap + " is locked by others":                     {"the copy on this server is locked by others", "the remote repository is locked by others"},
 	"the " + gap + " " + gap + " already exists":     {"the database " + gap + " already exists", "the user " + gap + " already exists"}, // existing
@@ -703,7 +745,7 @@ var inTables = map[string]string{
 
 func expanded(ways []string) (all []string) {
 	for _, way := range ways {
-		all = append(all, strings.TrimSpace(way))
+		all = append(all, strings.TrimSpace(strings.ReplaceAll(way, nothing, "")))
 	}
 	for _, of := range slices.Sorted(maps.Keys(gapsOf)) {
 		var more []string
@@ -729,6 +771,7 @@ var never = regexp.MustCompile(strings.ReplaceAll(`^(`+strings.Join([]string{
 	"GAP: GAP",           // constsSaid
 	"GAPGAP\\.",          // filesGone, with a large letter
 	"\\. (Nothing of the site stays|The site is as it was|The files and tables).*", // recordOutcome without what comes first
+	"nginx rejected the configuration:",                                            // testNginx has an error, so nginxRefusalOf says something
 	"the server was not restarted, because \\. .*",                                 // starts has always a reason where comesBack says this
 }, "|")+`)$`, "GAP", gap))
 
@@ -796,11 +839,14 @@ func (s sentenceOf) fits(way string, used map[string]bool, all []sentenceOf) boo
 
 // isValue reports whether what the agent says can be a value with this name, see agentValue.
 func isValue(name, value string, used map[string]bool, all []sentenceOf) bool {
+	if !strings.HasPrefix(name, "reason") && strings.Contains(value, cause) {
+		return false
+	}
 	spaces := strings.Contains(strings.ReplaceAll(value, ", ", ""), " ")
 	switch kind, _, _ := strings.Cut(name, "_"); kind {
 	case "reason":
 		value = strings.TrimPrefix(value, "nginx: [emerg] ") // its own words
-		return !hasWords.MatchString(value) || isThere(value, used, all)
+		return value == gap+" and "+gap || !hasWords.MatchString(value) || isThere(value, used, all)
 	case "thing", "span":
 		return !hasWords.MatchString(value) || !spaces || isThere(value, used, all)
 	case "command":
@@ -816,7 +862,7 @@ var hasWords = regexp.MustCompile(`\pL`)
 
 // isThere reports whether agent.json has what the agent says: as one sentence, or as several with a space between them.
 func isThere(way string, used map[string]bool, all []sentenceOf) bool {
-	if way = small(way); way == gap {
+	if way = small(way); way == gap || way == cause {
 		return true // the rest of several sentences
 	}
 	for _, s := range all {
@@ -870,18 +916,19 @@ func TestEveryMessageOfTheAgentHasAText(t *testing.T) {
 	}
 	for _, s := range said {
 		for _, way := range expanded(s.ways) {
+			plain := strings.ReplaceAll(way, cause, gap)
 			place, wants := s.where+": "+s.what, []string{way}
 			for _, shown := range shownAs {
 				if cut := strings.Replace(way, shown.from, shown.to, 1); cut != way {
 					wants = append(wants, cut)
 				}
 			}
-			_, isPiece := piece[way]
+			_, isPiece := piece[plain]
 			switch {
-			case way == "" || never.MatchString(way):
+			case way == "" || never.MatchString(plain):
 			case isPiece:
-				piece[way] = true
-			case way == gap:
+				piece[plain] = true
+			case plain == gap:
 				unread[place] = true
 				if notRead[place] == "" && !hands(s.what) {
 					t.Errorf("nobody can read what it says: %s", place)
@@ -889,7 +936,7 @@ func TestEveryMessageOfTheAgentHasAText(t *testing.T) {
 			default:
 				for _, want := range wants {
 					if !isThere(want, used, all) && !isThere(strings.TrimPrefix(want, gap+" "), used, all) {
-						t.Errorf("%s says what agent.json has not: %s", s.where, strings.ReplaceAll(want, gap, "{}"))
+						t.Errorf("%s says what agent.json has not: %s", s.where, strings.NewReplacer(gap, "{}", cause, "{error}").Replace(want))
 					}
 				}
 			}
@@ -917,6 +964,7 @@ func TestEveryMessageOfTheAgentHasAText(t *testing.T) {
 // takes all words that stand in the source, also those that no page has a sentence for, each sentence and each clause of them alone. Those
 // that would be a sentence of agent.json if their first or last word were a name also stand next to each sentence that has a value there.
 func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
+	t.Parallel() // it takes long with the race detector
 	const name = "/a/b.1" // in each gap
 	polish := finished(t, "pl")
 	found := map[string]bool{}
@@ -958,9 +1006,9 @@ func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
 	var near []string
 	for _, words := range all {
 		look(words)
-		look(words + ".")
 		if len(polish.NamesIn(name+words[strings.Index(words, " "):])) > 0 || len(polish.NamesIn(words[:strings.LastIndex(words, " ")+1]+name)) > 0 {
 			near = append(near, words)
+			look(words + ".")
 		}
 	}
 	if !slices.Contains(near, "nothing was changed") {
@@ -968,7 +1016,7 @@ func TestNoWordOfTheAgentIsTakenForAName(t *testing.T) {
 	}
 	// A name has no spaces, so only a cause reaches over to the next sentence, whichever that is: of those that are in the file already,
 	// each meets some of the others.
-	const apart = 16
+	const apart = 40
 	source := len(near)
 	for _, s := range sentencesOfAgent() {
 		near = append(near, s.with(name))

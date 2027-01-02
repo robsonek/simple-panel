@@ -145,7 +145,7 @@ func (a *Agent) comesBack(ctx context.Context) error {
 		if stale, err := sshd.Stale(ctx, a.run, a.at("/"), a.changed); err != nil {
 			return unknown(err)
 		} else if stale {
-			return refused("the files of the SSH server were changed since it has read them, and with them it may let in more, or not you. Run on the server: sudo simple-panel setup. It looks at that and says what to do next", ssh)
+			return refused("the files of the SSH server were changed since it has read them, and once it reads them again, it may let in more people, or not let you in any more. Run on the server: sudo simple-panel setup. It looks at that and says what to do next", ssh)
 		}
 	}
 
@@ -153,7 +153,7 @@ func (a *Agent) comesBack(ctx context.Context) error {
 	network := slices.DeleteFunc(slices.Clone(networkUnits), func(unit string) bool { return !running(unit) })
 	for _, unit := range networkUnits {
 		if len(network) == 0 && b.shown[unit]["ActiveState"] == "failed" && b.tree[unit] {
-			return refused(fmt.Sprintf("%[1]s, which is to bring up its network, has failed, although the network works now. To see why, run on the server: systemctl status %[1]s. If the network has come up like that after every start, a restart over SSH changes nothing about it", unit), ssh)
+			return refused(fmt.Sprintf("%[1]s, which is to bring up its network, has failed, although the network works now. To see why, run on the server: systemctl status %[1]s. If the network has come up in spite of that after every start so far, it should do so again after this one", unit), ssh)
 		}
 	}
 	if len(network) == 0 {
