@@ -46,7 +46,7 @@
   "imagick": "Traite les images avec ImageMagick. WordPress la recommande, mais fait la même chose avec GD, qui est toujours présente.",
   "ldap": "Interroge un annuaire d’utilisateurs, comme Active Directory ou OpenLDAP.",
   "mongodb": "Se connecte à un serveur MongoDB, que le panneau n’installe pas.",
-  "pgsql": "Se connecte à un serveur PostgreSQL, aussi par PDO. Le panneau n’en installe pas.",
+  "pgsql": "Se connecte à PostgreSQL, aussi par PDO.",
   "soap": "Communique avec les services web qui utilisent SOAP, comme ceux de certaines boutiques, transporteurs et administrations.",
 
   "available": "Disponibles",

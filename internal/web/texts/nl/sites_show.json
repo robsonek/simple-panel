@@ -46,7 +46,7 @@
   "next_files": "Kopieer de bestanden naar `{dir}`, bijvoorbeeld via SFTP.",
   "next_project": "Zet het project in `{dir}`, zodat `artisan` daar staat.",
   "next_database": "Heeft de website er een nodig, [maak dan een database aan](databases).",
-  "next_network": "Gebruikt de website iets anders op deze server of in een privénetwerk, zoals een mailserver op `127.0.0.1`, PostgreSQL of een eigen Redis, [sta dat dan toe](network). Tot die tijd krijgt de website daar “Connection refused” of “Could not connect to server”.",
+  "next_network": "Gebruikt de website iets anders op deze server of in een privénetwerk, zoals een mailserver op `127.0.0.1` of een eigen Redis, [sta dat dan toe](network). Tot die tijd krijgt de website daar “Connection refused” of “Could not connect to server”.",
   "step_by_step": "{name} stap voor stap",
   "new_tab": "in een nieuw tabblad",
   "can_go": "Heb je de website niet meer nodig, verwijder hem dan ook uit het paneel. Wil je opnieuw beginnen, maak hem dan opnieuw en leeg aan.",

@@ -394,6 +394,8 @@ func withoutService(name string) (now, later texts.Text) {
 	switch name {
 	case api.ServiceNginx:
 		return texts.Of("warnings.without_nginx"), texts.Of("warnings.later_without_nginx")
+	case api.ServicePostgreSQL:
+		return texts.Of("warnings.without_postgresql"), texts.Of("warnings.later_without_postgresql")
 	case api.ServiceMariaDB:
 		server := api.MariaDB.String()
 		return texts.Of("warnings.without_database", "server", server), texts.Of("warnings.later_without_database", "server", server)

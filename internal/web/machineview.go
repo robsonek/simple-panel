@@ -49,25 +49,28 @@ func (h *health) nginxIsDown() bool {
 // bars returns those of the page Server. rows are those of h.serviceRows.
 func (h *health) bars(rows []serviceRow, now time.Time) []bar {
 	var bars []bar
-	sites := 0 // whose PHP does not run
+	sites := map[string]int{} // whose service does not run, by its name
 	for _, w := range h.Warnings {
 		if w.Key == "service-down" && w.Site != "" {
-			sites++
+			sites[w.Names[0]]++
 		}
 	}
 	for _, w := range h.Warnings {
 		if w.Kind != "danger" || w.Path != "/server" && w.Path != diskPath && w.Key != "service-missing" {
 			continue
 		}
-		if w.Key == "service-down" && w.Site != "" && sites > 1 {
+		if w.Key == "service-down" && w.Site != "" && sites[w.Names[0]] > 1 {
 			continue // all of them are one bar, see below
 		}
 		if one, ok := h.barOf(w, rows, now); ok {
 			bars = append(bars, one)
 		}
 	}
-	if sites > 1 {
-		bars = append(bars, bar{Title: texts.Of("server.php_is_down", "n", sites), Text: texts.Of("server.php_shows_errors"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
+	if n := sites[api.ServicePHP]; n > 1 {
+		bars = append(bars, bar{Title: texts.Of("server.php_is_down", "n", n), Text: texts.Of("server.php_shows_errors"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
+	}
+	if n := sites[api.ServicePostgreSQL]; n > 1 {
+		bars = append(bars, bar{Title: texts.Of("server.postgresql_is_down", "n", n), Text: texts.Of("server.postgresql_keeps_from"), Path: "#" + servicesSection, Link: texts.Of("server.show_them")})
 	}
 	return bars
 }
@@ -95,7 +98,9 @@ func (h *health) barOf(w warning, rows []serviceRow, now time.Time) (one bar, ok
 					one.Service = &rows[i]
 				} else { // only the server has this site
 					one.More, one.Path, one.Link = nil, "/sites", texts.Of("server.go_to_sites")
-					one.Text = texts.Of("server.down_and_not_listed")
+					if one.Text = texts.Of("server.down_and_not_listed"); rows[i].Name == api.ServicePostgreSQL {
+						one.Text = texts.Sentences(rows[i].Without, texts.Of("server.not_listed"))
+					}
 				}
 			}
 		}
@@ -388,6 +393,8 @@ func updateGroups(u *api.UpdatesList) []updateGroup {
 			group.Interrupts = texts.Of("server.update_nginx")
 		case api.SourceMariaDB:
 			group.Interrupts = texts.Of("server.update_mariadb")
+		case api.SourcePostgreSQL:
+			group.Interrupts = texts.Of("server.update_postgresql")
 		case api.SourceSury:
 			group.Interrupts = texts.Of("server.update_php")
 		case api.SourceRedis:

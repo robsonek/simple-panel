@@ -29,6 +29,7 @@
   "port_close": "{port} portunu herkese kapatma",
   "port_close_to": "{port} portunu {from} için kapatma",
   "restart_php": "{site} sitesinin PHP hizmetini yeniden başlatma",
+  "restart_postgresql": "{site} sitesinin PostgreSQL hizmetini yeniden başlat",
   "restart_service": "{service} hizmetini yeniden başlatma",
   "updates_look": "Güncellemeleri denetleme",
   "updates_finish": "Paketlerin kurulumunu tamamlama",

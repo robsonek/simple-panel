@@ -29,6 +29,7 @@
   "port_close": "Close port {port} to everybody",
   "port_close_to": "Close port {port} to {from}",
   "restart_php": "Restart the PHP of {site}",
+  "restart_postgresql": "Restart PostgreSQL of {site}",
   "restart_service": "Restart {service}",
   "updates_look": "Look for updates",
   "updates_finish": "Finish the installation of packages",

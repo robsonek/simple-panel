@@ -34,6 +34,8 @@ func serviceTitle(ref api.ServiceRef) string {
 	switch ref.Name {
 	case api.ServiceMariaDB:
 		return api.MariaDB.String()
+	case api.ServicePostgreSQL:
+		return api.PostgreSQL.String() + " of " + ref.Site.String()
 	case api.ServicePHP:
 		return "PHP of " + ref.Site.String()
 	}
@@ -42,8 +44,11 @@ func serviceTitle(ref api.ServiceRef) string {
 
 // serviceName is serviceTitle for a page.
 func serviceName(ref api.ServiceRef) texts.Text {
-	if ref.Name == api.ServicePHP {
+	switch ref.Name {
+	case api.ServicePHP:
 		return texts.Of("server.php_of", "site", ref.Site.String())
+	case api.ServicePostgreSQL:
+		return texts.Of("server.postgresql_of", "site", ref.Site.String())
 	}
 	return texts.Verbatim(serviceTitle(ref)) // a name in any language
 }
@@ -55,6 +60,8 @@ func askRestart(ref api.ServiceRef) texts.Text {
 		return texts.Of("server.ask_restart_nginx")
 	case api.ServiceMariaDB:
 		return texts.Of("server.ask_restart_database", "server", serviceTitle(ref))
+	case api.ServicePostgreSQL:
+		return texts.Of("server.ask_restart_postgresql", "site", siteOf(ref))
 	case api.ServiceFail2ban:
 		return texts.Of("server.ask_restart_fail2ban")
 	case api.ServiceCron:
@@ -93,14 +100,15 @@ type serviceRow struct {
 	Old       texts.Text // why it runs an old program, or nil
 	Enable    string     // the command that has it start again with the server, or ""
 	Install   string     // the command that brings back one that was replaced, or ""
-	SiteID    int64      // for the PHP of a site that the panel knows
+	SiteID    int64      // for a service of a site that the panel knows
 	Can, Down bool       // it can be restarted here, and that is a start because it does not run
 	Unlisted  bool       // only the server has the site
-	OnlyUntil bool       // the PHP of a site runs, but only until the server restarts
+	OnlyUntil texts.Text // what the site lacks after the next restart of the server, if its service runs only until then
 }
 
-// doubtsAboutPHP returns why the PHP of a site does not run as usual. "All running" is only about those without any.
-func doubtsAboutPHP(service api.ServiceState) (doubts []string) {
+// doubtsAboutService returns why the PHP or the PostgreSQL of a site does not run as usual. "All running" is only about those
+// without any.
+func doubtsAboutService(service api.ServiceState) (doubts []string) {
 	for _, one := range []struct {
 		doubt bool
 		why   string
@@ -118,18 +126,19 @@ func doubtsAboutPHP(service api.ServiceState) (doubts []string) {
 
 // missesWithout is what is missing as long as a service does not run.
 var missesWithout = map[string]texts.Text{
-	api.ServiceNginx:    texts.Of("server.without_nginx"),
-	api.ServiceMariaDB:  texts.Of("server.without_database", "server", api.MariaDB.String()),
-	api.ServiceFail2ban: texts.Of("server.without_fail2ban"),
-	api.ServiceCron:     texts.Of("server.without_cron"),
-	api.ServicePHP:      texts.Of("server.without_php"),
+	api.ServiceNginx:      texts.Of("server.without_nginx"),
+	api.ServiceMariaDB:    texts.Of("server.without_database", "server", api.MariaDB.String()),
+	api.ServicePostgreSQL: texts.Of("server.without_postgresql"),
+	api.ServiceFail2ban:   texts.Of("server.without_fail2ban"),
+	api.ServiceCron:       texts.Of("server.without_cron"),
+	api.ServicePHP:        texts.Of("server.without_php"),
 }
 
-// serviceRows returns the services that need a row of their own, and apart from them the PHP of all sites where it runs as
-// usual.
-func (h *health) serviceRows() (rows, php []serviceRow) {
+// serviceRows returns the services that need a row of their own, and apart from them the PHP and the PostgreSQL of all sites where
+// it runs as usual.
+func (h *health) serviceRows() (rows, php, postgres []serviceRow) {
 	if h.Services == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	for _, service := range h.Services.Services {
 		row := serviceRow{ServiceState: service, Title: serviceName(h.calledRef(service.ServiceRef)), Can: true, Down: isDown(service.State), Old: oldProgram(service)}
@@ -172,15 +181,25 @@ func (h *health) serviceRows() (rows, php []serviceRow) {
 		} else {
 			row.Can, row.Unlisted = false, true
 		}
-		row.OnlyUntil = service.Disabled && service.State == api.ServiceRuns
-		if len(doubtsAboutPHP(service)) == 0 {
-			row.Title = texts.Verbatim(h.called(*service.Site).String())
-			php = append(php, row)
+		ofPostgres := service.Name == api.ServicePostgreSQL
+		if service.Disabled && service.State == api.ServiceRuns {
+			row.OnlyUntil = texts.Of("server.php_only_until")
+			if ofPostgres {
+				row.OnlyUntil = texts.Of("server.postgresql_only_until")
+			}
+		}
+		if len(doubtsAboutService(service)) > 0 {
+			rows = append(rows, row)
 			continue
 		}
-		rows = append(rows, row)
+		row.Title = texts.Verbatim(h.called(*service.Site).String())
+		if ofPostgres {
+			postgres = append(postgres, row)
+		} else {
+			php = append(php, row)
+		}
 	}
-	return rows, php
+	return rows, php, postgres
 }
 
 // listOf stands for a list of updates, so that nobody installs another one than the page has shown.
@@ -201,6 +220,7 @@ type machineView struct {
 
 	Services []serviceRow
 	PHP      []serviceRow // of the sites where it runs as usual
+	Postgres []serviceRow // the same
 	// OldUnknown: nobody can tell which services still run the program from before an update.
 	OldUnknown bool
 	Advised    bool       // everything is known that a recommendation could be about
@@ -247,7 +267,7 @@ func (s *server) renderMachine(w http.ResponseWriter, r *http.Request, status in
 		return err
 	}
 	view.health, view.Jobs, view.Address = h, jobs, usualNetwork(visitOf(r).addr)
-	view.Services, view.PHP = h.serviceRows()
+	view.Services, view.PHP, view.Postgres = h.serviceRows()
 	view.Advised = len(h.doubtsAboutAdvice()) == 0
 	view.OldUnknown = h.Services != nil && h.Services.OldUnknown
 	view.Bars, view.Unknown, view.About, view.Pending = h.bars(view.Services, s.now()), h.unknownHere(), h.waiting(), h.updatesView(s.now())
@@ -336,8 +356,11 @@ func (s *server) prepareServiceRestart(w http.ResponseWriter, r *http.Request) (
 }
 
 func restartTitle(ref api.ServiceRef) texts.Text {
-	if ref.Site != nil {
+	switch ref.Name {
+	case api.ServicePHP:
 		return texts.Of("titles.restart_php", "site", ref.Site.String())
+	case api.ServicePostgreSQL:
+		return texts.Of("titles.restart_postgresql", "site", ref.Site.String())
 	}
 	return texts.Of("titles.restart_service", "service", serviceTitle(ref))
 }

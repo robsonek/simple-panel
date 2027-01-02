@@ -379,6 +379,15 @@ type fullSitePanel struct {
 	asked       map[string]int
 }
 
+// ofPostgres gives shop.example a PostgreSQL of its own, which ran since an hour ago, and then changes what the agent says about it.
+func ofPostgres(change func(one *api.ServiceState)) func(p *fullSitePanel) {
+	return func(p *fullSitePanel) {
+		one := api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePostgreSQL, Site: &p.site.Spec.Domain}, State: api.ServiceRuns, Since: p.time.Add(-time.Hour)}
+		change(&one)
+		p.services.Services = append(p.services.Services, one)
+	}
+}
+
 func newFullSitePanel(t *testing.T) *fullSitePanel {
 	t.Helper()
 	p := &fullSitePanel{serverPanel: newServerPanel(t), asked: map[string]int{}}
@@ -530,6 +539,16 @@ func TestTroublesOfASite(t *testing.T) {
 		"cut off": {func(p *fullSitePanel) {
 			p.broken["shop.example"], p.state.Attention = api.SiteCutOff, "x"
 		}, "site-unfinished danger", false},
+		"PostgreSQL is down":            {ofPostgres(func(one *api.ServiceState) { one.State = api.ServiceFailed }), "service-down danger", false},
+		"PostgreSQL stopped":            {ofPostgres(func(one *api.ServiceState) { one.State = api.ServiceStopped }), "service-down danger", false},
+		"PostgreSQL hangs in its start": {ofPostgres(func(one *api.ServiceState) { one.State, one.Since = api.ServiceStarting, one.Since.Add(-time.Hour) }), "service-down danger", false},
+		"PostgreSQL is turned off":      {ofPostgres(func(one *api.ServiceState) { one.State = api.ServiceOff }), "service-off warning", false},
+		"PostgreSQL will not start":     {ofPostgres(func(one *api.ServiceState) { one.Disabled = true }), "service-disabled warning", false},
+		"PostgreSQL has no unit":        {ofPostgres(func(one *api.ServiceState) { one.State = api.ServiceMissing }), "service-missing danger", false},
+		"PostgreSQL is an old program":  {ofPostgres(func(one *api.ServiceState) { one.OldSince, one.OldReason = one.Since, "no room" }), "service-old-program warning", false},
+		"PostgreSQL without its data": {func(p *fullSitePanel) {
+			p.state.Drift = []string{"the data of PostgreSQL are missing in /var/lib/simple-panel/postgresql/x"}
+		}, "site-differs warning", true},
 		"a broken program":     {func(p *fullSitePanel) { p.programs[0].State = api.ProgramBroken }, "program-broken danger", false},
 		"a paused program":     {func(p *fullSitePanel) { p.programs[0].State = api.ProgramPaused }, "program-paused warning", false},
 		"a stopped program":    {func(p *fullSitePanel) { p.programs[0].State = api.ProgramOff }, "program-stopped danger", false},

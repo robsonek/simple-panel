@@ -850,7 +850,7 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p.speaks(anotherLanguage(t))
 	look := func(state string, wants ...string) {
 		t.Helper()
-		values := []string{"nginx", "MariaDB", "fail2ban", "cron", "PHP", "Redis", "Debian", "Let's Encrypt", "Europe/Warsaw", "UTC", "DB", "a.example", "b.example", "c.example", "d.example",
+		values := []string{"nginx", "MariaDB", "PostgreSQL", "fail2ban", "cron", "PHP", "Redis", "Debian", "Let's Encrypt", "Europe/Warsaw", "UTC", "DB", "a.example", "b.example", "c.example", "d.example",
 			"packages.sury.org", "nginx.org", "dlm.mariadb.com", "panel.example", "ola@example.com", "panel@example.com", "smtp.example.com:587", "cronie", "Look for updates"}
 		page := p.get("/server")
 		if found := englishOn(page, slices.DeleteFunc(values, func(s string) bool { return len(s) < 2 })...); len(found) > 0 || page.StatusCode != 200 {
@@ -861,12 +861,17 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	look("all is well", "Ｕｐ ｔｏ ｄａｔｅ", "4 ｄａｙｓ (2–4)")
 	for _, name := range []string{"a.example", "b.example", "c.example", "d.example"} {
 		site := p.activeSite(name)
-		p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns})
+		for _, service := range []string{api.ServicePHP, api.ServicePostgreSQL} {
+			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: service, Site: &site.Spec.Domain}, State: api.ServiceRuns})
+		}
 	}
 	was := slices.Clone(p.services.Services)
 	for _, state := range []string{api.ServiceStarting, api.ServiceStopped, api.ServiceFailed, api.ServiceOff, api.ServiceMissing} {
-		for i := range 6 { // two sites as well
-			p.services.Services[i].State = state
+		for i := range p.services.Services { // of some sites as well
+			p.services.Services[i].State = was[i].State
+			if i < 8 { // two sites
+				p.services.Services[i].State = state
+			}
 		}
 		look(state)
 	}
@@ -878,7 +883,7 @@ func TestTheServerPageInAnotherLanguage(t *testing.T) {
 	p.status.Disks[0].Percent, p.status.UnknownDisks = 96, []string{"/x"}
 	p.notify.Failing, p.notify.LastMail = "x", p.time
 	p.updates.Pending = []api.Update{{Name: "a", From: "1", To: "2", Source: api.SourceSecurity}, {Name: "b", From: "1", To: "2", Source: api.SourceNginx}, {Name: "c", From: "1", To: "2", Source: api.SourceMariaDB}, {Name: "d", From: "1", To: "2", Source: api.SourceSury},
-		{Name: "e", From: "1", To: "2", Source: api.SourceRedis}, {Name: "f", From: "1", To: "2", Source: api.SourcePanel}, {Name: "g", To: "2", Source: api.SourceOther}, {Name: "h", From: "1", To: "2", Source: api.SourceDebian}, {Name: "i", To: "3", Source: api.SourceDebian}}
+		{Name: "e", From: "1", To: "2", Source: api.SourceRedis}, {Name: "j", From: "1", To: "2", Source: api.SourcePostgreSQL}, {Name: "f", From: "1", To: "2", Source: api.SourcePanel}, {Name: "g", To: "2", Source: api.SourceOther}, {Name: "h", From: "1", To: "2", Source: api.SourceDebian}, {Name: "i", To: "3", Source: api.SourceDebian}}
 	p.updates.Kept, p.updates.Held, p.updates.KeptSince = []string{"1", "2", "3", "4", "5", "6", "7"}, []string{"1"}, p.time.Add(-100*time.Hour)
 	p.updates.Days, p.updates.Only, p.updates.Left, p.updates.Overdue = []string{"5"}, []string{"x"}, []string{"y"}, []string{"a"}
 	*p.source("panel"), p.source("nginx").Really = api.UpdateSource{Name: "panel"}, false
@@ -926,4 +931,65 @@ func TestARefusalOfTheServerPageIsInItsLanguage(t *testing.T) {
 		}
 		p.silent[op] = false
 	}
+}
+
+// The PostgreSQL of a site comes with its first database, so there is not a word about it before. It is beside the PHP of the sites: one
+// line for all that run, and a row for each that does not.
+func TestThePostgresOfSitesIsOnThePages(t *testing.T) {
+	p := newServerPanel(t)
+	everywhere := func() string {
+		t.Helper()
+		return p.get("/server").body + p.get("/").body + fmt.Sprintf("%+v", p.serverReport())
+	}
+	if text := everywhere(); strings.Contains(strings.ToLower(text), "postgres") {
+		t.Error("nobody has wanted PostgreSQL, and a page names it")
+	}
+	var b store.Site
+	for _, name := range []string{"a.example", "b.example", "c.example"} {
+		site := p.activeSite(name)
+		if name == "b.example" {
+			b = site
+		}
+		for _, service := range []string{api.ServicePHP, api.ServicePostgreSQL} {
+			p.services.Services = append(p.services.Services, api.ServiceState{ServiceRef: api.ServiceRef{Name: service, Site: &site.Spec.Domain}, State: api.ServiceRuns})
+		}
+	}
+	of := func(i int) *api.ServiceState { return &p.services.Services[len(p.services.Services)-6+2*i+1] }
+	wantText(t, "all run", p.get("/server"), "PostgreSQL of 3 sites, all running", "PHP of 3 sites, all running")
+	p.services.OldUnknown = true
+	wantText(t, "maybe not updated", p.get("/server"), "PostgreSQL of 3 sites, all running, but it is not known whether each is updated")
+	p.services.OldUnknown = false
+
+	of(0).State = api.ServiceFailed
+	for _, path := range []string{"/", "/server"} {
+		wantText(t, "one of them on "+path, p.get(path), "PostgreSQL of a.example does not run", "The site cannot reach its databases there until it runs again.")
+	}
+	wantText(t, "the others", p.get("/server"), "PostgreSQL of 2 sites, all running", "PHP of 3 sites, all running")
+	for _, site := range p.serverReport().Sites {
+		if site.PHP != nil && site.PHP.State != nil && *site.PHP.State != api.ServiceRuns {
+			t.Errorf("the report takes it for the PHP of %s: %s", site.Domain, *site.PHP.State)
+		}
+	}
+	of(1).State = api.ServiceStopped
+	of(2).Disabled = true
+	for _, path := range []string{"/", "/server"} {
+		wantText(t, "two of them on "+path, p.get(path), "PostgreSQL of 2 sites does not run")
+		if text := p.get(path).body; strings.Contains(text, "PHP of 2 sites") {
+			t.Errorf("%s says that of PHP", path)
+		}
+	}
+	wantText(t, "one that is turned off", p.get("/server"), "After the next restart of the server, it does not run, and the site cannot reach its databases there.")
+	// PHP of one and PostgreSQL of another one have nothing to do with each other.
+	of(1).State, of(2).Disabled = api.ServiceRuns, false
+	p.services.Services[len(p.services.Services)-2].State = api.ServiceFailed
+	wantText(t, "one of each", p.get("/"), "PostgreSQL of a.example does not run", "PHP of c.example does not run")
+	p.services.Services[len(p.services.Services)-2].State = api.ServiceRuns
+
+	question := p.post("/server/services/restart", "service", api.ServicePostgreSQL, "site", fmt.Sprint(b.ID))
+	wantText(t, "a restart", question, "This restarts PostgreSQL of b.example. Its databases there are gone for some seconds")
+	if answer := p.post("/server/services/restart", "service", api.ServicePostgreSQL); answer.StatusCode == http.StatusOK {
+		t.Error("a restart of nobody's PostgreSQL")
+	}
+	p.updates.Pending = []api.Update{{Name: "postgresql-19", From: "19.0", To: "19.1", Source: api.SourcePostgreSQL}}
+	wantText(t, "an update", p.get("/server"), "PostgreSQL of the sites restarts, one after the other.")
 }

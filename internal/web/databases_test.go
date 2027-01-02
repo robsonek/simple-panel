@@ -36,9 +36,12 @@ type dbPanel struct {
 	list   map[string][]api.Database // by domain
 	silent bool
 	// See api.DBList.
-	absent           []api.DatabaseKind
-	certificate      string
-	certificateLater bool
+	postgresSilent      bool
+	absent              []api.DatabaseKind
+	postgresConnections int
+	extensions          map[string][]string // see api.PHPList
+	certificate         string
+	certificateLater    bool
 	// answer handles db.create and db.reset_password instead of returning
 	// dbPassword.
 	answer   func(progress rpc.Progress) (any, error)
@@ -52,7 +55,9 @@ func newDBPanel(t *testing.T) *dbPanel {
 	p.setAgent(func(op string, req json.RawMessage, progress rpc.Progress) (any, error) {
 		switch op {
 		case api.OpPHPList:
-			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}}, nil
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return api.PHPList{Versions: []ident.PHPVersion{version("8.4")}, Extensions: p.extensions}, nil
 		case api.OpSiteStatus:
 			return p.siteState(req), nil
 		}
@@ -61,7 +66,7 @@ func newDBPanel(t *testing.T) *dbPanel {
 		var ref api.SiteRef
 		json.Unmarshal(req, &ref)
 		list := api.DBList{Databases: p.list[ref.Domain.String()], Silent: p.silent, Certificate: p.certificate, CertificateLater: p.certificateLater, Connections: p.connections, NextConnections: p.next,
-			NotInstalled: p.absent}
+			PostgresSilent: p.postgresSilent, PostgresConnections: p.postgresConnections, NotInstalled: p.absent}
 		if op == api.OpDBOutside && p.outside != nil {
 			p.outside()
 		}
@@ -95,6 +100,13 @@ func (p *dbPanel) has(domain string, names ...string) {
 	defer p.mu.Unlock()
 	for _, name := range names {
 		p.list[domain] = append(p.list[domain], api.Database{Name: dbName(name), User: dbName(name + "_u"), ID: "id-" + name, Passwords: 3, Size: 49152})
+	}
+}
+
+// withPostgres adds databases of PostgreSQL to a.example. The caller has the lock if it has to be had.
+func (p *dbPanel) withPostgres(names ...string) {
+	for _, name := range names {
+		p.list["a.example"] = append(p.list["a.example"], api.Database{Name: dbName(name), User: dbName(name + "_u"), Kind: api.PostgreSQL, ID: "id-" + name, Passwords: 1, Size: 8 << 20})
 	}
 }
 
@@ -156,6 +168,7 @@ func TestProposedDatabaseName(t *testing.T) {
 		{"żółw.pl", nil, "xn_w_uga1v8h_pl"},
 		{long, nil, "abcdefghij_abcdefghij_abcdefghij_abcdefghij_abcd"},
 		{"debian.sys.maint", nil, "db_debian_sys_maint"},
+		{"pg.test", nil, "db_pg_test"}, // for PostgreSQL
 		{"a.test", []string{"a_test"}, "a_test_2"},
 		{"a.test", []string{"a_test", "a_test_2"}, "a_test_3"},
 		{long, []string{"abcdefghij_abcdefghij_abcdefghij_abcdefghij_abcd"}, "abcdefghij_abcdefghij_abcdefghij_abcdefghij_ab_2"},
@@ -632,10 +645,11 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 			"CertificateLater": {func(p *dbPanel) {
 				p.list["a.example"][0].Remote, p.certificateLater = &api.RemoteAccess{From: networks("203.0.113.9")}, true
 			}, "CA certificate Available after the next restart of MariaDB"},
-			"PostgresSilent": {}, "PostgresConnections": {}, // it has no form for a database there yet
-			"NotInstalled":    {func(p *dbPanel) { p.absent = []api.DatabaseKind{api.MariaDB} }, "Not installed yet: the next page asks about it."},
-			"Connections":     {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
-			"NextConnections": {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},
+			"PostgresSilent":      {func(p *dbPanel) { p.postgresSilent = true }, "PostgreSQL does not answer, so it is not known"},
+			"PostgresConnections": {func(p *dbPanel) { p.withPostgres("books"); p.postgresConnections = 1 }, "1 for all users together in PostgreSQL."},
+			"NotInstalled":        {func(p *dbPanel) { p.absent = []api.DatabaseKind{api.PostgreSQL} }, "Not installed yet: the next page asks about it."},
+			"Connections":         {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
+			"NextConnections":     {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},
 		},
 		reflect.TypeFor[api.Database](): {
 			"Name": {}, "User": {}, "Kind": {}, "ID": {}, "Passwords": {},
@@ -1144,7 +1158,7 @@ func TestTheValuesForADatabaseProgram(t *testing.T) {
 		}
 	}
 	p.change(func(db *api.Database) { db.Missing, db.Unfinished = false, false })
-	const noneUsable = "No database of this site can be used right now. The list above says why."
+	const noneUsable = "No database of this site on MariaDB can be used right now. The list above says why."
 	if text := p.get(path).text(); strings.Contains(text, noneUsable) {
 		t.Error("no database can be used, although two can")
 	}

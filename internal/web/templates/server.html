@@ -86,7 +86,7 @@
   </div>
 </section>
 {{- end}}
-{{if or .Services .PHP -}}
+{{if or .Services .PHP .Postgres -}}
 <section class="card form-card mb-3" aria-labelledby="services-title">
   <div class="card-body">
     <h2 id="services-title">{{text "server.services"}}</h2>
@@ -96,6 +96,14 @@
       <li id="php-of-sites">
         <details class="fold">
           <summary>{{if $view.OldUnknown}}{{text "server.php_runs_old_unknown" "n" (len .)}}{{else}}{{text "server.php_runs" "n" (len .)}}{{end}}</summary>
+          <ul class="rows">{{range .}}{{template "service" .}}{{end}}</ul>
+        </details>
+      </li>
+      {{- end}}
+      {{with .Postgres -}}
+      <li id="postgresql-of-sites">
+        <details class="fold">
+          <summary>{{if $view.OldUnknown}}{{text "server.postgresql_runs_old_unknown" "n" (len .)}}{{else}}{{text "server.postgresql_runs" "n" (len .)}}{{end}}</summary>
           <ul class="rows">{{range .}}{{template "service" .}}{{end}}</ul>
         </details>
       </li>
@@ -180,7 +188,7 @@
     <div class="fact">
       {{template "status-label" .}}
       {{with .Without}}{{say .}}{{else}}{{if not .Since.IsZero}}<span class="quiet">{{text "server.since" "time" .Since}}</span>{{end}}{{end}}
-      {{if .OnlyUntil}}<p class="mb-0 mt-1">{{text "server.php_only_until"}}</p>{{end}}
+      {{with .OnlyUntil}}<p class="mb-0 mt-1">{{say .}}</p>{{end}}
       {{if .Unlisted}}<p class="mb-0 mt-1">{{text "server.not_listed"}}</p>{{end}}
       {{with .Enable}}<p class="mb-0 mt-1">{{text "server.not_after_restart" "command" .}}</p>{{end}}
       {{with .Install}}<p class="mb-0 mt-1">{{text "server.cron_replaced" "command" .}}</p>{{end}}

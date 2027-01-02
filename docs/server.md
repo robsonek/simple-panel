@@ -33,12 +33,13 @@ From 90 % on, the panel warns, and from 95 % on in red. That goes for the number
 
 ## What takes space on the disk
 
-The page **Disk space** says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, if a site has wanted a database, the backups on this server and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
+The page **Disk space** says how full each disk is right now, and lists the sites with what each takes, the largest first. Below them are MariaDB itself, if a site has wanted a database there, the backups on this server and everything else. **Dashboard**, **Server** and **Sites** lead there. The tab **Overview** of a site shows it for that site.
 
 Each time that you open or reload one of these pages, the sizes are measured anew, but not again within a minute. Until that is done, the last number stays there, and the new one takes its place by itself. The page says when everything was counted, and at a number only if that was earlier. That takes some seconds, and with hundreds of thousands of files some minutes, because the panel works slowly on purpose, so that visitors do not notice it. Once a night everything is measured without you. So a number also says how much it has changed: "+1.2 GB in 7 days".
 
 - **Files:** everything in the directory of the site, with sessions and temporary files of PHP.
-- **Databases:** the files of MariaDB. They stay as large as they were when rows are deleted, so the tab **Databases** can show less.
+- **MariaDB:** the files of the databases of the site there. They stay as large as they were when rows are deleted, so the tab **Databases** can show less.
+- **PostgreSQL:** everything that the PostgreSQL of the site has. That is more than the tab **Databases** shows: about 40 MB without any data, and the log of the last changes, which can grow to 1 GB and more while much is written. Its files stay as large as they were as well.
 - **Logs:** those of the web server and of PHP.
 - **At least:** something could not be counted, for example because the site has closed a directory, or because it took more than ten minutes.
 - **Everything else:** what the disk says is used, without all of the above. That is the system with its programs, logs and temporary files, and what a restore is working on. If it is large, look on the server.
@@ -69,11 +70,11 @@ Nobody can stop a job in the panel, also not one that waits. Without JavaScript,
 
 ## Restarting services
 
-The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. The PHP of all sites where it runs as usual is in one line, which unfolds.
+The page **Server** lists the web server, the database, the PHP of each site and others under **Services**. The PHP of all sites where it runs as usual is in one line, which unfolds, and so is their PostgreSQL: each site with a database there has one of its own.
 
 **Restart** first says what it interrupts, and begins once you confirm that. It then tests whether the service can start again with its present files, and otherwise leaves it running; only for cron there is no such test. For a service that does not run, the button is **Start**. That interrupts nothing, so it begins at once. If the service has come back by itself before the job begins, it is restarted.
 
-A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-the-reload-comes-last) for that. A restart of MariaDB takes the databases away for some seconds. It does not wait for the programs of the sites, so a job that is at work has to cope with that.
+A restart of nginx interrupts all sites and the panel for a moment, and cuts off downloads that are running. One of PHP lets the requests of this site that it is answering end for up to 10 seconds, and new ones wait for that long. For a new version of a project it is not necessary: the site has [a command of its own](deployment.md#why-the-reload-comes-last) for that. A restart of MariaDB takes the databases of all sites away for some seconds, and one of PostgreSQL those of its site alone. It does not wait for the programs of the sites, so a job that is at work has to cope with that.
 
 The [Redis](redis.md) and the [programs](programs.md) of a site are on their tabs of the site, and not in the list. SSH and the firewall are not there either, because a mistake with them would lock you out.
 
@@ -184,6 +185,7 @@ If the new version has a fault, leave it installed: the sites do not need the pa
 | PHP | [packages.sury.org](https://packages.sury.org/php/) |
 | nginx | [nginx.org](https://nginx.org) |
 | MariaDB, once a site has a database | [mariadb.org](https://mariadb.org) |
+| PostgreSQL, once it is installed | [postgresql.org](https://www.postgresql.org) |
 | Redis, once a site has it | [packages.redis.io](https://packages.redis.io) |
 | The panel | its own repository, see [Checking what you install](installation.md#checking-what-you-install) |
 | Everything else | Debian |

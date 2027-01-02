@@ -45,6 +45,7 @@
   "do_enable_the_cron_job": "Włącz zadanie crona",
   "do_hide_the_warning": "Ukryj ostrzeżenie",
   "do_install_mariadb": "Zainstaluj MariaDB",
+  "do_install_postgresql": "Zainstaluj PostgreSQL",
   "do_open_the_port": "Otwórz port",
   "do_remove_php": "Usuń PHP",
   "do_remove_redis": "Usuń Redisa",

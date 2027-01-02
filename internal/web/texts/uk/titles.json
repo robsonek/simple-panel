@@ -29,6 +29,7 @@
   "port_close": "Закрити порт {port} для всіх",
   "port_close_to": "Закрити порт {port} для {from}",
   "restart_php": "Перезапустити PHP сайту {site}",
+  "restart_postgresql": "Перезапустити PostgreSQL сайту {site}",
   "restart_service": "Перезапустити {service}",
   "updates_look": "Перевірити наявність оновлень",
   "updates_finish": "Завершити встановлення пакунків",

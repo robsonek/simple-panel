@@ -1,26 +1,29 @@
 # Databases
 
-The databases are MariaDB. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site. MariaDB comes to the server with the first database, and then stays.
+A database is on MariaDB or on PostgreSQL. Each one belongs to a site and has a user of its own. It is backed up, restored and deleted together with the site. MariaDB and PostgreSQL come to the server with the first database that needs them, and then stay. Not everything works with PostgreSQL yet: as long as a site has a database there, the panel cannot back up this site, and only programs of the site reach the database, neither SSH nor other computers.
 
 ## Creating a database
 
 1. Open the site and go to **Databases**.
-2. Unfold **Add a database** if it is folded, enter a name and a user, and choose **Create**. Small letters, digits and `_` are possible, with a letter at the beginning.
-3. If the server does not have MariaDB yet, the next page asks whether to install it. Choose **Install MariaDB**, wait for the job, and go back from there: the form is filled in, so only choose **Create** once more.
-4. Copy the password now. The panel does not store it, and shows it only on this page.
+2. Unfold **Add a database** if it is folded, and choose the **Kind**. **MariaDB** is right for WordPress and most PHP applications. Choose **PostgreSQL** only if the application needs it.
+3. Enter a name and a user, and choose **Create**. Small letters, digits and `_` are possible, with a letter at the beginning.
+4. If the server does not have MariaDB or PostgreSQL yet, the next page asks whether to install it. Choose **Install MariaDB** or **Install PostgreSQL**, wait for the job, and go back from there: the form is filled in, so only choose **Create** once more.
+5. Copy the password now. The panel does not store it, and shows it only on this page.
 
 Your application needs these:
 
-| Setting | Value |
-|---|---|
-| Host | `localhost` |
-| Port | `3306` |
-| Socket, only if it asks for one | `/run/mysqld/mysqld.sock` |
-| Database, user and password | as the page has shown them |
+| Setting | MariaDB | PostgreSQL |
+|---|---|---|
+| Host | `localhost` | `127.0.0.1` |
+| Port | `3306` | `5432` |
+| Socket, only if it asks for one | `/run/mysqld/mysqld.sock` | none |
+| Database, user and password | as the page has shown them | as the page has shown them |
 
 The tab **Databases** has the host, the port and the socket below the list. The name and the user are in the row of the database.
 
 The user can do everything in this database and nothing outside of it. A site can have 20 databases.
+
+PHP needs the extension **pgsql** for PostgreSQL. If the version of the site does not have it, the tab says so and leads to the page **PHP**.
 
 ## A lost password
 
@@ -99,9 +102,9 @@ The `mariadb` client from version 11.4 on checks the server by the password, als
 
 ## Other databases
 
-The panel manages only MariaDB. An application can use another database nevertheless, for example PostgreSQL that you have installed on this server or a server of its own. A new site does not reach it at first and gets "Connection refused", see [What a site reaches](sites.md#what-a-site-reaches). PostgreSQL then asks "Is the server running on that host and accepting TCP/IP connections?", although it runs. Allow it on the tab **Network** of the site:
+The panel manages only MariaDB and PostgreSQL. An application can use another database nevertheless, for example MongoDB on this server or PostgreSQL on a server of its own. A new site does not reach it at first and gets "Connection refused", see [What a site reaches](sites.md#what-a-site-reaches). Allow it on the tab **Network** of the site:
 
-- **On this server:** its port, for example 5432.
+- **On this server:** its port, for example 27017.
 - **In a container on this server:** the port that the container publishes, and `127.0.0.1` as the host in the application. The public address of the server does not work for that.
 - **On another server in a private network:** its address and its port. The addresses of Tailscale, from `100.64.0.0/10`, count as a private network as well.
 
@@ -118,8 +121,9 @@ Unfold **Delete a database** below the list, choose it, enter its name, and choo
 - **"Access denied":** the user, the password or the name in the configuration of the application is wrong.
 - **"Can't connect" from another address:** the address is not in the list under **Direct access**, or has changed. The row of the database says if something is wrong on the server, or that the firewall has no rules for IPv6: enter an IPv4 address then.
 - **"Access denied" from another address:** SSL is off in the program, or the user or the password is wrong. The user ends with `-remote`. If it says that the account is locked, direct access is off or the firewall is.
-- **"Too many connections":** the tab says how many connections each user can have at once. The databases of a site share what one site can have, so it is less with many databases, and direct access counts as one more. PHP usually needs one for each request at the same time.
-- **MariaDB does not answer:** the page **Server** says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.
+- **"Too many connections" or "remaining connection slots are reserved":** the tab says how many connections there can be at once. In MariaDB each user has a number of his own. The databases of a site share what one site can have, so it is less with many databases, and direct access counts as one more. In PostgreSQL all users of the site share one number. PHP usually needs one for each request at the same time.
+- **MariaDB or PostgreSQL does not answer:** the page **Server** says whether it runs, and can start it. If it runs, it may only be busy: load the tab again after a minute.
+- **"No space left on device":** the disk is full. PostgreSQL then refuses what needs more room, or stops. If the server is restarted meanwhile, no site gets to its databases there. You need not do anything but [make room](backups.md#the-disk-is-full): PostgreSQL starts again by itself within a minute or two after that, with everything that it had confirmed.
 - **The database has the mark "Not complete":** its creation was cut off, or the panel could not note that it was done. **New password** finishes it.
 - **The database has the mark "Not deleted":** its last deletion failed or was interrupted. Its user can be gone already, and then programs get "Access denied". Delete it again, or keep it: **New password** brings the user back.
-- **The database has the mark "Missing":** MariaDB does not have it any more, for example because the site has deleted it. Its data comes back from a backup. **New password** creates it again, but empty.
+- **The database has the mark "Missing":** the server does not have it any more, for example because the site has deleted it. Its data comes back from a backup. **New password** creates it again, but empty.

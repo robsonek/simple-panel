@@ -58,7 +58,7 @@
   "imagick": "Edita imagens com o ImageMagick. O WordPress a recomenda, mas faz o mesmo com a GD, que está sempre presente.",
   "ldap": "Consulta um diretório de usuários, como o Active Directory ou o OpenLDAP.",
   "mongodb": "Conecta-se a um servidor MongoDB, que o painel não instala.",
-  "pgsql": "Conecta-se a um servidor PostgreSQL, também via PDO. O painel não instala um.",
+  "pgsql": "Conecta-se ao PostgreSQL, também via PDO.",
   "soap": "Comunica-se com serviços web que usam SOAP, como os de algumas lojas, transportadoras e órgãos públicos.",
 
   "available": "Disponíveis",

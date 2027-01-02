@@ -29,6 +29,7 @@
   "port_close": "Poort {port} sluiten voor iedereen",
   "port_close_to": "Poort {port} sluiten voor {from}",
   "restart_php": "PHP van {site} herstarten",
+  "restart_postgresql": "PostgreSQL van {site} herstarten",
   "restart_service": "{service} herstarten",
   "updates_look": "Naar updates zoeken",
   "updates_finish": "Installatie van pakketten afronden",

@@ -43,7 +43,7 @@ func TestThePageAboutTheDisk(t *testing.T) {
 	p := newServerPanel(t)
 	small, large, fresh := p.activeSite("a.example"), p.activeSite("b.example"), p.activeSite("c.example")
 	p.status.Disks = []api.Disk{{Path: "/", Used: 60 * gb, Total: 100 * gb, Free: 35 * gb, Files: 1000, FreeFiles: 9000}}
-	wantText(t, "all is well", p.get("/server/disk"), "Disk / 60.0 of 100.0 GB used, 35.0 GB left What takes space Counted 23 Dec 2026, 10:01 UTC . a.example 3.0 GB , files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC b.example",
+	wantText(t, "all is well", p.get("/server/disk"), "Disk / 60.0 of 100.0 GB used, 35.0 GB left What takes space Counted 23 Dec 2026, 10:01 UTC . a.example 3.0 GB , files 2.0 GB, MariaDB 1.0 GB , counted 23 Dec 2026, 08:01 UTC b.example",
 		"Backups on this server 9.0 GB MariaDB itself 1.0 GB , without the databases of the sites Everything else 41.0 GB , the system, its programs, logs and temporary files Making room")
 	p.usage = func(u *api.DiskUsage) {
 		u.Uses[0].Days, u.Uses[0].Grown = 7, 1288490189
@@ -53,7 +53,7 @@ func TestThePageAboutTheDisk(t *testing.T) {
 		u.Uses[3].Days, u.Uses[3].Grown = 1, -2*gb
 	}
 	page := p.get("/server/disk")
-	wantText(t, "the page", page, "UTC . b.example At least 8.0 GB , logs 5.0 GB, files 2.0 GB, databases 1.0 GB , counted 23 Dec 2026, 08:01 UTC Not everything could be counted, for example because the site lets nobody read a directory. a.example 3.0 GB , +1.2 GB in 7 days , files",
+	wantText(t, "the page", page, "UTC . b.example At least 8.0 GB , logs 5.0 GB, files 2.0 GB, MariaDB 1.0 GB , counted 23 Dec 2026, 08:01 UTC Not everything could be counted, for example because the site lets nobody read a directory. a.example 3.0 GB , +1.2 GB in 7 days , files",
 		"c.example Not counted yet only-there.example Not known The last count did not succeed: no. <b>memory. Backups on this server", "MariaDB itself 1.0 GB , −2.0 GB in 1 day , without", "Everything else At most 39.0 GB , the system, its programs, logs and temporary files, and what was not counted")
 	for _, want := range []string{`href="/sites/1">a.example</a>`, `<span>only-there.example</span>`, `href="/backups">Backups on this server</a>`, `<strong>3.0 GB</strong>`} {
 		if !strings.Contains(page.body, want) {
@@ -226,4 +226,48 @@ func TestThePageAboutTheDiskInAnotherLanguage(t *testing.T) {
 	look("full")
 	p.silent[api.OpServerStatus], p.silent[api.OpDiskUsage] = true, true
 	look("nothing is known", "ｈｏｗ ｆｕｌｌ ｔｈｅ ｄｉｓｋｓ ａｒｅ ｒｉｇｈｔ ｎｏｗ")
+}
+
+// What takes room in a database goes only if its server is told to give it back, and nobody reads about one that he does not have.
+func TestHowDatabasesMakeRoom(t *testing.T) {
+	const mariadb, postgres = "MariaDB gives the space back only after OPTIMIZE TABLE", "PostgreSQL gives the space back only after VACUUM FULL"
+	without := func(all *api.DiskUsage, name string) {
+		all.Uses = slices.DeleteFunc(all.Uses, func(u api.DiskUse) bool { return u.Name == name })
+	}
+	for name, tt := range map[string]struct {
+		usage             func(all *api.DiskUsage)
+		silent            bool
+		mariadb, postgres bool
+	}{
+		"MariaDB": {func(*api.DiskUsage) {}, false, true, false},
+		"both":    {func(all *api.DiskUsage) { all.Uses[0].Parts[api.UsePostgreSQL] = 60 << 20 }, false, true, true},
+		"PostgreSQL": {func(all *api.DiskUsage) {
+			all.Uses[0].Parts[api.UsePostgreSQL] = 60 << 20
+			without(all, api.UseMariaDB)
+		}, false, false, true},
+		"neither":         {func(all *api.DiskUsage) { without(all, api.UseMariaDB) }, false, false, false},
+		"nobody can tell": {nil, true, true, true},
+	} {
+		p := newServerPanel(t)
+		p.activeSite("a.example")
+		p.usage, p.silent[api.OpDiskUsage] = tt.usage, tt.silent
+		text := p.get("/server/disk").text()
+		for what, want := range map[string]bool{mariadb: tt.mariadb, postgres: tt.postgres, "Delete old rows": tt.mariadb || tt.postgres, "Databases Delete": tt.mariadb || tt.postgres} {
+			if strings.Contains(text, what) != want {
+				t.Errorf("%s: %q is there: %v\n%s", name, what, !want, text)
+			}
+		}
+	}
+}
+
+// All that the PostgreSQL of a site has counts for the site, by its name on the page and among the databases in the report.
+func TestWhatPostgresTakesCountsForItsSite(t *testing.T) {
+	p := newServerPanel(t)
+	site := p.activeSite("a.example")
+	p.usage = func(all *api.DiskUsage) { all.Uses[0].Parts[api.UsePostgreSQL] = 3 * gb }
+	wantText(t, "the page", p.get("/server/disk"), "a.example 6.0 GB , PostgreSQL 3.0 GB, files 2.0 GB, MariaDB 1.0 GB ,", "Everything else")
+	p.wantRow(site, "Disk space", "6.0 GB")
+	if r := p.serverReport(); r.Sites[0].Disk == nil || r.Sites[0].Disk.Bytes != 6*gb || r.Sites[0].Disk.DatabaseBytes != 4*gb {
+		t.Errorf("the report: %+v", r.Sites[0].Disk)
+	}
 }

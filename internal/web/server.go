@@ -164,7 +164,7 @@ func newServer(d Deps) *server {
 	s.handle("POST /sites/{id}/access/password", s.setSitePassword, destructive("Set the password of the site"), prepared(s.prepareSitePassword), inForm(s.askSitePasswordAgain))
 	s.handle("POST /sites/{id}/access/password/delete", s.removeSitePassword, destructive("Remove the password of the site"), prepared(s.preparePasswordRemoval))
 	s.handle("GET /sites/{id}/databases", s.siteDatabasesPage)
-	s.handle("POST /sites/{id}/databases", s.createDatabase, mayAsk("Install MariaDB"))
+	s.handle("POST /sites/{id}/databases", s.createDatabase, mayAsk("Install MariaDB", "Install PostgreSQL"))
 	s.handle("POST /sites/{id}/databases/password", s.resetDatabasePassword, destructive("Set a new password for the database"), prepared(s.prepareDatabasePassword))
 	s.handle("GET /sites/{id}/databases/direct/certificate", s.directCertificate)
 	s.handle("POST /sites/{id}/databases/direct", s.turnOnDirect, destructive("Turn on direct access"), prepared(s.prepareDirect(false)))

@@ -42,6 +42,7 @@
 --property=SystemCallFilter=~@privileged @resources
 --property=SystemCallErrorNumber=EPERM
 --property=BindReadOnlyPaths=/var/www/a.test:/var/count/files
+--property=BindReadOnlyPaths=-/var/lib/simple-panel/postgresql/sp_a_test_52dcf5:/var/count/postgresql
 --property=BindReadOnlyPaths=-/var/lib/simple-panel/redis/sp_a_test_52dcf5-cache:/var/count/redis0
 --
 /usr/bin/simple-panel
@@ -51,4 +52,5 @@ usage
 .
 600
 files
+postgresql
 redis0

@@ -13,7 +13,9 @@
   "user": "User",
   "host": "Host",
   "port": "Port",
+  "at_port": "`{host}` port `{port}`",
   "at_port_or_socket": "`{host}` port `{port}`, or the socket `{socket}`",
+  "no_pgsql": "PHP {version} does not have the extension **pgsql** yet, and without it PHP cannot connect to PostgreSQL. [Add it on the page PHP](php)",
 
   "size_unknown": "size not known",
   "being_deleted": "Being deleted",
@@ -26,10 +28,13 @@
   "new_password": "New password",
   "application_needs": "An application of this site needs the name, the user and its password, and:",
   "connections": {"one": "Each user can have {n} connection at once.", "other": "Each user can have {n} connections at once."},
+  "connections_shared": {"one": "All users of this site together can have {n} connection at once.", "other": "All users of this site together can have {n} connections at once."},
+  "connections_both": "Connections at once: {mariadb} for each user in MariaDB, {postgresql} for all users together in PostgreSQL.",
 
   "add": "Add a database",
   "kind": "Kind",
   "kind_mariadb": "For WordPress and most PHP applications.",
+  "kind_postgresql": "For applications that need it.",
   "kind_absent": "Not installed yet: the next page asks about it.",
   "kind_installing": "It is [being installed](job) right now.",
   "kind_failed": "Not installed: [the last attempt](job) failed or was interrupted.",
@@ -101,7 +106,7 @@
   "key": "Key",
   "key_file": "Your private key: the file without `.pub`",
   "copy": "Copy",
-  "none_usable": "No database of this site can be used right now. The list above says why.",
+  "none_usable": "No database of this site on MariaDB can be used right now. The list above says why.",
   "where": "Where to enter the values for SSH: in TablePlus **Over SSH**, in DBeaver the plus sign and **SSH**, in HeidiSQL **SSH tunnel**, in MySQL Workbench **Standard TCP/IP over SSH**.",
   "workbench_port": "MySQL Workbench takes the port after the server: `server:port`.",
   "other_program": "Another program",
@@ -130,6 +135,7 @@
 
   "ask_install": "There is no {server} on this server yet. The panel installs version {version} from the repository of the {server} project. That takes about a minute, and the sites go on without interruption.",
   "ask_mariadb_takes": "MariaDB takes about {disk} MB on the disk, and about {memory} MB of memory as long as nobody uses it.",
+  "ask_postgresql_takes": "PostgreSQL takes about {disk} MB on the disk, and for each site that uses it about {site_disk} MB more and {memory} MB of memory.",
   "ask_install_then": "Then go back to the tab Databases and create the database {name} there.",
 
   "ask_direct": "After this, programs at these addresses can sign in to the database {name} of {site}, and read and change everything in it: {from}.",

@@ -46,7 +46,7 @@
   "imagick": "Görselleri ImageMagick ile düzenler. WordPress bunu önerir, ancak aynı işi her zaman bulunan GD ile de yapar.",
   "ldap": "Active Directory veya OpenLDAP gibi bir kullanıcı dizinine sorgu gönderir.",
   "mongodb": "MongoDB sunucusuna bağlanır; panel bu sunucuyu kurmaz.",
-  "pgsql": "PostgreSQL sunucusuna bağlanır, PDO üzerinden de. Panel böyle bir sunucu kurmaz.",
+  "pgsql": "PostgreSQL’e bağlanır, PDO üzerinden de.",
   "soap": "SOAP kullanan web hizmetleriyle konuşur; bazı mağazaların, kargo şirketlerinin ve resmî kurumların hizmetleri böyledir.",
 
   "available": "Kurulabilir",

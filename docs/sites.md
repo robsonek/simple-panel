@@ -10,7 +10,7 @@ A site is a domain with a directory of its own on the server. Each site has its 
 4. Choose what the site is, see below, and then **Create site**. The line below the kinds says which version of PHP the site gets and which directory visitors see. Unfold it to change that.
 5. The tab **Overview** of the site says what to do next: add your SSH key, copy the files, and create a database if the site needs one.
 
-A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server or PostgreSQL, [allow that](#an-application-that-needs-more) before you try it.
+A new site reaches the internet, its databases and the websites on this server, and nothing else here. If its application also uses something else on this server or in a private network, such as a mail server, [allow that](#an-application-that-needs-more) before you try it.
 
 The domain of a site is fixed, because its user and directory are named after it. For another one, add a new site and copy the files and the database there.
 
@@ -183,7 +183,7 @@ An application that you move here may use a service that you run on this server 
 | What it uses | What to allow |
 |---|---|
 | A mail server on this server, as `localhost` or `127.0.0.1` | The port 25 of this server, or 587 if its settings have that. The application has to send over SMTP itself. `mail()` of PHP starts the program `sendmail`, and that of a mail server such as Postfix does not work in a site. See [Mails](php.md#mails), [WordPress](wordpress.md#mails) and [Laravel](laravel.md#mails) |
-| PostgreSQL on this server | The port 5432 |
+| A PostgreSQL that you have set up yourself | The port 5432. [PostgreSQL of the panel](databases.md) needs nothing. A site uses one of the two: with a database there, `127.0.0.1` with this port leads it to its own |
 | A Redis that you have set up yourself | The port 6379. A [Redis of the panel](redis.md) needs nothing |
 | A container on this server | The port that it publishes |
 | A database of the panel, at another host than `127.0.0.1` | Nothing: enter `127.0.0.1` as the host in the settings of the application |

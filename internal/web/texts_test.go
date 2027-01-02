@@ -571,7 +571,7 @@ func makeUpLanguage(direction string) (*texts.Language, error) {
 }
 
 // properNames are the same in every language.
-var properNames = []string{"SimplePanel", "simple-panel", "UTC", "WordPress", "Laravel", "MariaDB"}
+var properNames = []string{"SimplePanel", "simple-panel", "UTC", "WordPress", "Laravel", "MariaDB", "PostgreSQL"}
 
 // englishOn returns the words of a page in anotherLanguage that are not from the files. values are what else may be
 // there, such as the name of a site. The frame of the page is not looked at, and code never.

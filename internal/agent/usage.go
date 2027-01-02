@@ -385,22 +385,23 @@ func (a *Agent) stopCount(ctx context.Context) {
 	_, _ = a.run.Run(ctx, sysrun.Cmd{Path: systemctl, Args: []string{"stop", usageUnit}}) // systemd kills it later if it does not end
 }
 
-// countIn runs the service for the directories into which the site itself can write: its own, and those of its Redis,
-// whose names only root makes.
+// countIn runs the service for the directories into which the site itself can write: its own, that of its PostgreSQL and those
+// of its Redis, whose names only root makes.
 func (a *Agent) countIn(ctx context.Context, spec api.SiteSpec, uid int) (found api.CountedUsage, err error) {
 	args := []string{"--quiet", "--collect", "--wait", "--pipe", "--unit=" + usageUnit, "--service-type=exec", "--property=User=" + strconv.Itoa(uid), "--property=Group=" + strconv.Itoa(uid)}
 	for _, property := range usageService {
 		args = append(args, "--property="+property)
 	}
-	names := []string{api.UseFiles}
-	args = append(args, "--property=BindReadOnlyPaths="+siteHome(spec.Domain)+":"+usageSandbox+"/"+api.UseFiles)
+	names := []string{api.UseFiles, api.UsePostgreSQL}
+	args = append(args, "--property=BindReadOnlyPaths="+siteHome(spec.Domain)+":"+usageSandbox+"/"+api.UseFiles,
+		"--property=BindReadOnlyPaths=-"+postgresData(spec.User.String())+":"+usageSandbox+"/"+api.UsePostgreSQL) // which most sites do not have
 	entries, err := os.ReadDir(a.at(redisDataDir))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return found, err
 	}
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), spec.User.String()+"-") {
-			name := api.UseRedis + strconv.Itoa(len(names)-1)
+			name := api.UseRedis + strconv.Itoa(len(names)-2)
 			names = append(names, name)
 			args = append(args, "--property=BindReadOnlyPaths=-"+filepath.Join(redisDataDir, entry.Name())+":"+usageSandbox+"/"+name)
 		}
@@ -422,16 +423,16 @@ func (a *Agent) countIn(ctx context.Context, spec api.SiteSpec, uid int) (found 
 	if !open {
 		return found, rpc.Conflict("the site has closed its own directory, so nobody can count what is in it")
 	}
-	found = api.CountedUsage{Bytes: map[string]int64{api.UseFiles: files, api.UseRedis: 0}, AtLeast: counted.AtLeast}
+	found = api.CountedUsage{Bytes: map[string]int64{api.UseFiles: files, api.UsePostgreSQL: counted.Bytes[api.UsePostgreSQL], api.UseRedis: 0}, AtLeast: counted.AtLeast}
 	for name, bytes := range counted.Bytes {
-		if name != api.UseFiles {
+		if strings.HasPrefix(name, api.UseRedis) {
 			found.Bytes[api.UseRedis] += bytes
 		}
 	}
 	return found, nil
 }
 
-// countDatabases returns what the files of the databases of a site take. MariaDB could say it as well, but opens every
+// countDatabases returns what the files of the databases of a site in MariaDB take. MariaDB could say it as well, but opens every
 // table for that, and does not count what is free in their files. With an error, it is what was found until then.
 func (a *Agent) countDatabases(ctx context.Context, domain ident.Domain) (all int64, err error) {
 	dbs, err := a.loadDatabases()

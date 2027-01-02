@@ -19,9 +19,10 @@ type diskView struct {
 	Bars      []warning
 	Unknown   []unchecked
 	Disks     []api.Disk
-	Silent    []string  // the paths of those that do not answer
-	Counted   time.Time // see lastCount
-	Rows      []diskRow // the largest site first, then what is no site
+	Silent    []string   // the paths of those that do not answer
+	Counted   time.Time  // see lastCount
+	Rows      []diskRow  // the largest site first, then what is no site
+	Databases texts.Text // how to make room in them, or nil if there are none
 	Measuring bool
 }
 
@@ -97,6 +98,22 @@ func (h *health) diskRowOf(u api.DiskUse, counted time.Time) diskRow {
 	return row
 }
 
+// roomInDatabases says how the servers that are there give back what deleted rows have taken. Without an answer, it names both.
+func (h *health) roomInDatabases() texts.Text {
+	has := func(of func(api.DiskUse) bool) bool { return h.Usage == nil || slices.ContainsFunc(h.Usage.Uses, of) }
+	how := []texts.Text{texts.Of("server_disk.room_rows")}
+	if has(func(u api.DiskUse) bool { return u.Name == api.UseMariaDB }) {
+		how = append(how, texts.Of("server_disk.room_mariadb"))
+	}
+	if has(func(u api.DiskUse) bool { return u.Parts[api.UsePostgreSQL] > 0 }) {
+		how = append(how, texts.Of("server_disk.room_postgresql"))
+	}
+	if len(how) == 1 {
+		return nil
+	}
+	return texts.Sentences(how...)
+}
+
 // diskRows are the rows of all that was measured, and of the rest if there is only one disk.
 func (h *health) diskRows() (rows []diskRow) {
 	uses := slices.Clone(h.Usage.Uses)
@@ -154,6 +171,6 @@ func (s *server) diskPage(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		view.Counted, view.Rows, view.Measuring = lastCount(h.Usage.Uses), h.diskRows(), h.Usage.Measuring()
 	}
-	view.Bars, view.Unknown = h.Warnings, h.Unchecked
+	view.Bars, view.Unknown, view.Databases = h.Warnings, h.Unchecked, h.roomInDatabases()
 	return s.render(w, r, http.StatusOK, "server_disk", texts.Of("server_disk.title"), view)
 }

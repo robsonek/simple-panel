@@ -131,7 +131,7 @@ func TestEverythingIsMeasured(t *testing.T) {
 	u.work()
 	all, measuring = u.says(api.DiskUsageQuery{})
 	parts := all["a.test"].Parts
-	if measuring || parts[api.UseFiles] != 5000 || parts[api.UseRedis] != 100 || parts[api.UseLogs] < 9000 || parts[api.UseDatabases] < 200_000 || parts[api.UseDatabases] > 300_000 || all["a.test"].AtLeast || !all["a.test"].Time.Equal(u.clock) {
+	if measuring || parts[api.UseFiles] != 5000 || parts[api.UseRedis] != 100 || parts[api.UsePostgreSQL] != 100 || parts[api.UseLogs] < 9000 || parts[api.UseDatabases] < 200_000 || parts[api.UseDatabases] > 300_000 || all["a.test"].AtLeast || !all["a.test"].Time.Equal(u.clock) {
 		t.Errorf("%+v", all["a.test"])
 	}
 	// Its own files and databases, but not what is in that of a site.

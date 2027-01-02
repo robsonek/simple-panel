@@ -46,7 +46,7 @@
   "next_files": "Copia los archivos a `{dir}`, por ejemplo por SFTP.",
   "next_project": "Pon el proyecto en `{dir}`, de modo que `artisan` quede allí.",
   "next_database": "Si el sitio necesita una, [crea una base de datos](databases).",
-  "next_network": "Si usa otra cosa en este servidor o en una red privada, como un servidor de correo en `127.0.0.1`, PostgreSQL o un Redis tuyo, [permítelo](network). Hasta entonces recibe allí “Connection refused” o “Could not connect to server”.",
+  "next_network": "Si usa otra cosa en este servidor o en una red privada, como un servidor de correo en `127.0.0.1` o un Redis tuyo, [permítelo](network). Hasta entonces recibe allí “Connection refused” o “Could not connect to server”.",
   "step_by_step": "{name} paso a paso",
   "new_tab": "en una pestaña nueva",
   "can_go": "Si ya no lo necesitas, elimínalo también del panel. Para empezar de nuevo, créalo desde cero, vacío.",

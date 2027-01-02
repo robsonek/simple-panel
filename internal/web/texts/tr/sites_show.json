@@ -48,7 +48,7 @@
   "next_files": "Dosyaları `{dir}` dizinine kopyalayın, örneğin SFTP ile.",
   "next_project": "Projeyi `{dir}` dizinine, `artisan` orada olacak şekilde koyun.",
   "next_database": "Siteye gerekiyorsa [bir veritabanı oluşturun](databases).",
-  "next_network": "Site bu sunucuda veya özel bir ağda başka bir şey kullanıyorsa, örneğin `127.0.0.1` adresindeki bir e-posta sunucusunu, PostgreSQL’i veya kendi kurduğunuz bir Redis’i, [buna izin verin](network). O zamana kadar orada “Connection refused” veya “Could not connect to server” hatası alır.",
+  "next_network": "Site bu sunucuda veya özel bir ağda başka bir şey kullanıyorsa, örneğin `127.0.0.1` adresindeki bir e-posta sunucusunu veya kendi kurduğunuz bir Redis’i, [buna izin verin](network). O zamana kadar orada “Connection refused” veya “Could not connect to server” hatası alır.",
   "step_by_step": "Adım adım {name}",
   "new_tab": "yeni sekmede açılır",
   "can_go": "Siteye artık ihtiyacınız yoksa panelden de silin. Baştan başlarsanız site yeniden, boş olarak oluşturulur.",
