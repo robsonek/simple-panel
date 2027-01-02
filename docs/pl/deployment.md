@@ -54,7 +54,7 @@ To, co ma przetrwać wdrożenie, na przykład ustawienia i przesłane pliki, jes
    APP_URL=https://example.com
 
    DB_CONNECTION=mariadb
-   DB_HOST=localhost
+   DB_HOST=127.0.0.1
    DB_DATABASE=the name of the database
    DB_USERNAME=its user
    DB_PASSWORD="its password"

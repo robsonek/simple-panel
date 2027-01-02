@@ -25,12 +25,12 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "c813fe455c5fe9bf9e7c34df0d12d497e83da72a",
+    "english": "399684b5906ba7ecc76306dbbcc8dfd656d4f882",
     "anchors": "databases mariadb-or-postgresql creating-a-database extensions-of-postgresql a-lost-password copying-data using-a-database-program-on-your-computer direct-access what-differs-between-the-two checking-the-certificate other-databases a-postgresql-or-mariadb-of-your-own-on-this-server engines-of-mariadb-that-connect-to-other-servers deleting-a-database if-a-database-does-not-work",
     "links": "#checking-the-certificate #direct-access #what-differs-between-the-two backups.md#restoring-a-site backups.md#the-disk-is-full laravel.md#from-an-empty-site-to-laravel notifications.md sites.md#a-reverse-proxy sites.md#what-a-site-reaches wordpress.md"
   },
   "deployment.md": {
-    "english": "e2d88812144e4f6fbe7f79ea04234626ea96cc41",
+    "english": "b26cfdee819b2091ec247a6821a411a9136fbed5",
     "anchors": "deployments preparing-the-site if-the-site-is-in-use-already preparing-the-project deploying going-back why-the-reload-comes-last a-complete-example-for-laravel a-deployment-that-has-to-stop-the-queue for-another-project if-a-deployment-does-not-work",
     "links": "#a-complete-example-for-laravel #a-deployment-that-has-to-stop-the-queue #for-another-project #if-the-site-is-in-use-already backups.md#restoring-a-site laravel.md#a-cache-a-queue-and-sessions-in-redis laravel.md#from-an-empty-site-to-laravel laravel.md#horizon programs.md programs.md#a-program-that-deployments-leave-alone sites.md#adding-a-site sites.md#what-a-site-reaches"
   },
@@ -45,7 +45,7 @@
     "links": "access.md#letting-only-some-addresses-in access.md#the-keys-of-the-administrator backups.md#a-remote-place-on-s3 backups.md#a-remote-place-over-sftp backups.md#if-you-want-no-backups databases.md notifications.md"
   },
   "laravel.md": {
-    "english": "e48b8d74cd8fdc1d59f4850961fe4efbf07b58b0",
+    "english": "6da11b33cace248d1e8905462c5fbab383ac0795",
     "anchors": "laravel from-an-empty-site-to-laravel if-a-cron-job-does-the-queue-so-far a-cache-a-queue-and-sessions-in-redis without-redis-again horizon mails pdf-files-with-a-browser jobs-that-take-long a-new-version-of-the-project another-name-for-the-site if-something-does-not-work",
     "links": "#a-cache-a-queue-and-sessions-in-redis #horizon #if-a-cron-job-does-the-queue-so-far #mails backups.md#restoring-a-site databases.md#other-databases deployment.md deployment.md#a-deployment-that-has-to-stop-the-queue deployment.md#if-the-site-is-in-use-already deployment.md#preparing-the-site php.md#extensions programs.md redis.md redis.md#if-something-does-not-work sites.md#another-name-for-a-site sites.md#if-something-is-refused"
   },

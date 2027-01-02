@@ -51,7 +51,7 @@ Najpierw skieruj DNS domeny na serwer. Witryna sama dostanie wtedy certyfikat z 
 
    ```ini
    DB_CONNECTION=mariadb
-   DB_HOST=localhost
+   DB_HOST=127.0.0.1
    DB_PORT=3306
    DB_DATABASE=the name of the database
    DB_USERNAME=its user

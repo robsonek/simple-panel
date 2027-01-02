@@ -230,7 +230,7 @@ func TestDatabasesTab(t *testing.T) {
 		p.has("a.example", "shop", "a_example")
 		p.has("b.example", "secret_of_b")
 		page = p.get(path)
-		wantText(t, "list", page, "shop MariaDB , User shop_u , 48.0 KB New password : shop", "a_example MariaDB , User a_example_u , 48.0 KB", "and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock")
+		wantText(t, "list", page, "shop MariaDB , User shop_u , 48.0 KB New password : shop", "a_example MariaDB , User a_example_u , 48.0 KB", "and: MariaDB 127.0.0.1 port 3306 , or the socket /run/mysqld/mysqld.sock")
 		if strings.Contains(page.body, "secret_of_b") {
 			t.Error("another site's database is listed")
 		}
@@ -254,7 +254,7 @@ func TestCreateADatabase(t *testing.T) {
 	if n := strings.Count(res.body, dbPassword); n != 1 {
 		t.Errorf("the password is on the page %d times", n)
 	}
-	wantText(t, "password", res, "Host localhost", "Port 3306", "Database shop", "User clerk", "Password "+dbPassword, "does not store")
+	wantText(t, "password", res, "Host 127.0.0.1", "Port 3306", "Database shop", "User clerk", "Password "+dbPassword, "does not store")
 	if strings.Contains(res.body, "hx-get") {
 		t.Error("the page would load again by itself")
 	}
@@ -1101,7 +1101,7 @@ func TestWhatTheDatabasesTabLeadsTo(t *testing.T) {
 		t.Error("no way to the tab SSH")
 	}
 	made := p.submit(path, page.form(path))
-	if got := copied(t, made); !slices.Equal(got, slices.Concat([]string{dbPassword, "a_example", "a_example", "localhost", "3306"}, ssh, []string{tunnel})) {
+	if got := copied(t, made); !slices.Equal(got, slices.Concat([]string{dbPassword, "a_example", "a_example", "127.0.0.1", "3306"}, ssh, []string{tunnel})) {
 		t.Errorf("after a creation: %q", got)
 	}
 	p.has("a.example", "shop")

@@ -184,7 +184,7 @@ type dbSecret struct {
 }
 
 // Host is where the application finds the database.
-func (d dbSecret) Host() string { return hostOf(d.Kind) }
+func (d dbSecret) Host() string { return databaseHost }
 
 // Port is where the application finds the database, or a program at another address if it is for direct access. It is "" if nobody knows.
 func (d dbSecret) Port() string {

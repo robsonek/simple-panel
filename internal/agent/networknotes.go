@@ -187,9 +187,13 @@ func (a *Agent) tableAfterLoad(ctx context.Context) (table, content string, ok b
 }
 
 // rulesHave reports whether rules have everything about a site that its settings ask for, and nothing else: its
-// exceptions, and the application that it forwards to.
+// exceptions, the application that it forwards to, and its PostgreSQL.
 func (a *Agent) rulesHave(content string, spec api.SiteSpec, uid int) (bool, error) {
-	wanted, err := a.networkFile(networkSites{all: []networkSite{{spec: spec, uid: uid}}})
+	postgres, err := a.hasPostgres(spec)
+	if err != nil {
+		return false, err
+	}
+	wanted, err := a.networkFile(networkSites{all: []networkSite{{spec: spec, uid: uid, postgres: postgres}}})
 	if err != nil {
 		return false, err
 	}

@@ -27,12 +27,12 @@ Twoja aplikacja potrzebuje tych danych:
 
 | Ustawienie | MariaDB | PostgreSQL |
 |---|---|---|
-| Host | `localhost` | `127.0.0.1` |
+| Host | `127.0.0.1` | `127.0.0.1` |
 | Port | `3306` | `5432` |
 | Gniazdo (socket), tylko jeśli aplikacja o nie pyta | `/run/mysqld/mysqld.sock` | brak |
 | Baza danych, użytkownik i hasło | takie, jak pokazała strona | takie, jak pokazała strona |
 
-Zakładka **Bazy danych** pokazuje host i port pod listą. Nazwa i użytkownik są w wierszu bazy danych. Strona [Laravel](laravel.md#from-an-empty-site-to-laravel) ma gotowe wiersze dla obu rodzajów, a [WordPress](wordpress.md) potrzebuje MariaDB.
+Zakładka **Bazy danych** pokazuje host i port pod listą. Nazwa i użytkownik są w wierszu bazy danych. Strona [Laravel](laravel.md#from-an-empty-site-to-laravel) ma gotowe wiersze dla obu rodzajów, a [WordPress](wordpress.md) potrzebuje MariaDB. Przy MariaDB działa też `localhost`: PHP łączy się wtedy przez gniazdo.
 
 **Dla PostgreSQL PHP potrzebuje rozszerzenia.** Jeśli wersja PHP tej witryny nie ma jeszcze **pgsql**, zakładka o tym mówi i prowadzi na stronę **PHP**, gdzie je dodasz.
 

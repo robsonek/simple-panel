@@ -136,6 +136,7 @@ func wantPostgres(t *testing.T, spec api.SiteSpec) {
 	if err != nil || strings.Contains(strings.ToLower(strings.Join(state.Drift, " ")), "postgres") {
 		t.Errorf("the state of %s: %q, %v", spec.Domain, state.Drift, err)
 	}
+	eventually(t, "the rules are known to have "+spec.Domain.String()+" with its PostgreSQL", func() bool { return networkOf(t, spec).Rules == api.NetworkRulesLoaded })
 }
 
 // asked asks the PostgreSQL of a site again and again until the returned function is called, which says how long the slowest

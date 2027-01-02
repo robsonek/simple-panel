@@ -211,6 +211,32 @@ func TestExceptionsThatTheRulesDoNotHave(t *testing.T) {
 	}
 }
 
+// The PostgreSQL of a site is in the rules as well. It is no setting of the site.
+func TestTheRulesOfASiteWithPostgres(t *testing.T) {
+	n := newNotingKernel(t)
+	a, b := phpSite(t, "a.test"), phpSite(t, "b.test")
+	n.apply(a)
+	n.apply(b)
+	check := func(when string, want map[ident.Domain]string) {
+		t.Helper()
+		for site, rules := range want {
+			if got := n.ask(site); got.Rules != rules {
+				t.Errorf("%s: %s: %s %q", when, site, got.Rules, got.Problem)
+			}
+		}
+	}
+	n.write(postgresUnitPath(a.User.String()), "")
+	check("before the rules lead it there", map[ident.Domain]string{a.Domain: api.NetworkRulesUnknown, b.Domain: api.NetworkRulesLoaded})
+	n.mustEnsure()
+	check("with a PostgreSQL", map[ident.Domain]string{a.Domain: api.NetworkRulesLoaded, b.Domain: api.NetworkRulesLoaded})
+	if err := n.remove(postgresUnitPath(a.User.String())); err != nil {
+		t.Fatal(err)
+	}
+	check("the rules still lead it there", map[ident.Domain]string{a.Domain: api.NetworkRulesUnknown, b.Domain: api.NetworkRulesLoaded})
+	n.mustEnsure()
+	check("without it", map[ident.Domain]string{a.Domain: api.NetworkRulesLoaded, b.Domain: api.NetworkRulesLoaded})
+}
+
 // An empty list says that a site was refused nothing, so it needs a kernel that has said so.
 func TestAListThatTheKernelDoesNotGive(t *testing.T) {
 	const gone = "Error: No such file or directory"
