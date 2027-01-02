@@ -161,7 +161,7 @@
   "agent.not_running": "713e6131c479",
   "agent.order_caa": "38a03a14bd9b",
   "agent.order_certbot_busy": "5738926f7dcc",
-  "agent.order_certbot_failed": "907854f23b45",
+  "agent.order_certbot_failed": "d607d4f3a4d3",
   "agent.order_certbot_missing": "1fe8aa521633",
   "agent.order_certbot_slow": "b00ff662aa60",
   "agent.order_cut_off": "1a6676519010",

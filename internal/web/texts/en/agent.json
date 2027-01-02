@@ -170,7 +170,7 @@
   "order_not_reached": "This server cannot reach Let's Encrypt.",
   "order_their_problem": "Let's Encrypt has a problem of its own at the moment.",
   "order_says": "Let's Encrypt says: {reason}",
-  "order_certbot_failed": "certbot failed. What it said is in the journal of the server: journalctl -t {log}",
+  "order_certbot_failed": "certbot failed. What it said is in the journal of the server: journalctl -t simple-panel-certbot",
   "order_certbot_missing": "certbot is not installed on this server",
   "order_certbot_busy": "certbot is busy with another certificate",
   "order_certbot_slow": {

@@ -38,6 +38,7 @@ Translate the meaning and not the words, and write as briefly as the English tex
 
 - Most sentences begin with a small letter and have no full stop, because they stand in a list, behind a colon or within another sentence. Write yours the same way. The panel makes the first letter large and adds the full stop where the sentence stands alone.
 - `{reason}` is another sentence of this file, or the words of a program in English. So put it where a whole sentence can stand, such as behind a colon or "because".
+- If the English sentence begins with a value, begin yours with it as well where that is good style, such as "{program}: ...". It can stand behind a colon, and nobody can tell then whether it needs a large letter.
 - As long as a language has no `agent.json`, all of these messages are in English there. Once it has one, a finished language needs all of them.
 
 ## Plurals
