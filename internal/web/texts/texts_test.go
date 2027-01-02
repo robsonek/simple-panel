@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -54,8 +55,11 @@ func load(t *testing.T, pages map[string]string) map[string]*Language {
 	return languages
 }
 
+// program has all languages of the program, for tests that change nothing in them: to read them takes long with the race detector.
+var program = sync.OnceValues(func() (map[string]*Language, error) { return Load(files) })
+
 func TestTheFilesOfTheProgram(t *testing.T) {
-	if _, err := Load(files); err != nil {
+	if _, err := program(); err != nil {
 		t.Error(err)
 	}
 }
@@ -658,7 +662,7 @@ func TestChoices(t *testing.T) {
 
 // Whoever chooses a finished language has no English on his pages, and reads nothing that was true before.
 func TestAFinishedLanguageHasEveryText(t *testing.T) {
-	languages, err := Load(files)
+	languages, err := program()
 	if err != nil {
 		t.Fatal(err)
 	}

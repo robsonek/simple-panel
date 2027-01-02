@@ -324,7 +324,7 @@ func (a *Agent) removeUnusedPHP(ctx context.Context, ref api.PHPRef, p rpc.Progr
 // listSites names the first sites of a list, and says how many there are besides.
 func listSites(sites []string) string {
 	if more := len(sites) - listedSites; more > 0 {
-		sites = append(slices.Clone(sites[:listedSites]), fmt.Sprintf("%d more", more))
+		return strings.Join(sites[:listedSites], ", ") + fmt.Sprintf(" and %d more", more)
 	}
 	return strings.Join(sites, ", ")
 }

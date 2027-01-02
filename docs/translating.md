@@ -34,10 +34,12 @@ Translate the meaning and not the words, and write as briefly as the English tex
 
 ## Messages of the server
 
-`agent.json` has what the server says about a state, such as that a file is missing. The server says it in English, and the panel finds the sentence in this file and shows yours. Some things are special:
+`agent.json` has what the server says: how something is, such as that a file is missing, and why it has refused something or has failed. The server says it in English, and the panel finds the sentence in this file and shows yours. Some things are special:
 
 - Most sentences begin with a small letter and have no full stop, because they stand in a list, behind a colon or within another sentence. Write yours the same way. The panel makes the first letter large and adds the full stop where the sentence stands alone.
 - `{reason}` is another sentence of this file, or the words of a program in English. So put it where a whole sentence can stand, such as behind a colon or "because".
+- `{thing}` is something that can be installed. Some of these have words of their own, such as `thing_extension`, so put it where it needs no ending: "{thing}: ...".
+- `{span}` is how long something took, see the three sentences that begin with `span`.
 - If the English sentence begins with a value, begin yours with it as well where that is good style, such as "{program}: ...". It can stand behind a colon, and nobody can tell then whether it needs a large letter.
 - As long as a language has no `agent.json`, all of these messages are in English there. Once it has one, a finished language needs all of them.
 
@@ -86,7 +88,7 @@ Digits are 0 to 9 in every language.
 
 ## What stays English
 
-These are not in the files, and a page in another language marks them for screen readers: why something that somebody has asked for was refused or has failed, if the server says it, logs of jobs, what other programs say, commands, the audit log, mails and `simple-panel status`. The pages of the documentation are English until somebody translates them, see [The documentation](#the-documentation). The names of programs such as nginx or MariaDB stay as well.
+These are not in the files, and a page in another language marks them for screen readers: the lines in the logs of jobs, what other programs say, commands, the audit log, mails and `simple-panel status`. The pages of the documentation are English until somebody translates them, see [The documentation](#the-documentation). The names of programs such as nginx or MariaDB stay as well.
 
 ## Looking at the result
 

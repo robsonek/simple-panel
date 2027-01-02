@@ -472,7 +472,7 @@ func (a *Agent) isNewPostgresLive(j *restoreJournal) (bool, error) {
 
 func (a *Agent) withoutPostgresDisk(site ident.Domain) error {
 	return rpc.Conflict(fmt.Sprintf("the data of PostgreSQL are not in %s as a restore of %s has left them. If they are on another disk, mount it: the restore is undone by itself then, usually within a minute. "+
-		"If they are gone for good, delete the site, which also deletes what is left of it, and then restore it from a backup: %s", postgresDataDir, a.called(site), a.commandFor(deletesSite, site, "--without-backup", "--drop-previous-tables")))
+		"If they are gone for good, delete the site, and then restore it from a backup. This deletes the site with all that is left of it: %s", postgresDataDir, a.called(site), a.commandFor(deletesSite, site, "--without-backup", "--drop-previous-tables")))
 }
 
 // putBackPostgres undoes replacePostgres, however far that has got. It can be repeated. The caller has tried to stop the site.

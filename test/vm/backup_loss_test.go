@@ -282,7 +282,7 @@ func TestBackupOnANearlyFullDisk(t *testing.T) {
 	t.Logf("%d MB are free", free())
 	put(t, spec, "version", "two")
 	out, err := simplePanel("backup", "run")
-	if err == nil || !strings.Contains(out, "stay free for the sites") {
+	if err == nil || !strings.Contains(out, "have to stay free for the sites") {
 		t.Errorf("on a full disk: %v\n%s", err, out)
 	}
 	list := siteBackups(t, spec)

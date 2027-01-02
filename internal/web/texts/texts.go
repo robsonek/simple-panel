@@ -304,7 +304,7 @@ type Language struct {
 	gone, outdated, unnoted []string
 	aside                   map[string]*entry // translations that no page shows, see Words
 	between                 map[separator]string
-	agent                   []*sentence // those of agent.json in English, the same for all languages
+	agent                   agentSentences // those of agent.json in English, the same for all languages
 }
 
 // Lacks returns the keys of the texts that are English because the language does not have them.

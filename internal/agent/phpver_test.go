@@ -170,7 +170,7 @@ func TestRemovePHP(t *testing.T) {
 	s.process(unit, 77, "r-xp /usr/sbin/php-fpm8.5")
 	_, err = s.removePHP(t.Context(), phpVersion(t, "8.5"), func(string) {})
 	wantError(t, err, rpc.CodeConflict, "PHP 8.5 still runs for b.test")
-	if got := listSites(strings.Split(strings.Repeat("x,", 21)+"x", ",")); !strings.HasSuffix(got, "x, 2 more") || strings.Count(got, "x") != listedSites {
+	if got := listSites(strings.Split(strings.Repeat("x,", 21)+"x", ",")); !strings.HasSuffix(got, "x and 2 more") || strings.Count(got, "x") != listedSites {
 		t.Errorf("a long list: %s", got)
 	}
 	s.fail["systemctl show"] = "no answer"

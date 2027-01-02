@@ -282,7 +282,7 @@ func TestARemotePlaceThatFailsDuringACopy(t *testing.T) {
 	}{
 		"it is gone":        {func(r *fakeRestic) { r.fail["cat "+remoteAddress] = "Fatal: the network is down" }, "Fatal: dial tcp: timeout", "the network is down"},
 		"another key":       {func(r *fakeRestic) { r.repos[remoteAddress].password = "another" }, "Fatal: wrong password or no key found", "wrong password"},
-		"another place":     {func(r *fakeRestic) { r.repos[remoteAddress].id = strings.Repeat("a", 64) }, "Fatal: x", "there is another one now"},
+		"another place":     {func(r *fakeRestic) { r.repos[remoteAddress].id = strings.Repeat("a", 64) }, "Fatal: x", "there is another repository now"},
 		"damaged data":      {nil, "Fatal: decrypting blob <data/0395a3ff> from ad3357ff failed: ciphertext verification failed", "ciphertext verification failed"},
 		"data that is gone": {nil, "Fatal: StreamPack: ReadFull(<data/ad3357ffc3>): The specified key does not exist.", "does not exist"},
 	} {

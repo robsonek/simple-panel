@@ -115,7 +115,7 @@ func (a *Agent) readJournal(path string) (*restoreJournal, error) {
 		return nil, nil
 	}
 	if err != nil || j.Site == (ident.Domain{}) || path != filepath.Join(journalDir(j.Site), journalFile) {
-		return nil, rpc.Failed(path+" is damaged, so nobody knows whether a restore of the site is still open. Look at it on the server, and delete it if none is", err)
+		return nil, rpc.Failed(path+" is damaged, so nobody knows whether a restore of the site is still to be finished or undone. Look at it on the server, and delete it only if none is", err)
 	}
 	return j, nil
 }

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
 
@@ -62,6 +64,17 @@ func TestStatesOfTheAgentInTheLanguageOfThePage(t *testing.T) {
 			p.cron.Problem = "The cron daemon is not running, so no job starts by itself."
 			p.cron.Drift = []string{"the change of cron job 3 was interrupted", "a sentence of a later agent"}
 		}, "/cron", []string{"Usługa cron nie działa", "<li>zmiana zadania crona 3 została przerwana</li>", "<li>" + english + "a sentence of a later agent</span></li>"}},
+		"a job that has failed": {func(p *calmSite) {
+			p.applies()
+			p.finish(store.JobFailed, "the site was not changed, because the rules for what it reaches in the network could not be made: <b>no. Try again. The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard (reference QWERTZUI)")
+		}, "", []string{"witryna nie została zmieniona, bo nie udało się utworzyć jej reguł sieciowych: " + english + "&lt;b&gt;no. Try again. The panel makes the rules again by itself, which takes some seconds. If this stays, look at the dashboard</span> (oznaczenie w logu: QWERTZUI)"}},
+		"a job that was refused": {func(p *calmSite) {
+			p.applies()
+			p.finish(store.JobFailed, "a backup, restore or deletion of shop.example is still running, try again once it has ended")
+		}, "", []string{"trwa jeszcze tworzenie kopii zapasowej witryny shop.example, jej przywracanie albo usuwanie, spróbuj, gdy to się skończy"}},
+		"the last restore": {func(p *calmSite) {
+			p.backups.LastRestore = &api.BackupRestored{Began: p.time.Add(-time.Hour), Ended: p.time.Add(-time.Hour), Error: "the disk with /var has only 1.5 GB free; 2.0 GB have to stay free for the sites and databases. Make room or use a larger disk. The site is as it was before"}
+		}, "/backups", []string{"a dysku z /var jest tylko 1,5 GB wolnego miejsca; 2,0 GB musi zostać wolne dla witryn i baz danych. Zwolnij miejsce albo użyj większego dysku. Witryna jest taka jak przedtem."}},
 		"the overview": {func(p *calmSite) {
 			p.state.Attention = "The last change was interrupted. Apply the settings of the site again. nginx does not run, so nobody can reach this site or any other one on this server. Apply the settings of the site again to start it."
 		}, "/server", []string{"Ostatnia zmiana została przerwana. Zastosuj ponownie ustawienia witryny. nginx nie działa, więc nikt nie otworzy tej witryny"}},

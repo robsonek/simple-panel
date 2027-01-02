@@ -424,7 +424,11 @@ func explainCertbot(output string) *orderError {
 		reasons = append(reasons, reason)
 	}
 	if more := len(reasons) - 3; more > 0 {
-		reasons = append(reasons[:3], fmt.Sprintf("There are %d more names with a problem.", more))
+		rest := "There is 1 more name with a problem."
+		if more > 1 {
+			rest = fmt.Sprintf("There are %d more names with a problem.", more)
+		}
+		reasons = append(reasons[:3], rest)
 	}
 	if len(reasons) > 0 {
 		return &orderError{message: strings.Join(reasons, " "), names: names}
