@@ -646,7 +646,7 @@ func TestWhatIsWrongWithADatabaseIsSaid(t *testing.T) {
 				p.list["a.example"][0].Remote, p.certificateLater = &api.RemoteAccess{From: networks("203.0.113.9")}, true
 			}, "CA certificate Available after the next restart of MariaDB"},
 			"PostgresSilent":      {func(p *dbPanel) { p.postgresSilent = true }, "PostgreSQL does not answer, so it is not known"},
-			"PostgresConnections": {func(p *dbPanel) { p.withPostgres("books"); p.postgresConnections = 1 }, "1 with PostgreSQL."},
+			"PostgresConnections": {func(p *dbPanel) { p.withPostgres("books"); p.postgresConnections = 1 }, "1 for all users together in PostgreSQL."},
 			"NotInstalled":        {func(p *dbPanel) { p.absent = []api.DatabaseKind{api.PostgreSQL} }, "Not installed yet: the next page asks about it."},
 			"Connections":         {func(p *dbPanel) { p.connections = 1 }, "Each user can have 1 connection at once."},
 			"NextConnections":     {func(p *dbPanel) { p.connections, p.next = 2, 1 }, "can only have 1 connection at once. Now it is 2."},

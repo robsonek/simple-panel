@@ -101,22 +101,24 @@ func (t databasesTab) Adding() bool {
 	return t.Errors != nil || t.Filled || len(t.Rows) == 0 && t.Unlisted == nil || slices.ContainsFunc(t.Kinds, func(k kindView) bool { return k.Failed != 0 })
 }
 
-// Connections says how many connections each user can have at once, or returns nil if there is none.
+// Connections says how many connections there can be at once, or returns nil if there is no database. In MariaDB that is a limit for
+// each user, and in PostgreSQL one that all users of the site share.
 func (t databasesTab) Connections() texts.Text {
-	each := map[api.DatabaseKind]int{}
+	of := map[api.DatabaseKind]int{}
 	for _, k := range t.Kinds {
-		if k.Has && k.Connections > 0 {
-			each[k.Kind] = k.Connections
+		if k.Has {
+			of[k.Kind] = k.Connections
 		}
 	}
-	mariadb, postgresql := each[api.MariaDB], each[api.PostgreSQL]
-	switch {
-	case len(each) == 0:
-		return nil
-	case len(each) == 2 && mariadb != postgresql:
-		return texts.Of("sites_databases.connections_each", "mariadb", texts.Count(int64(mariadb)), "postgresql", texts.Count(int64(postgresql)))
+	switch mariadb, postgresql := of[api.MariaDB], of[api.PostgreSQL]; {
+	case mariadb > 0 && postgresql > 0:
+		return texts.Of("sites_databases.connections_both", "mariadb", texts.Count(int64(mariadb)), "postgresql", texts.Count(int64(postgresql)))
+	case postgresql > 0:
+		return texts.Of("sites_databases.connections_shared", "n", postgresql)
+	case mariadb > 0:
+		return texts.Of("sites_databases.connections", "n", mariadb)
 	}
-	return texts.Of("sites_databases.connections", "n", max(mariadb, postgresql))
+	return nil
 }
 
 // Full reports whether the agent would refuse another database.

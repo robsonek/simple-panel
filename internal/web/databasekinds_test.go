@@ -29,10 +29,10 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	}
 
 	p.withPostgres("shop")
-	p.postgresConnections = 50
+	p.postgresConnections = 97
 	page = p.get(path)
 	wantText(t, "both", page, "blog MariaDB , User blog_u , 48.0 KB New password : blog", "shop PostgreSQL , User shop_u , 8.0 MB New password : shop",
-		"and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock PostgreSQL 127.0.0.1 port 5432 How many connections each user can have at once: 75 with MariaDB, 50 with PostgreSQL.")
+		"and: MariaDB localhost port 3306 , or the socket /run/mysqld/mysqld.sock PostgreSQL 127.0.0.1 port 5432 Connections at once: 75 for each user in MariaDB, 97 for all users together in PostgreSQL.")
 	if got := page.form(path).Get("kind"); got != "mariadb" {
 		t.Errorf("chosen at first: %q", got)
 	}
@@ -44,8 +44,9 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	if strings.Contains(direct, ">shop<") || strings.Contains(direct, "shop_u") || !strings.Contains(direct, "blog_u") {
 		t.Errorf("what is for other computers: %s", response{body: direct}.text())
 	}
-	p.connections = 50
-	wantText(t, "as many", p.get(path), "Each user can have 50 connections at once.")
+	// The same number is not the same limit.
+	p.connections, p.postgresConnections = 50, 50
+	wantText(t, "as many", p.get(path), "Connections at once: 50 for each user in MariaDB, 50 for all users together in PostgreSQL.")
 	p.next = 33
 	page = p.get(path)
 	wantText(t, "fewer", page, "With one more database in MariaDB, each user of such a database of this site can only have 33 connections at once. Now it is 50.")
@@ -54,9 +55,9 @@ func TestTheTabWithBothKinds(t *testing.T) {
 	}
 
 	// Without one of MariaDB, nothing is said about that.
-	p.agentHas(func() { p.list["a.example"] = nil; p.withPostgres("shop") })
+	p.agentHas(func() { p.list["a.example"] = nil; p.withPostgres("shop", "books") })
 	page = p.get(path)
-	wantText(t, "only PostgreSQL", page, "and: PostgreSQL 127.0.0.1 port 5432 Each user can have 50 connections at once.")
+	wantText(t, "only PostgreSQL", page, "and: PostgreSQL 127.0.0.1 port 5432 All users of this site together can have 50 connections at once.")
 	for _, text := range []string{"3306", "mysqld.sock", "Through SSH", "Direct access"} {
 		if strings.Contains(page.text(), text) {
 			t.Errorf("only PostgreSQL: %q is there", text)
