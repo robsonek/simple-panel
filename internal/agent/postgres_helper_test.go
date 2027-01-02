@@ -36,6 +36,7 @@ type pgServer struct {
 	ended     []string // the roles whose connections were ended
 	sizeless  bool     // it does not get to the end of the sizes
 	starts    int
+	byHand    int // tables that somebody has made in the database "postgres"
 	// before is called before each statement of the panel, and can have the program end there.
 	before func(statement string) error
 }
@@ -202,8 +203,8 @@ func (p *pgServer) one(t *testing.T, statement string) (out, state string) {
 	case strings.HasPrefix(statement, "SELECT count(pg_terminate_backend(pid))"):
 		p.ended = append(p.ended, texts[0])
 		return "1\n", ""
-	case strings.HasPrefix(statement, "SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1'"):
-		n := 0
+	case strings.HasPrefix(statement, "SELECT (SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1'") && strings.HasSuffix(statement, ")) + (SELECT count(*) FROM pg_class WHERE oid >= 16384)"):
+		n := p.byHand
 		for name := range p.databases {
 			if !slices.Contains(texts, name) {
 				n++
