@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/store"
 	"github.com/robsonek/simple-panel/internal/web/texts"
 )
@@ -54,8 +55,15 @@ func (h *health) aboutSilence(only *store.Site) {
 	if h.Server.SilentLooking { // after each update of the panel, so this is no reason for an exit code
 		h.skip(of, "whether the databases answer", "The agent has only just started.", databaseSilent)
 	}
+	// A server that is not running is silent as well, so this also says whose databases are on one that is down.
+	hasSilent := func(site ident.Domain) bool {
+		return slices.ContainsFunc(h.Server.Silent, func(one api.SilentServer) bool { return one.Kind == api.MariaDB && slices.Contains(one.Sites, site) })
+	}
 	for _, service := range h.Services.Services {
-		if _, ok := databaseServices[service.Name]; !ok || only != nil && service.Site != nil && *service.Site != only.Spec.Domain {
+		if _, ok := databaseServices[service.Name]; !ok {
+			continue
+		}
+		if only != nil && (service.Site != nil && *service.Site != only.Spec.Domain || service.Site == nil && !hasSilent(only.Spec.Domain)) {
 			continue
 		}
 		name := serviceName(h.calledRef(service.ServiceRef))
@@ -69,7 +77,7 @@ func (h *health) aboutSilence(only *store.Site) {
 		case skipped != "":
 			h.skip(w.Site, "whether "+serviceTitle(h.calledRef(service.ServiceRef))+" answers", skipped, databaseSilent)
 			continue
-		case silent == nil, service.Site == nil && only != nil && !slices.Contains(silent.Sites, only.Spec.Domain):
+		case silent == nil:
 			continue
 		case service.Site != nil:
 			w.Text = texts.Sentences(without, texts.Of("warnings.silent_postgresql"))

@@ -1,15 +1,19 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
+	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
 // silentSites has a database of a.test in MariaDB, and one of each site in its PostgreSQL.
@@ -120,7 +124,8 @@ func TestServersWithoutADatabaseAreNotAsked(t *testing.T) {
 	}
 }
 
-// Each site decides how long its PostgreSQL takes. All of them together take no longer than one, and nothing of the agent waits for them.
+// Each site decides how long its PostgreSQL takes. Those that are asked together take no longer than one, and nothing of the agent waits for
+// them.
 func TestSilentServersHoldUpNobody(t *testing.T) {
 	s := silentSites(t)
 	release, err := s.acquire(t.Context(), changeLock) // which a look does not need
@@ -147,6 +152,113 @@ func TestSilentServersHoldUpNobody(t *testing.T) {
 	}
 }
 
+// hangingRestart has a restart of MariaDB wait until somebody kills its process, or for ten times as long as the agent does.
+type hangingRestart struct {
+	s         *server
+	lock      sync.Mutex // for the states of the units
+	restarted func()     // what becomes of it once it was asked to end
+	over      chan struct{}
+}
+
+func (h *hangingRestart) Run(ctx context.Context, c sysrun.Cmd) (sysrun.Result, error) {
+	h.lock.Lock()
+	res, err := h.s.Run(ctx, c)
+	line := c.Path + " " + strings.Join(c.Args, " ")
+	restarts := line == systemctl+" restart "+mariadbService
+	switch {
+	case restarts:
+		h.restarted()
+	case line == systemctl+" kill --kill-whom=main --signal=KILL "+mariadbService:
+		h.s.states[mariadbService], h.s.pids[mariadbService] = "active running", 72
+		close(h.over)
+	}
+	h.lock.Unlock()
+	if restarts {
+		select {
+		case <-h.over:
+		case <-time.After(10 * silentEnds):
+			h.lock.Lock()
+			h.s.states[mariadbService] = "active running"
+			h.lock.Unlock()
+		}
+	}
+	return res, err
+}
+
+// The button ends a MariaDB that hangs, and only that one: neither one that answers and takes its time, nor the process that comes next.
+func TestARestartEndsAMariaDBThatHangs(t *testing.T) {
+	instantChecks(t)
+	before := silentEnds
+	silentEnds = 20 * time.Millisecond
+	t.Cleanup(func() { silentEnds = before })
+	for name, tt := range map[string]struct {
+		answers bool
+		state   string // before
+		pid     int
+		ends    string // what becomes of the process once it was asked to end
+		killed  bool
+	}{
+		"it hangs":                               {false, "active running", 71, "deactivating stop-sigterm", true},
+		"it hangs since another restart":         {false, "deactivating final-sigterm", 71, "deactivating final-sigterm", true},
+		"it answers and ends slowly":             {true, "active running", 71, "deactivating stop-sigterm", false},
+		"it is silent and ends":                  {false, "active running", 71, "", false},
+		"it repairs its data at its start":       {false, "activating start", 71, "deactivating stop-sigterm", false},
+		"it does not run":                        {false, "inactive dead", 0, "", false},
+		"nobody has asked it to end yet":         {false, "active running", 71, "active running", false},
+		"the next one does not get to its start": {false, "active running", 71, "next", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := silentSites(t)
+			if !tt.answers {
+				s.mariadb = func(string) (string, error) { return "", errors.New("ERROR 2002 (HY000): Can't connect") }
+			}
+			s.states[mariadbService], s.pids[mariadbService] = tt.state, tt.pid
+			s.reset()
+			hangs := &hangingRestart{s: s, over: make(chan struct{})}
+			hangs.restarted = func() {
+				switch tt.ends {
+				case "":
+					s.states[mariadbService], s.pids[mariadbService] = "active running", 72
+				case "next":
+					s.states[mariadbService], s.pids[mariadbService] = "deactivating stop-sigterm", 72
+				default:
+					s.states[mariadbService] = tt.ends
+				}
+			}
+			s.run = hangs
+			var lock sync.Mutex
+			var said []string
+			_, err := s.restartService(t.Context(), api.ServiceRef{Name: api.ServiceMariaDB}, func(line string) {
+				lock.Lock()
+				defer lock.Unlock()
+				said = append(said, line)
+			})
+			if err != nil {
+				t.Errorf("%v, %q", err, said)
+			}
+			killed := slices.ContainsFunc(s.lines(), func(line string) bool { return strings.Contains(line, " kill ") })
+			if told := slices.Contains(said, "MariaDB has not ended, so it is killed now"); killed != tt.killed || told != tt.killed {
+				t.Errorf("killed: %t, %q", killed, said)
+			}
+		})
+	}
+}
+
+// Many sites are asked a few at a time, and each has all of its time: those before it take nothing from it.
+func TestEachSilentServerHasItsOwnTime(t *testing.T) {
+	s := silentSites(t)
+	synctest.Test(t, func(t *testing.T) {
+		before := askAtOnce
+		askAtOnce = 1
+		defer func() { askAtOnce = before }()
+		s.hang = func(line string) bool { return strings.HasSuffix(line, "--dbname=postgres") }
+		start := time.Now()
+		if silent, err := s.silentServers(t.Context()); err != nil || len(silent) != 2 || time.Since(start) != 2*postgresPatience {
+			t.Errorf("%+v, %v after %s", silent, err, time.Since(start))
+		}
+	})
+}
+
 func TestWhatIsNoAnswer(t *testing.T) {
 	maria := func(stderr string) error { return fmt.Errorf("exit status 1: %s", stderr) }
 	for _, tt := range []struct {
@@ -154,10 +266,8 @@ func TestWhatIsNoAnswer(t *testing.T) {
 		silent bool
 	}{
 		{nil, false},
-		{errPostgresSilent, true},
+		{errPostgresSilent, true}, // also if it refuses the connection, whatever its reason is
 		{errors.New("context deadline exceeded"), true},
-		{postgresError{"53300"}, true}, // too many connections, also for the administrator
-		{postgresError{"57P03"}, true}, // it starts, repairs its data or stops
 		{postgresError{"57014"}, true}, // SELECT 1 has taken longer than its limit
 		{postgresError{"42501"}, false},
 		{maria("ERROR 2002 (HY000)"), true}, // nobody is at the socket

@@ -150,6 +150,7 @@ func (h *health) serviceRows() (rows, php, postgres []serviceRow) {
 			row.statusLabel = statusLabel{texts.Of("server.running"), "status-green"}
 			if h.isSilent(service) {
 				row.statusLabel = statusLabel{texts.Of("server.running_but_silent"), "status-red"}
+				row.Since = time.Time{} // the start of the service, and not of its silence
 			} else if service.Disabled {
 				row.statusLabel = statusLabel{texts.Of("server.running_but_off"), "status-orange"}
 				if service.Site == nil {

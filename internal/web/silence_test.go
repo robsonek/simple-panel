@@ -1,6 +1,7 @@
 package web
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,6 +118,15 @@ func TestWhatTheUserOfASiteHearsOfSilentDatabases(t *testing.T) {
 					t.Errorf("%s: %+v", site, problem)
 				}
 			}
+		}
+	}
+	// A site without a database in MariaDB has nothing to do with it, also if it does not run. What the owner of one that has reads is
+	// that nobody can tell.
+	p.services.Services[1].State = api.ServiceStopped
+	for site, hears := range map[ident.Domain]bool{shop: true, other: false} {
+		r := p.siteReport(site, true)
+		if says := slices.ContainsFunc(r.Skipped, func(one status.Missing) bool { return strings.Contains(one.What, "MariaDB") }); says != hears || len(about(r)) != 1 {
+			t.Errorf("%s, and MariaDB is stopped: %q, %+v", site, about(r), r.Skipped)
 		}
 	}
 	// Without an answer about the server, it is not known, and the report says so.

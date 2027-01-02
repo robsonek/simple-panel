@@ -501,6 +501,10 @@ func (s *server) nftCall(c sysruntest.Call) sysrun.Result {
 
 // sql has the client of MariaDB read its input.
 func (s *server) sql(c sysruntest.Call) (sysrun.Result, error) {
+	if s.mariadb == nil {
+		const nobody = "ERROR 2002 (HY000): Can't connect to local server through socket"
+		return sysrun.Result{Stderr: nobody}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: nobody}
+	}
 	out, err := s.mariadb(c.Stdin)
 	if err != nil {
 		return sysrun.Result{Stderr: err.Error()}, &sysrun.ExitError{Cmd: c.Path, Code: 1, Stderr: err.Error()}

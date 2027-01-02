@@ -129,6 +129,25 @@ func TestRestartServices(t *testing.T) {
 	}
 }
 
+// systemd goes through several states on the way down, each with a time of its own. What counts is when it began, or a service that never
+// gets to its end would seem to have only just begun with that, again and again.
+func TestSinceWhenAServiceEnds(t *testing.T) {
+	s := newServer(t)
+	s.shown[fail2banService] = "ActiveEnterTimestamp=@1766580000\nActiveExitTimestamp=@1766582549\nStateChangeTimestamp=@1766589999\n"
+	for state, want := range map[string]int64{"deactivating final-sigterm": 1766582549, "activating start": 1766589999, "active running": 1766580000} {
+		s.states[fail2banService] = state
+		list, err := s.listServices(t.Context(), struct{}{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range list.Services {
+			if one.Name == api.ServiceFail2ban && one.Since.Unix() != want {
+				t.Errorf("%s since %s", state, one.Since)
+			}
+		}
+	}
+}
+
 func TestWhatCannotBeRestarted(t *testing.T) {
 	instantChecks(t)
 	s := newServer(t)

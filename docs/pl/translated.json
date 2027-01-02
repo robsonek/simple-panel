@@ -25,7 +25,7 @@
     "links": "#if-a-job-does-not-start #writing-a-schedule programs.md"
   },
   "databases.md": {
-    "english": "57754c3e5d7582d65ae4158c51c0d21bbd491a8f",
+    "english": "30f4d75851ce4960ad94d52aca2d34b433b8bc42",
     "anchors": "databases mariadb-or-postgresql creating-a-database extensions-of-postgresql a-lost-password copying-data using-a-database-program-on-your-computer direct-access what-differs-between-the-two checking-the-certificate other-databases a-postgresql-or-mariadb-of-your-own-on-this-server engines-of-mariadb-that-connect-to-other-servers deleting-a-database if-a-database-does-not-work",
     "links": "#checking-the-certificate #direct-access #what-differs-between-the-two backups.md#restoring-a-site backups.md#the-disk-is-full laravel.md#from-an-empty-site-to-laravel notifications.md sites.md#a-reverse-proxy sites.md#what-a-site-reaches wordpress.md"
   },

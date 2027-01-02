@@ -4,6 +4,7 @@ package vm
 
 import (
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,7 +58,11 @@ func TestPackageDatabasesThatDoNotAnswer(t *testing.T) {
 	}
 
 	const ofShop = "PostgreSQL of shop.test runs, but does not answer"
-	signal(mariadbUnit, syscall.SIGSTOP)
+	// systemd wakes up a process that was stopped by a signal, so MariaDB is frozen: it reacts to nothing but SIGKILL.
+	hung := property(t, mariadbUnit, "MainPID")
+	if err := os.WriteFile("/sys/fs/cgroup"+property(t, mariadbUnit, "ControlGroup")+"/cgroup.freeze", []byte("1"), 0); err != nil {
+		t.Fatal(err)
+	}
 	signal(postgresUnit(shop), syscall.SIGSTOP)
 	began := time.Now()
 	within(t, 3*time.Minute, "both are in the report", func() bool { return report() == "MariaDB runs, but does not answer|"+ofShop })
@@ -90,10 +95,27 @@ func TestPackageDatabasesThatDoNotAnswer(t *testing.T) {
 	if says := report(); says != "MariaDB runs, but does not answer" {
 		t.Errorf("after the restart: %q", says)
 	}
-	signal(mariadbUnit, syscall.SIGCONT)
 	began = time.Now()
-	within(t, 2*time.Minute, "nothing is left of it", func() bool { return report() == "" })
-	t.Logf("nothing is left of it after %s", time.Since(began))
+	status, log := b.jobEnds(t, "a restart of MariaDB", b.restarts(t, "mariadb"))
+	took := time.Since(began)
+	if status != "Succeeded" || !slices.Contains(log, "MariaDB has not ended, so it is killed now") || took < time.Minute || took > 2*time.Minute {
+		t.Errorf("a restart of MariaDB that hangs: %s after %s, %q", status, took, log)
+	}
+	if now := property(t, mariadbUnit, "MainPID"); now == hung || property(t, mariadbUnit, "ActiveState") != "active" {
+		t.Errorf("MariaDB still has the process %s", now)
+	}
+	if out := strings.TrimSpace(output(t, "/usr/bin/mariadb", "-N", "-B", "-e", "SHOW DATABASES LIKE 'old'")); out != "old" {
+		t.Errorf("MariaDB has lost its database: %q", out)
+	}
+	if says := report(); says != "" {
+		t.Errorf("after both restarts: %q", says)
+	}
+	t.Logf("a restart of MariaDB that hangs took %s", took)
+
+	// One that answers is asked to end, and nothing more.
+	if status, log := b.jobEnds(t, "another restart of MariaDB", b.restarts(t, "mariadb")); status != "Succeeded" || strings.Contains(strings.Join(log, " "), "killed") {
+		t.Errorf("a restart of MariaDB that answers: %s, %q", status, log)
+	}
 
 	// The next agent does not know yet whether that is a restart, so it says neither that nor that it is over.
 	signal(postgresUnit(shop), syscall.SIGSTOP)
