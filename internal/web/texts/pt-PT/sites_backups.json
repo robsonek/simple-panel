@@ -60,6 +60,7 @@
   "ask_redis_stays": "O Redis do site mantém-se com todos os seus dados.",
   "ask_redis_emptied": "**É esvaziado:** o Redis do site, com os trabalhos da fila e as sessões que contém. Não estão em nenhuma cópia.",
   "ask_any_redis_emptied": "**É esvaziado:** o Redis do site, se tiver algum, com os trabalhos da fila e as sessões que contém. Não estão em nenhuma cópia.",
+  "ask_postgres": "**Desaparece:** o que alguém acrescentou manualmente ao PostgreSQL, como uma base de dados que o painel não mostra, outro utilizador ou outras permissões. Não está em nenhuma cópia.",
   "ask_cut_off": "**É interrompido:** o que os programas do site não terminarem em 30 segundos.",
   "ask_lost": "**Pode perder-se:** o que mudar no site enquanto isto decorre, como uma nova encomenda. Num site grande, pode demorar uma hora. Se isso for importante, desative primeiro o site em Definições e volte a ativá-lo depois.",
   "ask_way_back": "**Voltar atrás:** uma cópia de segurança do estado atual, que é feita primeiro. Se ela falhar, nada é restaurado."

@@ -27,6 +27,8 @@ import (
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
 
+// This is about MariaDB. For PostgreSQL see pgrestore.go.
+//
 // A dump is imported into a database next to the present one, "sp-new-NAME", by an
 // account that can do nothing outside of it: whoever wrote the dump must not get the
 // rights of root with it. Only root can use that account.
@@ -144,6 +146,16 @@ func (a *Agent) checkReserved(name string, user ident.DBName, except *ident.Doma
 	return err
 }
 
+// checkNotRestored refuses to change which databases a site has, and their passwords, from the moment in which a restore has
+// looked what there is until it has ended or is undone. The caller has changeLock.
+func (a *Agent) checkNotRestored(site ident.Domain) error {
+	j, err := a.loadJournal(site)
+	if err != nil || j == nil || j.Phase == phaseDone {
+		return err
+	}
+	return rpc.Conflict(fmt.Sprintf("a restore of %s has begun at %s, and until it has ended, no database of the site is created or deleted and none gets a new password. Nothing was changed. Try again after that; one that was cut off is undone by itself, usually within a minute", a.called(site), backupTime(j.Began)))
+}
+
 // checkDatabaseNames refuses a restore whose databases would get into the way of
 // something else, and returns what it needs. That holds only as long as the caller has
 // changeLock.
@@ -185,8 +197,6 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 		return rpc.Conflict(fmt.Sprintf("the database %s has the user %s now and had %s in the backup; delete it first if it can go", name, present.User, db.User))
 	case ok && present.ID != db.ID:
 		return rpc.Conflict(fmt.Sprintf("the database %s was created again since the restore has begun", name))
-	case db.Kind == api.PostgreSQL:
-		return notForPostgres()
 	case ok:
 		return nil
 	case db.ID != "":
@@ -196,6 +206,9 @@ func (a *Agent) checkDatabase(ctx context.Context, dbs databases, db reservedDat
 		if of.User == db.User {
 			return rpc.Conflict(fmt.Sprintf("the database user %s belongs to the database %s of %s on this server", db.User, other, a.called(of.Site)))
 		}
+	}
+	if db.Kind == api.PostgreSQL {
+		return nil // whatever is in the PostgreSQL of the site, a restore brings a new one
 	}
 	ctx, cancel := context.WithTimeout(ctx, dbSetTimeout)
 	defer cancel()
@@ -268,7 +281,7 @@ func (a *Agent) fetchDatabase(ctx context.Context, r *repository, snap snapshot,
 
 	watched, stop := a.watchSpace(ctx, reserve, "/var/lib")
 	defer stop()
-	err := a.fromSnapshot(watched, r, []string{snap.ID, sandboxDatabases + "/" + databaseDump(db.Name.String())}, func(ctx context.Context, in io.Reader) error {
+	err := a.fromSnapshot(watched, r, []string{snap.ID, sandboxDatabases + "/" + databaseDump(db.Kind, db.Name.String())}, func(ctx context.Context, in io.Reader) error {
 		dump := &dumpReader{in: in, hash: sha256.New()}
 		if err := a.importSQL(ctx, account, name, db.Name.String(), dump); err != nil {
 			return err
@@ -524,19 +537,26 @@ func (a *Agent) setCharacterSet(ctx context.Context, name, charset, collation st
 // has asked for, the record counts it before MariaDB gets it, so a request that names the
 // password from before is refused.
 func (a *Agent) setPasswordHash(ctx context.Context, db *restoredDatabase, hash string) error {
+	if err := a.countPasswords(db.Name.String()); err != nil {
+		return err
+	}
+	_, err := a.rootSQL(ctx, "ALTER USER "+accountsOf(db.User, " IDENTIFIED BY PASSWORD "+sqlString(hash)))
+	return err
+}
+
+// countPasswords notes that the users of these databases get another password.
+func (a *Agent) countPasswords(names ...string) error {
 	dbs, err := a.loadDatabases()
 	if err != nil {
 		return err
 	}
-	if of, ok := dbs.Databases[db.Name.String()]; ok {
-		of.Passwords++
-		dbs.Databases[db.Name.String()] = of
-		if err := a.saveDatabases(dbs); err != nil {
-			return err
+	for _, name := range names {
+		if of, ok := dbs.Databases[name]; ok {
+			of.Passwords++
+			dbs.Databases[name] = of
 		}
 	}
-	_, err = a.rootSQL(ctx, "ALTER USER "+accountsOf(db.User, " IDENTIFIED BY PASSWORD "+sqlString(hash)))
-	return err
+	return a.saveDatabases(dbs)
 }
 
 // replaceDatabase puts the new content of a database in place. The site is stopped and
@@ -644,7 +664,7 @@ func (db *restoredDatabase) lostPassword() string {
 	if db.OldHash != "" || !db.PasswordSet {
 		return ""
 	}
-	return fmt.Sprintf("the database user %s had a password of an unusual kind, which cannot be put back, and has the one of the backup now. If the application does not use that, choose \"New password\" on the tab Databases", db.User)
+	return fmt.Sprintf("the previous password of the database user %s could not be put back, and he has the one of the backup now. If the application does not use that, choose \"New password\" on the tab Databases", db.User)
 }
 
 // Numbers of errors of MariaDB.
@@ -803,6 +823,9 @@ func (a *Agent) removeCreated(ctx context.Context, j *restoreJournal, db *restor
 // everything leaves the present database that is not from before. Only then the previous
 // tables come back, so the first step never meets one of them.
 func (a *Agent) putBackDatabase(ctx context.Context, j *restoreJournal, db *restoredDatabase) error {
+	if db.Kind == api.PostgreSQL {
+		return nil // see putBackPostgres and putBackPasswords
+	}
 	if db.Created {
 		return a.removeCreated(ctx, j, db)
 	}
@@ -946,7 +969,7 @@ func refusalOf(stderr string) *sqlRefused {
 // database had. refused says why MariaDB does not take them: the user of the site may not
 // be able to create one that root had made. The rest of them can be missing then as well.
 func (a *Agent) putBackDefinitions(ctx context.Context, j *restoreJournal, db *restoredDatabase) (refused, err error) {
-	if db.Created || db.Missing || !db.Replacing || db.PasswordOnly {
+	if db.Created || db.Missing || !db.Replacing || db.PasswordOnly || db.Kind == api.PostgreSQL {
 		return nil, nil
 	}
 	err = a.readDefinitions(ctx, db, db.Name.String(), definitions(j, db, "old"))
@@ -978,27 +1001,31 @@ func (a *Agent) keepDefinitions(j *restoreJournal, db *restoredDatabase, refused
 }
 
 // parkedTables returns the databases that hold the tables from before the restore, as
-// long as those are not back.
-func (a *Agent) parkedTables(ctx context.Context, j *restoreJournal) ([]string, error) {
-	var parked []string
+// long as those are not back, or the directory of PostgreSQL that does, and a command for each that makes a copy.
+func (a *Agent) parkedTables(ctx context.Context, j *restoreJournal) (parked, copies []string, err error) {
+	if path, err := a.parkedPostgres(j); err != nil {
+		return nil, nil, err
+	} else if path != "" {
+		parked, copies = append(parked, path), append(copies, "sudo cp -a "+path+" /root/")
+	}
 	for _, db := range j.Databases {
 		if j.Phase != phaseReplacing || db.Created || !db.Replacing || db.PasswordOnly {
 			continue
 		}
 		tables, err := a.tablesIn(ctx, db.previous())
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if len(tables) > 0 {
-			parked = append(parked, db.previous())
+			parked, copies = append(parked, db.previous()), append(copies, fmt.Sprintf("sudo mariadb-dump %[1]s > %[1]s.sql", db.previous()))
 		}
 	}
-	return parked, nil
+	return parked, copies, nil
 }
 
 // dropRestoreDatabases deletes what a restore had next to a database.
 func (a *Agent) dropRestoreDatabases(ctx context.Context, db *restoredDatabase) error {
-	if db.PasswordOnly {
+	if db.PasswordOnly || db.Kind == api.PostgreSQL {
 		return nil
 	}
 	_, err := a.rootSQL(ctx,

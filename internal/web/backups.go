@@ -460,11 +460,17 @@ func (s *server) prepareRestore(w http.ResponseWriter, r *http.Request) (descrip
 	if err != nil {
 		return nil, false, err
 	}
-	return restoreQuestion(site, req, backup, redis, programs), true, nil
+	return restoreQuestion(site, req, backup, redis, programs, s.canHavePostgres(r.Context(), site)), true, nil
+}
+
+// canHavePostgres reports whether a site has a database in PostgreSQL, or nobody can say that it has none.
+func (s *server) canHavePostgres(ctx context.Context, site store.Site) bool {
+	list, err := s.databasesOf(ctx, site)
+	return err != nil || slices.ContainsFunc(list.Databases, func(db api.Database) bool { return db.Kind == api.PostgreSQL })
 }
 
 // restoreQuestion says in a few points what a restore does. The page "Backups" of the documentation has the rest.
-func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, redis hasRedis, programs hasPrograms) texts.Text {
+func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, redis hasRedis, programs hasPrograms, postgres bool) texts.Text {
 	var replaced, stays texts.Text
 	switch {
 	case req.Files && req.Databases:
@@ -485,6 +491,9 @@ func restoreQuestion(site store.Site, req api.BackupRestore, backup siteBackup, 
 		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_redis_emptied")))
 	case req.Databases && redis.Unknown:
 		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_any_redis_emptied")))
+	}
+	if req.Databases && postgres {
+		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_postgres")))
 	}
 	if site.Spec.Enabled && (programs.some || programs.unknown) {
 		lines = append(lines, texts.Point(texts.Of("sites_backups.ask_cut_off")))

@@ -143,11 +143,6 @@ func (d databases) ofKind(k api.DatabaseKind) databases {
 	return some
 }
 
-// notForPostgres is the answer of a backup and of a restore as long as they cannot do that.
-func notForPostgres() error {
-	return rpc.Conflict("the panel cannot back up or restore a database of PostgreSQL yet")
-}
-
 // needServer refuses if the server for a kind of databases is not there.
 func (a *Agent) needServer(kind api.DatabaseKind) error {
 	there, err := a.isInstalled(a.serverOf(kind))
@@ -507,6 +502,9 @@ func (a *Agent) createDatabase(ctx context.Context, req api.DBCreate, p rpc.Prog
 	}
 	ctx, cancel := context.WithTimeout(ctx, dbs.secretTimeout(req.Kind, req.Site))
 	defer cancel()
+	if err := a.checkNotRestored(req.Site); err != nil {
+		return none, err
+	}
 	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
@@ -571,6 +569,9 @@ func (a *Agent) resetDatabasePassword(ctx context.Context, req api.DBReset, p rp
 	name := req.Name.String()
 	ctx, cancel := context.WithTimeout(ctx, dbs.secretTimeout(dbs.Databases[name].Kind, req.Site))
 	defer cancel()
+	if err := a.checkNotRestored(req.Site); err != nil {
+		return none, err
+	}
 	if err := a.checkSite(ctx, req.Site); err != nil {
 		return none, err
 	}
@@ -599,8 +600,7 @@ func (a *Agent) dropDatabase(ctx context.Context, req api.DBDrop, p rpc.Progress
 	if req.ID == "" {
 		return none, withoutID(req.Name)
 	}
-	// Undoing a restore needs the database and its user.
-	if err := a.checkRestored(ctx, req.Site); err != nil {
+	if err := a.checkNotRestored(req.Site); err != nil {
 		return none, err
 	}
 	dbs, err := a.loadDatabases()

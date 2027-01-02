@@ -169,7 +169,7 @@ func TestWhatIsForMariaDBLeavesOutPostgres(t *testing.T) {
 	step("the sizes", nil)
 
 	// A backup says that it has not everything, and never that MariaDB has lost it.
-	if err := s.RunBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), "the panel cannot back up or restore a database of PostgreSQL yet") {
+	if err := s.RunBackups(t.Context(), quiet); err == nil || !strings.Contains(err.Error(), "the databases in PostgreSQL could not be dumped: PostgreSQL does not answer") {
 		t.Errorf("the backup: %v", err)
 	}
 	step("a backup", nil)
@@ -281,7 +281,8 @@ func TestBothKindsCountForTheLimitOfASite(t *testing.T) {
 	wantCode(t, "one more", err, rpc.CodeConflict, "20 at most")
 }
 
-// A restore of the databases brings back those in the backup, and leaves one of PostgreSQL alone that the site has got since.
+// A restore of the databases brings back those in the backup, and nothing that MariaDB is told is about one of PostgreSQL. Here
+// those were never finished, so there is nothing to take over.
 func TestARestoreLeavesOutPostgres(t *testing.T) {
 	s, _, m := backupServer(t)
 	s.backUp(t)
@@ -289,6 +290,11 @@ func TestARestoreLeavesOutPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.withBooks()
+	s.record(func(dbs databases) {
+		books := dbs.Databases["books"]
+		books.Complete = false
+		dbs.Databases["books"] = books
+	})
 	books := s.books()
 	s.record(func(dbs databases) {
 		dbs.Databases["films"] = database{Site: books.Site, User: dbName(t, "films"), Kind: api.PostgreSQL, ID: "id-films"}
@@ -333,14 +339,16 @@ func TestARestoreKeepsTheKindsApart(t *testing.T) {
 	s.reset()
 	wanted := []databaseRecord{{Name: dbName(t, "books"), User: dbName(t, "reader"), Kind: api.PostgreSQL}}
 	_, err = s.checkDatabaseNames(t.Context(), wanted, site)
-	wantCode(t, "one of PostgreSQL", err, rpc.CodeConflict, "cannot back up or restore")
+	s.mustDo(err)
 	if said := s.statements(); said != "" {
 		t.Errorf("MariaDB was told %s", said)
 	}
 	kept := &siteRecord{Version: recordVersion, SiteRecord: api.SiteRecord{Spec: phpSite(t, "a.test"), CronJobs: []api.CronJob{}, SSHKeys: []api.SSHKey{}},
 		Databases: []databaseRecord{{Name: dbName(t, "pg_shop"), User: dbName(t, "shop"), Hash: nativeHash("x"), Charset: "utf8mb4", Collation: "utf8mb4_bin"}}}
 	s.mustDo(s.checkRecord(kept, site))
-	kept.Databases[0].Kind = api.PostgreSQL
+	verifier, err := scramVerifier("x")
+	s.mustDo(err)
+	kept.Databases[0].Kind, kept.Databases[0].Hash, kept.Databases[0].Charset, kept.Databases[0].Collation = api.PostgreSQL, verifier, "", ""
 	if err := s.checkRecord(kept, site); err == nil || !strings.Contains(err.Error(), "reserved") {
 		t.Errorf("a name that PostgreSQL keeps for itself: %v", err)
 	}

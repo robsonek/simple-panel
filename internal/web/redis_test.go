@@ -1261,7 +1261,7 @@ func TestQuestionsNameTheRedisOfASite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return inQuestion(restoreQuestion(site, api.BackupRestore{Files: files, Databases: databases}, backup, redis, hasPrograms{}))
+		return inQuestion(restoreQuestion(site, api.BackupRestore{Files: files, Databases: databases}, backup, redis, hasPrograms{}, false))
 	}
 	deletion := func() string { return inQuestion(p.deletionOf(t.Context(), site)) }
 	for _, text := range []string{ask(true, true), ask(false, true), ask(true, false), deletion()} {

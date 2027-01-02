@@ -30,7 +30,7 @@ func postgresPackages(t *testing.T) (*server, *packages) {
 	s.write("/proc/meminfo", "MemTotal: 2015232 kB\n")
 	s.write(SetupPath, `{"Finished": true}`)
 	s.write("/etc/apt/apt.conf.d/README", "")
-	s.postgres = &fakePostgres{}
+	s.postgres = &fakePostgres{home: s.at}
 	f := fakePackages(s)
 	s.ensureRepo = func(_ context.Context, _ apt.Runner, repo apt.Repo, _ rpc.Progress) error {
 		f.did = append(f.did, "repository "+repo.Name)

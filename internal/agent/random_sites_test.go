@@ -188,7 +188,32 @@ func (w *walk) wrong(format string, args ...any) {
 }
 
 var walkSites = []string{"a.test", "b.test", "shop.example"}
-var walkDBs = []string{"shop", "blog", "wiki"}
+var walkDBs = []string{"shop", "blog", "wiki", "films", "album"}
+
+// kindOf is the server of a database in a walk. Each has its own.
+func kindOf(db string) api.DatabaseKind {
+	if db == "films" || db == "album" {
+		return api.PostgreSQL
+	}
+	return api.MariaDB
+}
+
+// has returns what the server of a database of a site has of it.
+func (w *walk) has(site, db string) (of dbModel, there bool) {
+	if kindOf(db) == api.MariaDB {
+		_, proc := w.m.definitions[db]["PROCEDURE p"]
+		return dbModel{w.m.tables[db]["orders"], w.m.users[db], proc}, w.m.tables[db] != nil
+	}
+	user := ident.DeriveSiteUser(domain(w.t, site)).String()
+	if data, err := w.s.hasPostgresData(user); err != nil || !data || !w.s.running[postgresUnit(user)] {
+		return of, false
+	}
+	p := w.s.postgres.server(user)
+	if p.databases[db] == nil || p.roles[db] == nil || p.databases[db].owner != db || p.databases[db].open {
+		return of, false
+	}
+	return dbModel{orders: p.databases[db].content, hash: p.roles[db].password}, true
+}
 
 func cloneAll(sites map[string]*siteModel) map[string]*siteModel {
 	c := map[string]*siteModel{}
@@ -299,20 +324,24 @@ func (w *walk) problems(sites map[string]*siteModel) (found []string) {
 			wrong("%s has the databases %v and not %v", name, got, want)
 		}
 		for db, of := range site.dbs {
-			want[db] = name
-			if w.m.tables[db] == nil {
+			if kindOf(db) == api.MariaDB {
+				want[db] = name
+			}
+			got, there := w.has(name, db)
+			if !there {
 				wrong("%s: there is no database %s", name, db)
 				continue
 			}
-			if got := w.m.tables[db]["orders"]; got != of.orders || len(w.m.tables[db]) > 1 {
-				wrong("%s: the database %s has %v and not %q", name, db, w.m.tables[db], of.orders)
+			if got != of || len(w.m.tables[db]) > 1 {
+				wrong("%s: the database %s is %+v and not %+v: %v", name, db, got, of, w.m.tables[db])
 			}
-			if _, proc := w.m.definitions[db]["PROCEDURE p"]; proc != of.proc {
-				wrong("%s: the database %s has the definitions %v, want %v", name, db, w.m.definitions[db], of.proc)
-			}
-			if got := w.m.users[db]; got != of.hash {
-				wrong("%s: the user of %s has the password %s and not %s", name, db, got, of.hash)
-			}
+		}
+		if left := w.s.leftOfPostgres(user); !slices.ContainsFunc(slices.Collect(maps.Keys(site.dbs)), func(db string) bool { return kindOf(db) == api.PostgreSQL }) && len(left) > 0 {
+			wrong("%s has no database in PostgreSQL, but %q", name, left)
+		} else if slices.ContainsFunc(left, func(path string) bool {
+			return strings.Contains(path, "import")
+		}) {
+			wrong("%s: a restore has left something in %q", name, left)
 		}
 	}
 	for db := range w.m.tables {
@@ -586,8 +615,8 @@ func (w *walk) learn(moments ...map[string]*siteModel) {
 				problem = fmt.Sprintf("it has the file %q and not %q", got, site.index)
 			}
 			for db, of := range site.dbs {
-				dump, ok := snap.files["/databases/"+db+".sql"]
-				if !ok || of.orders != "" && !strings.Contains(dump, "'"+of.orders+"'") {
+				dump, ok := snap.files["/databases/"+databaseDump(kindOf(db), db)]
+				if !ok || of.orders != "" && !strings.Contains(dump, map[api.DatabaseKind]string{api.MariaDB: "'" + of.orders + "'", api.PostgreSQL: of.orders}[kindOf(db)]) {
 					problem = fmt.Sprintf("it has no good dump of %s: %q", db, dump)
 				}
 			}
@@ -784,6 +813,12 @@ func (w *walk) pick() step {
 			for _, db := range slices.Sorted(maps.Keys(site.dbs)) { // the seed decides, and not the order of a map
 				of := site.dbs[db]
 				of.orders, of.proc = fmt.Sprint("order ", w.n), w.rnd.IntN(2) == 0
+				if kindOf(db) == api.PostgreSQL {
+					of.proc = false
+					w.s.postgres.server(ident.DeriveSiteUser(d).String()).databases[db].content = of.orders
+					site.dbs[db] = of
+					continue
+				}
 				w.m.tables[db]["orders"] = of.orders
 				delete(w.m.definitions[db], "PROCEDURE p")
 				if of.proc {
@@ -800,8 +835,10 @@ func (w *walk) pick() step {
 		}, false}
 	case k < 8:
 		return step{"create-database " + db, name, func() error {
-			_, err := exclusively(w.s.Agent, w.s.createDatabase)(ctx, newDB(w.t, name, db, db), quiet)
-			return w.gives(db, err)
+			req := newDB(w.t, name, db, db)
+			req.Kind = kindOf(db)
+			_, err := exclusively(w.s.Agent, w.s.createDatabase)(ctx, req, quiet)
+			return w.gives(name, db, err)
 		}, func(sites map[string]*siteModel) {
 			sites[name].dbs[db] = dbModel{hash: w.given[db]}
 		}, false}
@@ -824,7 +861,7 @@ func (w *walk) pick() step {
 				return errors.New("no such database")
 			}
 			_, err = exclusively(w.s.Agent, w.s.resetDatabasePassword)(ctx, w.s.dbReset(w.t, name, db), quiet)
-			return w.gives(db, err)
+			return w.gives(name, db, err)
 		}, func(sites map[string]*siteModel) {
 			of := sites[name].dbs[db]
 			of.hash = w.given[db]
@@ -1005,8 +1042,18 @@ func (w *walk) programStep(ctx context.Context, name string, d ident.Domain) ste
 	return step{"programs " + showPrograms(wanted), name, func() error {
 		_, err := w.s.applyPrograms(ctx, req, quiet)
 		return err
-	}, func(sites map[string]*siteModel) {
-		sites[name].progs = maps.Clone(wanted)
+	}, func(sites map[string]*siteModel) { // somebody else can have changed those that the request is not about
+		progs := maps.Clone(sites[name].progs)
+		if progs == nil {
+			progs = map[string]api.Program{}
+		}
+		for _, gone := range req.Remove {
+			delete(progs, gone.String())
+		}
+		for _, program := range req.Programs {
+			progs[program.Name.String()] = program
+		}
+		sites[name].progs = progs
 	}, false}
 }
 
@@ -1043,6 +1090,7 @@ func (w *walk) filesOf(name string) (paths []string) {
 // equip gives a server what the setup has made.
 func (w *walk) equip() {
 	w.s.installsRedis()
+	w.s.hasPostgresPrograms()
 	w.s.ssh = func(c sysruntest.Call) (res sysrun.Result, err error) {
 		if slices.Contains(c.Args, "-T") {
 			res.Stdout = "port 22\nlistenaddress 0.0.0.0:22\n"
@@ -1096,8 +1144,7 @@ func (w *walk) same(name string, site *siteModel) bool {
 		}
 	}
 	for db, of := range site.dbs {
-		_, proc := w.m.definitions[db]["PROCEDURE p"]
-		if w.m.tables[db]["orders"] != of.orders || w.m.users[db] != of.hash || proc != of.proc {
+		if got, there := w.has(name, db); !there || got != of {
 			return false
 		}
 	}
@@ -1112,16 +1159,17 @@ func (w *walk) again(st step) error {
 	if db, ok := strings.CutPrefix(st.name, "create-database "); ok && err != nil && strings.Contains(err.Error(), "already exists, give it a new password") {
 		// It was ready, only the password got lost. The page says the same.
 		_, err = w.s.resetDatabasePassword(w.t.Context(), w.s.dbReset(w.t, st.site, db), quiet)
-		err = w.gives(db, err)
+		err = w.gives(st.site, db, err)
 	}
 	return err
 }
 
 // gives notes which password somebody has just got for a database, if err is nil, and returns err. What MariaDB has at the end of
 // the step can be another one: if this was in the middle of a restore, that sets the one of the backup.
-func (w *walk) gives(db string, err error) error {
+func (w *walk) gives(site, db string, err error) error {
 	if err == nil {
-		w.given[db] = w.m.users[db]
+		of, _ := w.has(site, db)
+		w.given[db] = of.hash
 	}
 	return err
 }
@@ -1541,7 +1589,7 @@ func randomWalk(t *testing.T, seed uint64, counts walkCounts, steps *int) {
 		w.byHand, w.fails, w.mixes = all || seed%4 == 2, all || seed%4 == 3, all || seed%4 == 0
 		w.sites["a.test"] = &siteModel{spec: phpSite(t, "a.test"), index: "one", dbs: map[string]dbModel{"shop": {orders: "one", hash: m.users["shop"], proc: true}}}
 		w.setUpReports()
-		w.s.installsRedis()
+		w.equip()
 		w.say("the beginning")
 		if w.byHand {
 			w.install()
@@ -1594,7 +1642,7 @@ func emptyServer(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	return withNothing.start(t, func(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 		s := newServer(t)
 		m := newMariaServer()
-		s.mariadb, s.mariadbDump = m.run, m.dump
+		s.maria, s.mariadb, s.mariadbDump = m, m.run, m.dump
 		clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 		s.now = func() time.Time { return clock }
 		r := &fakeRestic{s: s, repos: map[string]*fakeRepo{}, now: s.now, fail: map[string]string{}, unreadable: map[string]bool{}}

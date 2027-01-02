@@ -37,6 +37,7 @@ type image struct {
 	redis    redisFake
 	programs programFake
 	maria    *mariaServer
+	postgres *fakePostgres
 	repos    map[string]*fakeRepo
 	n        int // see fakeRestic
 }
@@ -53,7 +54,7 @@ func imageOf(t *testing.T, s *server, r *fakeRestic, m *mariaServer) *image {
 	i := &image{
 		running: maps.Clone(s.running), enabled: maps.Clone(s.enabled), states: maps.Clone(s.states), shown: maps.Clone(s.shown),
 		shells: maps.Clone(s.shells), pids: maps.Clone(s.pids), loaded: maps.Clone(s.loaded),
-		dpkg: s.dpkg, redis: s.redis.clone(), programs: s.programs.clone(), maria: m.clone(), repos: cloneRepos(r.repos), n: r.n,
+		dpkg: s.dpkg, redis: s.redis.clone(), programs: s.programs.clone(), maria: m.clone(), postgres: s.postgres.clone(), repos: cloneRepos(r.repos), n: r.n,
 	}
 	err := filepath.WalkDir(s.root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -95,17 +96,20 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	t.Cleanup(func() { accountDelay = old })
 	s := &server{Fake: &sysruntest.Fake{}, t: t, failing: new(sync.Mutex), fail: map[string]string{}, held: map[string]bool{},
 		running: maps.Clone(i.running), enabled: maps.Clone(i.enabled), states: maps.Clone(i.states), shown: maps.Clone(i.shown),
-		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids), loaded: maps.Clone(i.loaded), dpkg: i.dpkg, redis: i.redis.clone(), programs: i.programs.clone()}
+		shells: maps.Clone(i.shells), pids: maps.Clone(i.pids), loaded: maps.Clone(i.loaded), dpkg: i.dpkg, redis: i.redis.clone(), programs: i.programs.clone(), postgres: i.postgres.clone()}
 	s.Agent = New(s.Fake)
 	s.networkLooked = true
 	s.alone()
 	s.root = t.TempDir()
+	if s.postgres != nil {
+		s.postgres.home = s.at
+	}
 	s.owner = func(int, int) (int, int) { return os.Getuid(), os.Getgid() }
 	s.locked = func(path string) (bool, error) { return s.held[path], nil }
 	s.reset()
 
 	m := i.maria.clone()
-	s.mariadb, s.mariadbDump = m.run, m.dump
+	s.maria, s.mariadb, s.mariadbDump = m, m.run, m.dump
 	clock := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return clock }
 	r := &fakeRestic{s: s, repos: cloneRepos(i.repos), n: i.n, now: s.now, fail: map[string]string{}, unreadable: map[string]bool{}}
@@ -147,7 +151,7 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 	for unit := range maps.Clone(s.running) {
 		s.startRedisUnit(unit)
 	}
-	// A journal knows the new directory of a site by its inode.
+	// A journal knows the new directories of a site by their inodes.
 	journals, err := filepath.Glob(s.at(filepath.Join(restoreDir, "*", journalFile)))
 	if err != nil {
 		t.Fatal(err)
@@ -157,12 +161,14 @@ func (i *image) start(t *testing.T) (*server, *fakeRestic, *mariaServer) {
 		if _, err := s.readJSON(strings.TrimPrefix(path, s.root), &j); err != nil {
 			t.Fatal(err)
 		}
-		if j.NewFiles == 0 {
-			continue
-		}
-		inode, ok := inodes[j.NewFiles]
-		if j.NewFiles = inode; !ok { // it is gone
-			j.NewFiles = math.MaxUint64
+		for _, known := range []*uint64{&j.NewFiles, &j.NewPostgres} {
+			if *known == 0 {
+				continue
+			}
+			inode, ok := inodes[*known]
+			if *known = inode; !ok { // it is gone
+				*known = math.MaxUint64
+			}
 		}
 		if err := s.saveJournal(&j); err != nil {
 			t.Fatal(err)
@@ -223,6 +229,30 @@ func (m *mariaServer) clone() *mariaServer {
 	}
 	return &mariaServer{accounts: maps.Clone(m.accounts), tables: nested(m.tables), definitions: nested(m.definitions),
 		users: maps.Clone(m.users), grants: maps.Clone(m.grants), charsets: maps.Clone(m.charsets)}
+}
+
+func (f *fakePostgres) clone() *fakePostgres {
+	if f == nil {
+		return nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	same := &fakePostgres{of: map[string]*pgServer{}, made: f.made}
+	for id, p := range f.of {
+		one := &pgServer{databases: map[string]*pgDatabase{}, roles: map[string]*pgRole{}, starts: p.starts}
+		for name, db := range p.databases {
+			db := *db
+			db.settings = slices.Clone(db.settings)
+			one.databases[name] = &db
+		}
+		for name, role := range p.roles {
+			role := *role
+			role.settings = slices.Clone(role.settings)
+			one.roles[name] = &role
+		}
+		same.of[id] = one
+	}
+	return same
 }
 
 // crashes collects an image before every program that s runs, as if its process was killed at

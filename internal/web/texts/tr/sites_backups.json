@@ -60,6 +60,7 @@
   "ask_redis_stays": "Redis’i tüm verileriyle birlikte kalır.",
   "ask_redis_emptied": "**Boşaltılacak:** Redis’i, içindeki işler ve oturumlarla birlikte. Bunlar hiçbir yedekte yoktur.",
   "ask_any_redis_emptied": "**Boşaltılacak:** varsa Redis’i, içindeki işler ve oturumlarla birlikte. Bunlar hiçbir yedekte yoktur.",
+  "ask_postgres": "**Kaybolacak:** birinin PostgreSQL’e elle eklediği her şey, örneğin panelin listelemediği bir veritabanı, başka bir kullanıcı veya başka yetkiler. Bunlar hiçbir yedekte yoktur.",
   "ask_cut_off": "**Yarıda kesilecekler:** programlarının 30 saniye içinde bitiremediği işler.",
   "ask_lost": "**Kaybolabilecekler:** bu işlem sürerken orada değişenler, örneğin yeni bir sipariş. Bu, büyük bir sitede bir saat sürebilir. Önemliyse önce siteyi Ayarlar sekmesinden devre dışı bırakın, sonra yeniden etkinleştirin.",
   "ask_way_back": "**Geri dönüş yolu:** şu anki durumun önce alınan yedeği. Bu yedek alınamazsa hiçbir şey geri yüklenmez."

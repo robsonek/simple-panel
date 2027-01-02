@@ -54,6 +54,7 @@
   "ask_redis_stays": "Redis van de website blijft, met alle gegevens erin.",
   "ask_redis_emptied": "**Wordt geleegd:** Redis van de website, met de jobs en sessies erin. Die staan in geen enkele back-up.",
   "ask_any_redis_emptied": "**Wordt geleegd:** Redis van de website, als die er is, met de jobs en sessies erin. Die staan in geen enkele back-up.",
+  "ask_postgres": "**Verdwijnt:** wat iemand met de hand in PostgreSQL heeft toegevoegd, zoals een database die het paneel niet toont, een andere gebruiker of andere rechten. Dat staat in geen enkele back-up.",
   "ask_cut_off": "**Wordt afgebroken:** wat de programma’s van de website niet binnen 30 seconden afmaken.",
   "ask_lost": "**Kan verloren gaan:** wat daar verandert terwijl dit loopt, zoals een nieuwe bestelling. Bij een grote website kan dat een uur duren. Is dat belangrijk, schakel de website dan eerst uit onder Instellingen en schakel hem daarna weer in.",
   "ask_way_back": "**Weg terug:** een back-up van de huidige toestand, die eerst wordt gemaakt. Mislukt dat, dan wordt er niets teruggezet."

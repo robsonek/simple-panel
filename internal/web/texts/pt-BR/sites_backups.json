@@ -60,6 +60,7 @@
   "ask_redis_stays": "O Redis dele permanece com todos os dados.",
   "ask_redis_emptied": "**É esvaziado:** o Redis dele, com os jobs e as sessões que estão nele. Nenhum backup os tem.",
   "ask_any_redis_emptied": "**É esvaziado:** o Redis dele, se houver um, com os jobs e as sessões que estão nele. Nenhum backup os tem.",
+  "ask_postgres": "**Desaparece:** o que alguém adicionou manualmente ao PostgreSQL, como um banco de dados que o painel não lista, outro usuário ou outras permissões. Nenhum backup tem isso.",
   "ask_cut_off": "**É interrompido:** o que os programas dele não terminarem em 30 segundos.",
   "ask_lost": "**Pode se perder:** o que mudar lá durante a restauração, como um novo pedido. Em um site grande, ela pode levar uma hora. Se isso for importante, desative antes o site em Configurações e ative-o de novo depois.",
   "ask_way_back": "**Como voltar atrás:** um backup do estado atual, que é feito antes. Se ele falhar, nada é restaurado."

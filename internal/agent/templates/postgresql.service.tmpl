@@ -49,6 +49,11 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 # Not StateDirectory: if the data are on a disk that is not there, that would make an empty directory in their place.
 ReadWritePaths={{.Data}}
+{{- with .Import}}
+# Only systemd, as root, can get at the data that a restore fills. Nothing else of the site is here.
+TemporaryFileSystem=/var/lib/simple-panel:ro
+BindPaths={{.}}:{{$.Data}}
+{{- end}}
 ProtectHome=yes
 InaccessiblePaths=-/var/www
 {{template "hidden" "noexec"}}

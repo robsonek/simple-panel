@@ -35,7 +35,7 @@ You need the recovery key of the lost server, and the data of your storage: for 
    sudo simple-panel backup restore --all
    ```
 
-   The first site with a database brings MariaDB, which takes some minutes. If one site fails, the others go on. The last lines say which and why. Solve that and run the command again.
+   The first site with a database brings MariaDB or PostgreSQL, which takes some minutes. If one site fails, the others go on. The last lines say which and why. Solve that and run the command again.
 
 5. Go on with [After a recovery](#after-a-recovery).
 
@@ -132,7 +132,7 @@ The present state is saved first, so you can go back. If that fails because the 
 
 ## Good to know
 
-- A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases, cron jobs, programs and SSH keys. A site that had [Redis](redis.md#backups-and-restores) has it again, but empty, and the first one installs it. If that is not possible, the site comes back without it, and the command says so. If no other site uses that version yet, the extensions of the page **PHP** that it had are added as well. Otherwise, and for extensions that were installed on the server, the command names those that are missing.
+- A restore creates each site with its user, PHP version (which is installed if it is missing), certificate, files, databases in MariaDB and PostgreSQL, cron jobs, programs and SSH keys. A site that had [Redis](redis.md#backups-and-restores) has it again, but empty, and the first one installs it. If that is not possible, the site comes back without it, and the command says so. If no other site uses that version yet, the extensions of the page **PHP** that it had are added as well. Otherwise, and for extensions that were installed on the server, the command names those that are missing.
 - Sites that you had deleted on purpose are left out, as far as their last backup is in this place. If it was only on the lost server, or if you had deleted the site with `--without-backup`, it comes back, and you can delete it again. For a single site, use `--site DOMAIN` instead of `--all`, or the page **Backups** in the panel.
 - It is safe to wait: the backups of a site that is not restored yet stay. Only those that are older than the number of days before its last backup go, unless they are kept for a week or month, and those of a site that had been deleted, once you have said for how long to keep backups. But do not create a site by hand first and leave it like that: the panel then makes backups of the empty site, and after about two weeks these have taken the place of the real ones, except for those of weeks and months if you keep some. The panel asks before it creates a site of which there are backups.
 - **If you have created a site by hand already**, delete it and restore the real one from an older backup, because the newest ones are those of the empty site. In the panel, the page **Backups** then lists it under **Not on this server**, and you choose the backup by its date. On the server, `sudo simple-panel backup list --site DOMAIN` shows all with their dates and sizes, and `sudo simple-panel backup restore --site DOMAIN --snapshot ID` brings one back, with its settings, cron jobs and SSH keys. Do not wait with that. If the empty site was deleted in the panel, that has made a last backup of it, and 14 days later, or whatever number of days you have said, all backups of that name go, also those of the lost server. `backup restore --all` does not bring back the real one either: it leaves out a site that was deleted, or takes the newest backup.
@@ -159,7 +159,7 @@ Type the key exactly as the setup has shown it, in capitals and with the dashes.
 restic -r sftp:USER@HOST:DIRECTORY snapshots
 ```
 
-The host of a snapshot is the domain of the site, or `simple-panel` for the panel itself. A site has `/files`, `/databases/NAME.sql` and `/site.json`; the panel has `/panel`, `/config` and `/nginx`. `site.json` and `/config` have private keys, so take care where you put them.
+The host of a snapshot is the domain of the site, or `simple-panel` for the panel itself. A site has `/files`, `/site.json`, and each database as `/databases/NAME.sql` from MariaDB or `/databases/NAME.pgdump` from PostgreSQL; the panel has `/panel`, `/config` and `/nginx`. `site.json` and `/config` have private keys, so take care where you put them.
 
 A snapshot in which files are missing because they could not be read is marked by another one, with the host `simple-panel-incomplete` and the ID of the bad one in its tag. The panel never uses such a snapshot. If you restore by hand, look at the tags first.
 
@@ -168,6 +168,14 @@ The files `/databases/NAME.sql` have what a site has written. **Load one only as
 ```sh
 sudo cat /tmp/shop/databases/shop.sql | mariadb --sandbox --binary-mode --skip-local-infile --user=shop --password shop
 ```
+
+The files `/databases/NAME.pgdump` are made by `pg_dump` in its format "custom", which `pg_restore` of PostgreSQL 19 or later reads. Load one only as the user of its own database as well, and never as `postgres`. First have an empty database with its user: on a server with the panel, create it on the tab **Databases** of the site. Each site reaches only its own PostgreSQL, so run this as the user of the site, for example over SSH, once you have copied the file there. It asks for the password of the database:
+
+```sh
+/usr/lib/postgresql/19/bin/pg_restore --no-owner --no-privileges --exit-on-error --host=127.0.0.1 --username=shop --dbname=shop shop.pgdump
+```
+
+If it stops with an error, the database has only a part. Delete it, and begin again with an empty one. If somebody has set something for good with `ALTER ROLE` or `ALTER DATABASE`, such as `search_path`, it is not in this file but in `site.json`, as `Settings` of the database.
 
 As long as the server works, you can look the key up there: `sudo cat /etc/simple-panel/backup/local.key` for the backups on the server and `/etc/simple-panel/backup/remote.key` for the remote ones. They differ only on a server that has taken over an older repository.
 

@@ -153,6 +153,7 @@ type server struct {
 	certbot func(sysruntest.Call) (sysrun.Result, error)
 	// mariadb does what the mariadb client does with the statements it gets.
 	mariadb func(statements string) (string, error)
+	maria   *mariaServer // if that is what answers
 	// mariadbDump does what mariadb-dump does.
 	mariadbDump func(args []string) (string, error)
 	// restic does what restic does in its sandbox.

@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 )
@@ -95,10 +97,21 @@ func (a *Agent) fetchAll(ctx context.Context, r *repository, snap snapshot, reco
 	}
 	for i := range record.Databases {
 		db := &record.Databases[i]
+		if db.Kind == api.PostgreSQL {
+			continue
+		}
 		p("Fetching the database " + db.Name.String())
 		if err := read(func(r *repository, snap snapshot) error { return a.fetchDatabase(ctx, r, snap, db, j) }); err != nil {
 			return fmt.Errorf("the database %s could not be restored: %w", db.Name, err)
 		}
+	}
+	dbs, err := a.loadDatabases()
+	if err != nil {
+		return err
+	}
+	// Also if the backup has none there: whatever somebody has left in the one of the site goes with every restore of databases.
+	if slices.ContainsFunc(record.Databases, func(db databaseRecord) bool { return db.Kind == api.PostgreSQL }) || j.EmptyRedis && dbs.hasPostgres(j.Site) {
+		return a.fetchPostgres(ctx, record, j, read, p)
 	}
 	return nil
 }
