@@ -351,6 +351,7 @@ $db->exec("CREATE TABLE IF NOT EXISTS visits (n int)"); $db->exec("INSERT INTO v
 		t.Errorf("a name that another site has: %v", err)
 	}
 
+	checkPostgresThroughSSH(t, ola, b, passwords["shopa"], passwords["shopb"])
 	checkPostgresIsHurt(t, a, b, passwords["shopa"], passwords["shopb"])
 	checkPostgresUpdate(t, a, b)
 	checkPostgresStops(t, a, b, passwords["shopb"])
@@ -408,6 +409,38 @@ $db->exec("CREATE TABLE IF NOT EXISTS visits (n int)"); $db->exec("INSERT INTO v
 	}
 	if err := os.WriteFile(rebootFile, nil, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// checkPostgresThroughSSH looks at what the tab Databases says under "Through SSH": a tunnel leads to the PostgreSQL of this site alone,
+// and a session can export and import.
+func checkPostgresThroughSSH(t *testing.T, ola visitorOf, b api.SiteSpec, ofA, ofB string) {
+	t.Helper()
+	through := func(port int, target, to, password string) string {
+		t.Helper()
+		defer ola.tunnel(port, target)()
+		cmd := exec.Command("/usr/sbin/ip", "netns", "exec", outside, psql, "-X", "-qAt", "-c", "SELECT current_user || ' at ' || current_setting('port')", fmt.Sprintf("host=127.0.0.1 port=%d connect_timeout=10 %s", port, to))
+		cmd.Env = append(os.Environ(), "PGPASSWORD="+password)
+		out, _ := cmd.CombinedOutput()
+		return strings.TrimSpace(string(out))
+	}
+	const own, other = "user=shopa dbname=shopa", "user=shopb dbname=shopb"
+	if got := through(5433, "127.0.0.1:5432", own, ofA); got != "shopa at "+postgresPort(t, ola.spec) {
+		t.Errorf("the database through a tunnel: %q", got)
+	}
+	if got := through(5434, "127.0.0.1:5432", other, ofB); !strings.Contains(got, "password authentication failed") {
+		t.Errorf("the database of another site through a tunnel: %q", got)
+	}
+	for i, target := range []string{"127.0.0.1:" + postgresPort(t, b), "127.0.0.1:" + postgresPort(t, ola.spec), serverIP + ":5432", "localhost:5432", "[::1]:5432"} {
+		if got := through(5440+i, target, other, ofB); !strings.Contains(got, "server closed the connection unexpectedly") {
+			t.Errorf("a tunnel to %s: %q", target, got)
+		}
+	}
+	command := "export PGPASSWORD=" + quoted(ofA) + "; pg_dump --clean --if-exists --no-owner -h 127.0.0.1 -U shopa shopa > dump.sql && " +
+		"psql -h 127.0.0.1 -U shopa -qc 'DROP TABLE visits; CREATE TABLE later (n int)' shopa && psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U shopa shopa < dump.sql >/dev/null && " +
+		"psql -h 127.0.0.1 -U shopa -Atc 'SELECT count(*) > 0 FROM visits' shopa; rm dump.sql"
+	if out, code := ola.run(command); code != 0 || strings.TrimSpace(out) != "t" {
+		t.Errorf("an export and an import in a session: %d %q", code, out)
 	}
 }
 

@@ -159,7 +159,7 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 	if err != nil || list.Databases[0].Remote == nil || list.Databases[0].Remote.Trouble != "" {
 		t.Errorf("the list: %+v, %v", list, err)
 	}
-	if outside, err := call[api.DBOutside](t, api.OpDBOutside, struct{}{}); err != nil || len(outside.Others) != 1 || outside.Others[0] != "admin@%" {
+	if outside, err := call[api.DBOutside](t, api.OpDBOutside, api.DBOutsideOf{Site: a.Domain}); err != nil || len(outside.Others) != 1 || outside.Others[0] != "admin@%" {
 		t.Errorf("accounts of others: %+v, %v", outside, err)
 	}
 	for statement, want := range map[string]string{
@@ -212,7 +212,8 @@ func TestDatabaseFromOtherAddresses(t *testing.T) {
 		}()
 		visitors = append(visitors, v)
 	}
-	eventually(t, "two are connected from the second address", func() bool { return sleeping() == "2" })
+	// MariaDB looks for the name of each address first, and there is no name server that answers.
+	within(t, 30*time.Second, "two are connected from the second address", func() bool { return sleeping() == "2" })
 	inside := exec.Command("/usr/bin/mariadb", "--no-defaults", "--host=127.0.0.1", "--user=a_b", "--execute=SELECT SLEEP(20)") // as a site does
 	inside.Env = append(os.Environ(), "MYSQL_PWD="+secrets["a_b"])
 	if err := inside.Start(); err != nil {
