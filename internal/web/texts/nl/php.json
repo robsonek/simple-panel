@@ -44,7 +44,7 @@
   "imagick": "Bewerkt afbeeldingen met ImageMagick. WordPress raadt het aan, maar doet hetzelfde met GD, dat er altijd is.",
   "ldap": "Raadpleegt een adreslijst van gebruikers, zoals Active Directory of OpenLDAP.",
   "mongodb": "Maakt verbinding met een MongoDB-server, die het paneel niet installeert.",
-  "pgsql": "Maakt verbinding met een PostgreSQL-server, ook via PDO. Het paneel installeert er geen.",
+  "pgsql": "Maakt verbinding met PostgreSQL, ook via PDO.",
   "soap": "Communiceert met webservices die SOAP gebruiken, zoals die van sommige webwinkels, vervoerders en overheden.",
   "available": "Beschikbaar",
   "begins_without": "Een nieuwe versie begint zonder de extensies die je aan een andere hebt toegevoegd.",

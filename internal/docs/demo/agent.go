@@ -182,6 +182,10 @@ func diskUsage(sites []store.Site) api.DiskUsage {
 			use.Parts[api.UseFiles], use.Grown = 84*megabyte, 0
 		}
 		for _, db := range databases(site.Spec).Databases {
+			if db.Kind == api.PostgreSQL {
+				use.Parts[api.UsePostgreSQL] = db.Size + 56*megabyte
+				continue
+			}
 			use.Parts[api.UseDatabases] += db.Size * 5 / 4
 		}
 		uses = append(uses, use)
@@ -221,6 +225,11 @@ func services(sites []store.Site) api.ServiceList {
 		}
 		list = append(list, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePHP, Site: &site.Spec.Domain}, State: api.ServiceRuns, Since: since})
 	}
+	for _, site := range sites {
+		if site.Spec.Domain.String() == blogSite { // which has a database there, see below
+			list = append(list, api.ServiceState{ServiceRef: api.ServiceRef{Name: api.ServicePostgreSQL, Site: &site.Spec.Domain}, State: api.ServiceRuns, Since: at(time.December, 12, 6, 31)})
+		}
+	}
 	return api.ServiceList{Services: list}
 }
 
@@ -241,7 +250,8 @@ func updates() api.UpdatesList {
 		Refreshed: at(time.December, 21, 6, 12), Tried: at(time.December, 21, 6, 12), Security: true,
 		Sources: []api.UpdateSource{
 			source(api.SourceNginx, "nginx.org"), source(api.SourceSury, "packages.sury.org"),
-			source(api.SourceMariaDB, "dlm.mariadb.com"), source(api.SourceRedis, "packages.redis.io"), source(api.SourcePanel, "robsonek.github.io"),
+			source(api.SourceMariaDB, "dlm.mariadb.com"), source(api.SourcePostgreSQL, "apt.postgresql.org"),
+			source(api.SourceRedis, "packages.redis.io"), source(api.SourcePanel, "robsonek.github.io"),
 		},
 		Last: &api.UpdatesRun{
 			Sources: []string{api.SourceMariaDB}, Began: at(time.December, 15, 7, 35), Ended: at(time.December, 15, 7, 36),
@@ -255,7 +265,7 @@ func installedPHP() api.PHPList {
 	return api.PHPList{
 		Versions: []ident.PHPVersion{must(ident.ParsePHPVersion("8.4")), must(ident.ParsePHPVersion("8.5"))},
 		Extensions: map[string][]string{
-			"8.4": slices.Sorted(slices.Values(append([]string{"imagick"}, usual...))),
+			"8.4": slices.Sorted(slices.Values(append([]string{"imagick", "pgsql"}, usual...))),
 			"8.5": usual,
 		},
 		Broken: []ident.PHPVersion{}, Outdated: map[string][]string{}, GhostscriptKnown: true,
@@ -335,10 +345,12 @@ func databases(spec api.SiteSpec) api.DBList {
 	db := must(ident.ParseDBName(strings.ReplaceAll(name, ".", "_")))
 	list := api.DBList{
 		Databases:   []api.Database{{Name: db, User: db, ID: "1", Passwords: 1, Size: size}},
-		Connections: 75, NextConnections: 75,
+		Connections: 75, NextConnections: 75, PostgresConnections: 97,
 	}
 	if name == blogSite {
 		list.Databases[0].Remote = &api.RemoteAccess{From: reachBlog, Passwords: 1}
+		other := must(ident.ParseDBName("stats"))
+		list.Databases = append(list.Databases, api.Database{Name: other, User: other, Kind: api.PostgreSQL, ID: "2", Passwords: 1, Size: 13_002_342})
 		list.Certificate = "a file that the demo does not have"
 	}
 	return list

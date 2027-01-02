@@ -18,14 +18,15 @@ type DiskUsageQuery struct {
 	Measure bool
 }
 
-// What takes space on a disk. The first four are parts of a site.
+// What takes space on a disk. The first five are parts of a site.
 const (
-	UseFiles     = "files"
-	UseLogs      = "logs"
-	UseRedis     = "redis"
-	UseDatabases = "databases"
-	UseBackups   = "backups" // of all sites, on this server
-	UseMariaDB   = "mariadb" // what it has besides the databases of the sites
+	UseFiles      = "files"
+	UseLogs       = "logs"
+	UseRedis      = "redis"
+	UseDatabases  = "databases"  // the files of those in MariaDB
+	UsePostgreSQL = "postgresql" // everything that the one of the site has, also if its databases are empty
+	UseBackups    = "backups"    // of all sites, on this server
+	UseMariaDB    = "mariadb"    // what it has besides the databases of the sites
 )
 
 // DiskUsage says what takes how much.

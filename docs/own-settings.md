@@ -10,6 +10,7 @@ The files of the panel itself are no place for them: it writes these again withi
 | nginx as a whole | `/etc/nginx/simple-panel.d/all/own.conf` | `sudo simple-panel nginx reload` |
 | PHP, for all sites with one version | `/etc/php/VERSION/fpm/conf.d/99-own.ini` for websites, and `/etc/php/VERSION/cli/conf.d/99-own.ini` for cron jobs, programs and SSH | Restart the PHP of the sites on the page **Server**, and programs on the tab **Programs** of their site |
 | MariaDB | `/etc/mysql/mariadb.conf.d/99-own.cnf` | Restart MariaDB on the page **Server** |
+| PostgreSQL, for all sites that have one | `/etc/simple-panel/postgresql/own.conf` | Restart the PostgreSQL of the sites on the page **Server** |
 | fail2ban | `/etc/fail2ban/jail.local` | Restart fail2ban on the page **Server** |
 | The SSH server | `/etc/ssh/sshd_config.d/50-own.conf` | `sudo sshd -t && sudo systemctl reload ssh` |
 | The kernel | `/etc/sysctl.d/99-own.conf` | `sudo sysctl --system` |
@@ -18,7 +19,7 @@ The files of the panel itself are no place for them: it writes these again withi
 | Logs of other programs | `/etc/logrotate.d/own` | With the next rotation |
 | Updates | `/etc/apt/apt.conf.d/99-own` | With the next run |
 
-If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB alone: the panel changes it itself. It keeps the databases from being reached from outside, or, once one has [direct access](databases.md#direct-access), the firewall does. Settings of the kernel that keep sites apart are turned on again.
+If the panel sets the same thing, its value counts for PHP, SSH and services: the limits of PHP are on the tab **PHP** of a site, and SSH takes the first value that it finds. For MariaDB, PostgreSQL, fail2ban, the kernel and updates, yours counts. So leave `bind-address` of MariaDB and `listen_addresses` of PostgreSQL alone: the panel looks after them itself. They keep the databases from being reached from outside, or, once one has [direct access](databases.md#direct-access), the firewall does. Settings of the kernel that keep sites apart are turned on again.
 
 ## Directives for nginx
 

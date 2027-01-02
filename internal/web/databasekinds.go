@@ -37,7 +37,7 @@ type kindView struct {
 func kindValue(kind api.DatabaseKind) string { return strings.ToLower(kind.String()) }
 
 func kindOfValue(value string) (kind api.DatabaseKind, ok bool) {
-	for _, kind := range []api.DatabaseKind{api.MariaDB} {
+	for _, kind := range []api.DatabaseKind{api.MariaDB, api.PostgreSQL} {
 		if kindValue(kind) == value {
 			return kind, true
 		}
@@ -49,13 +49,22 @@ func kindOfValue(value string) (kind api.DatabaseKind, ok bool) {
 func kindsOf(list api.DBList) []kindView {
 	kinds := []kindView{
 		{Kind: api.MariaDB, Connections: list.Connections, NextConnections: list.NextConnections},
+		{Kind: api.PostgreSQL, Connections: list.PostgresConnections, NextConnections: list.PostgresConnections},
 	}
 	for i := range kinds {
 		k := &kinds[i]
 		k.Has = slices.ContainsFunc(list.Databases, func(db api.Database) bool { return db.Kind == k.Kind })
-		k.Silent, k.Absent = list.Silent, slices.Contains(list.NotInstalled, k.Kind)
+		k.Silent, k.Absent = isSilent(list, k.Kind), slices.Contains(list.NotInstalled, k.Kind)
 	}
 	return kinds
+}
+
+// isSilent reports whether the server of a kind does not answer.
+func isSilent(list api.DBList, kind api.DatabaseKind) bool {
+	if kind == api.PostgreSQL {
+		return list.PostgresSilent
+	}
+	return list.Silent
 }
 
 func (k kindView) Value() string { return kindValue(k.Kind) }
@@ -64,12 +73,26 @@ func (k kindView) Value() string { return kindValue(k.Kind) }
 func (k kindView) Host() string { return hostOf(k.Kind) }
 func (k kindView) Port() string { return portOf(k.Kind) }
 
-func hostOf(api.DatabaseKind) string { return "localhost" }
-func portOf(api.DatabaseKind) string { return api.MariaDBPort }
+func hostOf(kind api.DatabaseKind) string {
+	if kind == api.PostgreSQL { // "localhost" can be ::1, where it does not listen
+		return "127.0.0.1"
+	}
+	return "localhost"
+}
+
+func portOf(kind api.DatabaseKind) string {
+	if kind == api.PostgreSQL {
+		return api.PostgreSQLPort
+	}
+	return api.MariaDBPort
+}
 
 // Hint says for whom the kind is, and what there is to know about its server.
 func (k kindView) Hint() texts.Text {
 	hint := []texts.Text{texts.Of("sites_databases.kind_mariadb")}
+	if k.Kind == api.PostgreSQL {
+		hint[0] = texts.Of("sites_databases.kind_postgresql")
+	}
 	switch {
 	case k.Installing != 0:
 		hint = append(hint, texts.Of("sites_databases.kind_installing", "job", fmt.Sprintf("/jobs/%d", k.Installing)))
@@ -119,9 +142,13 @@ func (s *server) fillInstallations(ctx context.Context, site store.Site, kinds [
 
 // installQuestion is what somebody reads before a server is installed. The sizes are in MB, as measured with a fresh one.
 func installQuestion(wanted api.DBCreate) texts.Text {
+	version, takes := apt.MariaDBLine, texts.Of("sites_databases.ask_mariadb_takes", "disk", texts.Count(400), "memory", texts.Count(200))
+	if wanted.Kind == api.PostgreSQL { // each site has one of its own, all from the same programs
+		version, takes = apt.PostgreSQLMajor, texts.Of("sites_databases.ask_postgresql_takes", "disk", texts.Count(120), "site_disk", texts.Count(40), "memory", texts.Count(20))
+	}
 	return texts.Lines(
-		texts.Of("sites_databases.ask_install", "server", wanted.Kind.String(), "version", apt.MariaDBLine),
-		texts.Of("sites_databases.ask_mariadb_takes", "disk", texts.Count(400), "memory", texts.Count(200)),
+		texts.Of("sites_databases.ask_install", "server", wanted.Kind.String(), "version", version),
+		takes,
 		texts.Of("sites_databases.ask_install_then", "name", wanted.Name))
 }
 
@@ -206,4 +233,18 @@ func (t *databasesTab) fromAddress(r *http.Request) {
 	if ok && nameErr == nil && userErr == nil {
 		t.Kind, t.Name, t.User, t.Filled = kind, name.String(), user.String(), true
 	}
+}
+
+// withoutPgsql returns the version of PHP of a site if that certainly cannot connect to PostgreSQL. It is advice, so nothing is said if
+// the agent does not know: the page PHP has that.
+func (s *server) withoutPgsql(ctx context.Context, site store.Site) string {
+	if site.Spec.PHP == nil {
+		return ""
+	}
+	list, err := callAgent[api.PHPList](ctx, s, api.OpPHPList, struct{}{})
+	version := site.Spec.PHP.Version.String()
+	if extensions, known := list.Extensions[version]; err != nil || !known || slices.Contains(extensions, "pgsql") {
+		return ""
+	}
+	return version
 }

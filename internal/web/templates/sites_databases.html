@@ -33,6 +33,7 @@
     {{if .Direct -}}
     <p{{if not .Job}} class="mb-0"{{end}}>{{text "sites_databases.direct_ssl"}}</p>
     {{with .Job}}<p class="mb-0">{{template "status-label" (args "Label" (text "sites_databases.direct_turned_on") "Class" "status-blue")}} <a href="/jobs/{{.}}">{{text "common.show_progress"}}</a></p>{{end}}
+    {{- else if eq .Kind.String "PostgreSQL"}}{{template "no-pgsql" $tab.NoPgsql}}
     {{- end}}
   </div>
 </section>
@@ -73,10 +74,11 @@
     <div class="below">
       <p>{{text "sites_databases.application_needs"}}</p>
       <dl class="facts facts-wide mb-2">
-        {{range $tab.Kinds}}{{if .Has}}<div><dt>{{.Kind}}</dt><dd class="copyable-codes">{{text "sites_databases.at_port_or_socket" "host" .Host "port" .Port "socket" "/run/mysqld/mysqld.sock"}}</dd></div>
+        {{range $tab.Kinds}}{{if .Has}}<div><dt>{{.Kind}}</dt><dd class="copyable-codes">{{if eq .Value "mariadb"}}{{text "sites_databases.at_port_or_socket" "host" .Host "port" .Port "socket" "/run/mysqld/mysqld.sock"}}{{else}}{{text "sites_databases.at_port" "host" .Host "port" .Port}}{{end}}</dd></div>
         {{end}}{{end -}}
       </dl>
       {{with $tab.Connections}}<p class="quiet mb-0">{{say .}}</p>{{end}}
+      {{if not (and $tab.Secret (not $tab.Secret.Direct) (eq $tab.Secret.Kind.String "PostgreSQL"))}}{{with $tab.NoPgsql}}<div class="mt-3">{{template "no-pgsql" .}}</div>{{end}}{{end}}
     </div>
     {{- else -}}
     <p class="mb-0">{{text "sites_databases.none"}}</p>
@@ -282,6 +284,11 @@ mariadb -u USER -p DATABASE &lt; dump.sql</pre>
     </div>
   </fieldset>
 </form>
+{{- end}}
+
+{{/* What PHP lacks for PostgreSQL. Argument: its version, or "" if it lacks nothing. */}}
+{{define "no-pgsql" -}}
+{{with .}}<p class="mb-0">{{text "sites_databases.no_pgsql" "version" . "php" (printf "/php#php-%s" .)}}</p>{{end}}
 {{- end}}
 
 {{/* One of the values that a program asks for, with a button that copies it. label, value, id for the button, and of, which

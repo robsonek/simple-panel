@@ -44,7 +44,7 @@
   "imagick": "Upravuje obrázky pomocí ImageMagick. WordPress ho doporučuje, ale totéž zvládne s GD, které je součástí každé verze.",
   "ldap": "Dotazuje se adresářové služby uživatelů, například Active Directory nebo OpenLDAP.",
   "mongodb": "Připojuje se k serveru MongoDB, který panel neinstaluje.",
-  "pgsql": "Připojuje se k serveru PostgreSQL, i přes PDO. Panel ho neinstaluje.",
+  "pgsql": "Připojuje se k PostgreSQL, i přes PDO.",
   "soap": "Komunikuje s webovými službami, které používají SOAP, například některých obchodů, dopravců a úřadů.",
   "available": "K dispozici",
   "begins_without": "Nová verze začíná bez rozšíření, která jste přidali k jiné verzi.",

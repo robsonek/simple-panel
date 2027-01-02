@@ -428,6 +428,11 @@ func TestWhatIsUnderWayIsNoAlarm(t *testing.T) {
 			p.updates.Busy, p.updates.Script = true, &api.PackageScript{Package: "nginx", Command: "dpkg", Since: p.time.Add(-time.Minute)}
 			p.services.Services[0].State, p.services.Services[0].Since = api.ServiceMissing, time.Time{}
 		}, 0},
+		"PostgreSQL of the site restarts": {ofPostgres(func(one *api.ServiceState) { one.State, one.Since = api.ServiceStarting, one.Since.Add(55*time.Minute) }), 0},
+		"PostgreSQL of the site while that is changed": {func(p *fullSitePanel) {
+			ofPostgres(func(one *api.ServiceState) { one.State = api.ServiceStopped })(p)
+			apply(p)
+		}, 0},
 		"all services restart": {func(p *fullSitePanel) {
 			for i := range p.services.Services {
 				p.services.Services[i].State, p.services.Services[i].Since = api.ServiceStarting, p.time.Add(-9*time.Minute)

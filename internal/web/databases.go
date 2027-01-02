@@ -30,7 +30,7 @@ func proposeDBName(domain ident.Domain, taken []string) string {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
 	}), "_")
 	// A digit at the start, or a name of the database server.
-	if _, err := ident.ParseDBName(shorten(base, ident.MaxDBName)); err != nil {
+	if name, err := ident.ParseDBName(shorten(base, ident.MaxDBName)); err != nil || api.PostgreSQL.CheckName(name) != nil {
 		base = "db_" + base
 	}
 	return freeName(base, taken)
@@ -58,7 +58,8 @@ type databasesTab struct {
 	CertificateLater bool             // see api.DBList
 	Kind             api.DatabaseKind // of the database to create, as the next two
 	Name, User       string
-	Filled           bool // somebody has chosen these three before, see fromAddress
+	Filled           bool   // somebody has chosen these three before, see fromAddress
+	NoPgsql          string // the version of PHP that cannot connect to PostgreSQL although the site has a database there, or ""
 	Errors           map[string]texts.Text
 	Secret           *dbSecret      // that was just made, shown this once
 	Deletable        []api.Database // without those of a deletion that waits
@@ -78,20 +79,21 @@ func (t databasesTab) NoKey() bool { return t.Way.NeedsKey && t.Way.Unknown == n
 // WayTrouble reports whether the tab SSH shows a problem, or a key that the server does not have.
 func (t databasesTab) WayTrouble() bool { return t.Way.Problem != "" || t.Way.Missing }
 
-// Usable returns the databases whose user can sign in, as far as MariaDB has answered. A deletion takes the user first, so one that has
-// not succeeded can have left the database without him, until he gets a new password.
+// Usable returns the databases whose user can sign in from other computers, as far as MariaDB has answered. Nobody gets to PostgreSQL
+// from there yet. A deletion takes the user first, so one that has not succeeded can have left the database without him, until he
+// gets a new password.
 func (t databasesTab) Usable() (rows []databaseRow) {
 	for _, row := range t.Rows {
-		if !row.Unfinished && !row.Missing && row.Deletion == 0 && row.NotFinished == 0 {
+		if row.Kind == api.MariaDB && !row.Unfinished && !row.Missing && row.Deletion == 0 && row.NotFinished == 0 {
 			rows = append(rows, row)
 		}
 	}
 	return rows
 }
 
-// ThroughSSH reports whether there is or can be something to reach through SSH.
+// ThroughSSH reports whether there is or can be something to reach through SSH, which only holds for MariaDB, see Usable.
 func (t databasesTab) ThroughSSH() bool {
-	return !slices.ContainsFunc(t.Kinds, func(k kindView) bool { return k.Absent })
+	return !slices.ContainsFunc(t.Kinds, func(k kindView) bool { return k.Kind == api.MariaDB && (k.Absent || !k.Has && len(t.Rows) > 0) })
 }
 
 // Adding reports whether the form for a new database is unfolded: if there is nothing else to do, or something about it to read.
@@ -101,12 +103,20 @@ func (t databasesTab) Adding() bool {
 
 // Connections says how many connections each user can have at once, or returns nil if there is none.
 func (t databasesTab) Connections() texts.Text {
+	each := map[api.DatabaseKind]int{}
 	for _, k := range t.Kinds {
 		if k.Has && k.Connections > 0 {
-			return texts.Of("sites_databases.connections", "n", k.Connections)
+			each[k.Kind] = k.Connections
 		}
 	}
-	return nil
+	mariadb, postgresql := each[api.MariaDB], each[api.PostgreSQL]
+	switch {
+	case len(each) == 0:
+		return nil
+	case len(each) == 2 && mariadb != postgresql:
+		return texts.Of("sites_databases.connections_each", "mariadb", texts.Count(int64(mariadb)), "postgresql", texts.Count(int64(postgresql)))
+	}
+	return texts.Of("sites_databases.connections", "n", max(mariadb, postgresql))
 }
 
 // Full reports whether the agent would refuse another database.
@@ -231,6 +241,9 @@ func (s *server) renderDatabases(w http.ResponseWriter, r *http.Request, status 
 	if err := s.fillInstallations(r.Context(), site, tab.Kinds); err != nil {
 		return err
 	}
+	if tab.Secret != nil && tab.Secret.Kind == api.PostgreSQL || slices.ContainsFunc(tab.Kinds, func(k kindView) bool { return k.Has && k.Kind == api.PostgreSQL }) {
+		tab.NoPgsql = s.withoutPgsql(r.Context(), site)
+	}
 	tab.Locked = s.lockReason(r.Context(), site)
 	keys, err := s.Store.SSHKeys(r.Context(), site.ID)
 	if err != nil {
@@ -303,6 +316,9 @@ func (s *server) createDatabase(w http.ResponseWriter, r *http.Request) error {
 	tab.Errors = map[string]texts.Text{}
 	parse := func(field, typed string) ident.DBName {
 		name, err := ident.ParseDBName(typed)
+		if err == nil {
+			err = kind.CheckName(name)
+		}
 		if err != nil {
 			tab.Errors[field] = ruleText(err)
 		}
@@ -409,7 +425,7 @@ func (s *server) prepareDatabasePassword(w http.ResponseWriter, r *http.Request)
 		texts.Of("sites_databases.ask_password", "user", user, "name", name, "site", domain),
 		texts.Of("sites_databases.ask_cut_off"),
 	}
-	if req.list.Silent {
+	if isSilent(req.list, req.db.Kind) {
 		lines = append(lines, texts.Of("sites_databases.ask_silent", "server", server))
 	}
 	return texts.Lines(lines...), true, nil

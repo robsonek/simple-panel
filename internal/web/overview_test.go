@@ -138,22 +138,32 @@ func troublesOfTabs() map[string]func(p *calmSite) {
 		"changed":                 func(p *calmSite) { p.state.Drift = []string{"php.log is missing"} },
 		"needs somebody":          func(p *calmSite) { p.state.Attention = "x" },
 		"databases, silent":       func(p *calmSite) { p.bases.Silent = true },
-		"databases, missing":      func(p *calmSite) { p.bases.Databases[0].Missing = true },
-		"databases, unfinished":   func(p *calmSite) { p.bases.Databases[0].Unfinished = true },
-		"redis, missing":          func(p *calmSite) { p.redis = nil },
-		"redis, other":            func(p *calmSite) { p.redis[0].MemoryMB, p.redis[0].LimitBytes = 64, 64<<20 },
-		"redis, only there":       func(p *calmSite) { p.redis = append(p.redis, running(secondRedis, 64, false, 1)) },
-		"cron, stopped":           func(p *calmSite) { p.cron.Problem = "cron does not run" },
-		"cron, failed":            func(p *calmSite) { p.cron.Jobs[0].Last.ExitCode = 3 },
-		"cron, no result":         func(p *calmSite) { p.cron.Jobs[0].Last.End = time.Time{} },
-		"cron, problem of a job":  func(p *calmSite) { p.cron.Jobs[0].Problem = "x" },
-		"cron, missed":            func(p *calmSite) { p.cron.Jobs[0].Missed = p.time.Add(-10 * time.Minute) },
-		"cron, not looked":        func(p *calmSite) { p.cron.Jobs[0].Looked = false },
-		"cron, due before":        func(p *calmSite) { p.cron.Jobs[0].Before = p.time.Add(-10 * time.Minute) },
-		"cron, left out":          func(p *calmSite) { p.cron.Jobs[0].Skipped = p.time },
-		"cron, changed":           func(p *calmSite) { p.cron.Drift = []string{"/etc/cron.d/x was changed"} },
-		"cron, shared":            func(p *calmSite) { p.cron.Shared = []string{"/etc/y was changed"} },
-		"cron, missing":           func(p *calmSite) { p.cron.Jobs = nil },
+		"PostgreSQL, silent": func(p *calmSite) {
+			p.bases.Databases, p.bases.PostgresSilent = append(p.bases.Databases, api.Database{Name: dbName("main"), User: dbName("main"), Kind: api.PostgreSQL, ID: "id-main", Size: -1}), true
+		},
+		"PostgreSQL, down": func(p *calmSite) {
+			ofPostgres(func(one *api.ServiceState) { one.State = api.ServiceFailed })(p.fullSitePanel)
+			p.bases.Databases, p.bases.PostgresSilent = append(p.bases.Databases, api.Database{Name: dbName("main"), User: dbName("main"), Kind: api.PostgreSQL, ID: "id-main", Size: -1}), true
+		},
+		"PostgreSQL, missing": func(p *calmSite) {
+			p.bases.Databases = append(p.bases.Databases, api.Database{Name: dbName("main"), User: dbName("main"), Kind: api.PostgreSQL, ID: "id-main", Size: -1, Missing: true})
+		},
+		"databases, missing":     func(p *calmSite) { p.bases.Databases[0].Missing = true },
+		"databases, unfinished":  func(p *calmSite) { p.bases.Databases[0].Unfinished = true },
+		"redis, missing":         func(p *calmSite) { p.redis = nil },
+		"redis, other":           func(p *calmSite) { p.redis[0].MemoryMB, p.redis[0].LimitBytes = 64, 64<<20 },
+		"redis, only there":      func(p *calmSite) { p.redis = append(p.redis, running(secondRedis, 64, false, 1)) },
+		"cron, stopped":          func(p *calmSite) { p.cron.Problem = "cron does not run" },
+		"cron, failed":           func(p *calmSite) { p.cron.Jobs[0].Last.ExitCode = 3 },
+		"cron, no result":        func(p *calmSite) { p.cron.Jobs[0].Last.End = time.Time{} },
+		"cron, problem of a job": func(p *calmSite) { p.cron.Jobs[0].Problem = "x" },
+		"cron, missed":           func(p *calmSite) { p.cron.Jobs[0].Missed = p.time.Add(-10 * time.Minute) },
+		"cron, not looked":       func(p *calmSite) { p.cron.Jobs[0].Looked = false },
+		"cron, due before":       func(p *calmSite) { p.cron.Jobs[0].Before = p.time.Add(-10 * time.Minute) },
+		"cron, left out":         func(p *calmSite) { p.cron.Jobs[0].Skipped = p.time },
+		"cron, changed":          func(p *calmSite) { p.cron.Drift = []string{"/etc/cron.d/x was changed"} },
+		"cron, shared":           func(p *calmSite) { p.cron.Shared = []string{"/etc/y was changed"} },
+		"cron, missing":          func(p *calmSite) { p.cron.Jobs = nil },
 		"cron, only there": func(p *calmSite) {
 			p.cron.Jobs = append(p.cron.Jobs, api.CronJobStatus{ID: 99, Schedule: "1 1 * * *", Command: "x", Enabled: true})
 		},

@@ -29,6 +29,7 @@
   "port_close": "Zavření portu {port} pro všechny",
   "port_close_to": "Zavření portu {port} pro {from}",
   "restart_php": "Restart PHP webu {site}",
+  "restart_postgresql": "Restart PostgreSQL webu {site}",
   "restart_service": "Restart služby {service}",
   "updates_look": "Vyhledání aktualizací",
   "updates_finish": "Dokončení instalace balíčků",

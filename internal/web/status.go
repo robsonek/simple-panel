@@ -365,7 +365,7 @@ func (f *siteFacts) describe(h *health) status.Site {
 		site.PHP = &status.PHP{Version: php.Version.String(), MemoryMB: php.MemoryMB, UploadMB: php.UploadMB, MaxSeconds: php.MaxExecSec, MaxInputVars: php.MaxInputVars, MaxRequests: php.MaxChildren}
 		if h.Services != nil {
 			for _, one := range h.Services.Services {
-				if one.Site != nil && *one.Site == spec.Domain {
+				if one.Name == api.ServicePHP && one.Site != nil && *one.Site == spec.Domain {
 					site.PHP.State = new(one.State)
 				}
 			}

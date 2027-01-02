@@ -46,7 +46,7 @@
   "next_files": "Zkopírujte soubory do `{dir}`, například přes SFTP.",
   "next_project": "Umístěte projekt do `{dir}` tak, aby tam byl soubor `artisan`.",
   "next_database": "Pokud web potřebuje databázi, [vytvořte ji](databases).",
-  "next_network": "Pokud používá něco dalšího na tomto serveru nebo v soukromé síti, například poštovní server na `127.0.0.1`, PostgreSQL nebo váš vlastní Redis, [povolte to](network). Do té doby tam dostane „Connection refused“ nebo „Could not connect to server“.",
+  "next_network": "Pokud používá něco dalšího na tomto serveru nebo v soukromé síti, například poštovní server na `127.0.0.1` nebo váš vlastní Redis, [povolte to](network). Do té doby tam dostane „Connection refused“ nebo „Could not connect to server“.",
   "step_by_step": "{name} krok za krokem",
   "new_tab": "na nové kartě",
   "can_go": "Pokud ho už nepotřebujete, smažte ho i z panelu. Můžete také začít znovu: pak se vytvoří nový a prázdný.",

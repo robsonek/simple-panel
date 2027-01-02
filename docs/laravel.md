@@ -239,7 +239,7 @@ simple-panel site reload
 
 - **500, or an empty page.** Look at `storage/logs/laravel.log` in the project, and at the tab **Logs**.
 - **404 or 403 from nginx.** The public directory of the site is empty, or the project is in another one. The tab **Overview** says which one it is.
-- **"Connection refused" or "Could not connect to server", with an address of this server or of a private network.** A new site does not reach other services there. The tab **Network** lists it under **Refused lately**, and you allow it there, see [If something is refused](sites.md#if-something-is-refused). For the mail server on this server, see [Mails](#mails). For PostgreSQL on this server, allow the port 5432 on the tab **Network**. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
+- **"Connection refused" or "Could not connect to server", with an address of this server or of a private network.** A new site does not reach other services there. The tab **Network** lists it under **Refused lately**, and you allow it there, see [If something is refused](sites.md#if-something-is-refused). For the mail server on this server, see [Mails](#mails). For a PostgreSQL that you have set up yourself, allow the port 5432 on the tab **Network**; a database of PostgreSQL on the tab **Databases** needs nothing. MariaDB, the Redis on the tab **Redis** and everything in the internet need nothing.
 - **Nobody gets a mail, and there is no error.** See [Mails](#mails).
 - **An upload is too large.** The limit is **Largest upload (MB)** on the tab **PHP**.
 - **A command says that a PHP extension is missing.** See [Extensions](php.md#extensions).

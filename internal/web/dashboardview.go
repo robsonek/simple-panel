@@ -139,12 +139,12 @@ func (s *server) dashboardOf(ctx context.Context, h *health, rules store.Firewal
 	})
 
 	view := dashboard{Hidden: hidden, HiddenLine: texts.Of("dashboard.hidden", "count", texts.Count(int64(len(hidden)))), Pending: h.updatesView(now), Unknown: h.Unchecked, Silent: h.silent()}
-	rows, _ := h.serviceRows()
+	rows, _, _ := h.serviceRows()
 	said := map[string]bool{}
 	for _, w := range h.Warnings {
 		many := h.alike(w)
 		if len(many) > 0 {
-			kind := w.Key + " " + w.Kind
+			kind := w.Key + " " + w.Kind + " " + ofService(w)
 			if said[kind] {
 				continue
 			}
@@ -250,7 +250,7 @@ func waitingRowOf(w warning, many []warning) waitingRow {
 func (h *health) alike(w warning) (all []warning) {
 	about := map[string]bool{}
 	for _, other := range h.Warnings {
-		if name := partOf(other); other.Key == w.Key && other.Kind == w.Kind && name != "" && partOf(w) != "" {
+		if name := partOf(other); other.Key == w.Key && other.Kind == w.Kind && ofService(other) == ofService(w) && name != "" && partOf(w) != "" {
 			all, about[name] = append(all, other), true
 		}
 	}
@@ -266,6 +266,14 @@ func partOf(w warning) string {
 		return w.Names[0]
 	}
 	return w.Site
+}
+
+// ofService is the service that a warning is about, if a site has more than one, or "".
+func ofService(w warning) string {
+	if strings.HasPrefix(w.Key, "service-") && w.Site != "" && len(w.Names) > 0 {
+		return w.Names[0]
+	}
+	return ""
 }
 
 func sameTroubleOf(many []warning) *sameTrouble {
@@ -295,7 +303,18 @@ func titleOfMany(key string, many []warning) texts.Text {
 			seen[name], n, sources = true, n+1, append(sources, sourceInWarning(name))
 		}
 	}
+	if ofService(many[0]) == api.ServicePostgreSQL {
+		key += " of PostgreSQL"
+	}
 	switch key {
+	case "service-down of PostgreSQL":
+		return texts.Of("server.postgresql_is_down", "n", n)
+	case "service-off of PostgreSQL", "service-disabled of PostgreSQL":
+		return texts.Of("dashboard.many_postgresql_off", "n", n)
+	case "service-missing of PostgreSQL":
+		return texts.Of("dashboard.many_postgresql_missing", "n", n)
+	case "service-old-program of PostgreSQL":
+		return texts.Of("dashboard.many_postgresql_old", "n", n)
 	case "updates-off":
 		return texts.Of("dashboard.many_updates_off", "names", sources)
 	case "repository", "repository-changed", "repository-key":

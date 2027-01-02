@@ -51,12 +51,14 @@
           {{template "copy" (args "id" "command-largest")}}
         </details>
       </li>
+      {{with .Databases -}}
       <li>
         <details class="fold">
           <summary>{{text "server_disk.room_databases"}}</summary>
-          <p class="mb-0">{{text "server_disk.room_databases_how"}}</p>
+          <p class="mb-0">{{say .}}</p>
         </details>
       </li>
+      {{end -}}
       <li>
         <details class="fold">
           <summary>{{text "server_disk.room_backups"}}</summary>

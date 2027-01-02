@@ -25,9 +25,10 @@ const (
 )
 
 // everyPart are the parts of a site.
-var everyPart = []string{api.UseFiles, api.UseDatabases, api.UseLogs, api.UseRedis}
+var everyPart = []string{api.UseFiles, api.UseDatabases, api.UsePostgreSQL, api.UseLogs, api.UseRedis}
 
-var partNames = map[string]texts.Text{api.UseFiles: texts.Of("server_disk.part_files"), api.UseDatabases: texts.Of("server_disk.part_databases"), api.UseLogs: texts.Of("server_disk.part_logs"), api.UseRedis: texts.Of("server_disk.part_redis")}
+var partNames = map[string]texts.Text{api.UseFiles: texts.Of("server_disk.part_files"), api.UseDatabases: texts.Verbatim(api.MariaDB.String()), api.UsePostgreSQL: texts.Verbatim(api.PostgreSQL.String()),
+	api.UseLogs: texts.Of("server_disk.part_logs"), api.UseRedis: texts.Of("server_disk.part_redis")}
 
 // opened reports whether somebody has opened or loaded a page. Only then the sizes are measured: an open page that asks
 // for a part of itself again would otherwise order the next measurement before all sites have had their turn.
@@ -108,7 +109,7 @@ func (h *health) diskOf(domain ident.Domain) *status.SiteDisk {
 		return nil
 	}
 	return &status.SiteDisk{Counted: u.Time.UTC().Truncate(time.Second), Bytes: u.Bytes(), AtLeast: u.Incomplete(),
-		FileBytes: u.Parts[api.UseFiles], DatabaseBytes: u.Parts[api.UseDatabases], LogBytes: u.Parts[api.UseLogs], RedisBytes: u.Parts[api.UseRedis]}
+		FileBytes: u.Parts[api.UseFiles], DatabaseBytes: u.Parts[api.UseDatabases] + u.Parts[api.UsePostgreSQL], LogBytes: u.Parts[api.UseLogs], RedisBytes: u.Parts[api.UseRedis]}
 }
 
 // siteSizes is what the list says about the size of each site.

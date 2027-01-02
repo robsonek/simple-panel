@@ -29,6 +29,7 @@
   "port_close": "Chiusura della porta {port} a tutti",
   "port_close_to": "Chiusura della porta {port} per {from}",
   "restart_php": "Riavvio del PHP del sito {site}",
+  "restart_postgresql": "Riavvio del PostgreSQL del sito {site}",
   "restart_service": "Riavvio del servizio {service}",
   "updates_look": "Ricerca di aggiornamenti",
   "updates_finish": "Completamento dell’installazione dei pacchetti",

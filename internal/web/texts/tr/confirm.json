@@ -45,6 +45,7 @@
   "do_enable_the_cron_job": "Cron görevini etkinleştir",
   "do_hide_the_warning": "Uyarıyı gizle",
   "do_install_mariadb": "MariaDB kur",
+  "do_install_postgresql": "PostgreSQL kur",
   "do_open_the_port": "Portu aç",
   "do_remove_php": "PHP’yi kaldır",
   "do_remove_redis": "Redis’i kaldır",

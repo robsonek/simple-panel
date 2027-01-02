@@ -297,6 +297,14 @@ func TestWordsForTheSameTroubleOfMany(t *testing.T) {
 			t.Errorf("%s: %q", key, texts.InEnglish(titleOfMany(key, many)))
 		}
 	}
+	// The PostgreSQL of one and the PHP of another one are not the same trouble.
+	for _, key := range []string{"service-down", "service-off", "service-disabled", "service-missing", "service-old-program"} {
+		of := func(site, service string) warning { return warning{Key: key, Site: site, Names: []string{service}} }
+		h := &health{Warnings: []warning{of("a.example", api.ServicePHP), of("b.example", api.ServicePostgreSQL), of("c.example", api.ServicePostgreSQL)}}
+		if many := h.alike(h.Warnings[1]); h.alike(h.Warnings[0]) != nil || len(many) != 2 || !strings.Contains(texts.InEnglish(titleOfMany(key, many)), "PostgreSQL of 2 sites") {
+			t.Errorf("%s: %+v", key, many)
+		}
+	}
 	if h := (&health{Warnings: []warning{{Key: "program-differs", Site: "a.example"}, {Key: "program-differs", Site: "a.example"}}}); h.alike(h.Warnings[0]) != nil {
 		t.Error("two troubles of one site are one")
 	}

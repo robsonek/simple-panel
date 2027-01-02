@@ -23,12 +23,15 @@
     "many": "O PHP de {n} de sites está desativado ou ficará assim depois do próximo reinício do servidor",
     "other": "O PHP de {n} sites está desativado ou ficará assim depois do próximo reinício do servidor"
   },
+  "many_postgresql_off": {"one": "O PostgreSQL de {n} site está desativado ou ficará assim depois do próximo reinício do servidor", "many": "O PostgreSQL de {n} de sites está desativado ou ficará assim depois do próximo reinício do servidor", "other": "O PostgreSQL de {n} sites está desativado ou ficará assim depois do próximo reinício do servidor"},
   "many_service_missing": {"one": "O PHP de {n} site não está instalado", "many": "O PHP de {n} de sites não está instalado", "other": "O PHP de {n} sites não está instalado"},
+  "many_postgresql_missing": {"one": "O PostgreSQL de {n} site não está instalado", "many": "O PostgreSQL de {n} de sites não está instalado", "other": "O PostgreSQL de {n} sites não está instalado"},
   "many_service_old": {
     "one": "O PHP de {n} site ainda executa o programa de antes de uma atualização",
     "many": "O PHP de {n} de sites ainda executa o programa de antes de uma atualização",
     "other": "O PHP de {n} sites ainda executa o programa de antes de uma atualização"
   },
+  "many_postgresql_old": {"one": "O PostgreSQL de {n} site ainda executa o programa de antes de uma atualização", "many": "O PostgreSQL de {n} de sites ainda executa o programa de antes de uma atualização", "other": "O PostgreSQL de {n} sites ainda executa o programa de antes de uma atualização"},
   "many_certificate_missing": {"one": "Falta o certificado de {n} site", "many": "Falta o certificado de {n} de sites", "other": "Falta o certificado de {n} sites"},
   "many_certificate_expired": {"one": "O certificado de {n} site expirou", "many": "Os certificados de {n} de sites expiraram", "other": "Os certificados de {n} sites expiraram"},
   "many_certificate_ends": {"one": "O certificado de {n} site expira em breve", "many": "Os certificados de {n} de sites expiram em breve", "other": "Os certificados de {n} sites expiram em breve"},

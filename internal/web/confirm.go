@@ -71,6 +71,7 @@ var actionTexts = map[string]texts.Text{
 	"Enable the cron job":                       texts.Of("confirm.do_enable_the_cron_job"),
 	"Hide the warning":                          texts.Of("confirm.do_hide_the_warning"),
 	"Install MariaDB":                           texts.Of("confirm.do_install_mariadb"),
+	"Install PostgreSQL":                        texts.Of("confirm.do_install_postgresql"),
 	"Open the port":                             texts.Of("confirm.do_open_the_port"),
 	"Remove PHP":                                texts.Of("confirm.do_remove_php"),
 	"Remove Redis":                              texts.Of("confirm.do_remove_redis"),
