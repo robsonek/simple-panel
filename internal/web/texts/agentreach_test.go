@@ -129,6 +129,12 @@ func (c *agentCode) refusals(t *testing.T, program string) (all []saying) {
 	}
 	for name, value := range c.vars { // errors that are always the same
 		if !strings.HasPrefix(name, "rpc.") {
+			if call, ok := value.(*ast.CallExpr); ok {
+				if i, ok := handsOn[c.print(call.Fun)]; ok {
+					pkg, _, _ := strings.Cut(name, ".")
+					all = append(all, saying{name, c.print(call.Args[i]), c.says(reading{pkg: pkg}, call.Args[i])})
+				}
+			}
 			continue
 		}
 		ast.Inspect(value, func(n ast.Node) bool {
