@@ -223,7 +223,7 @@ type ServerSettings struct {
 }
 
 // ServerVersions has the versions of what the sites run on, by its name: "debian", "kernel", which is the one that
-// runs, "nginx", "mariadb", "redis", and "php8.4" and the like. What is not installed is missing.
+// runs, "nginx", "mariadb", "postgresql", "redis", and "php8.4" and the like. What is not installed is missing.
 type ServerVersions struct{ Versions map[string]string }
 
 // NginxCheck says whether nginx could start again with its present files. The one that runs goes on
@@ -327,19 +327,20 @@ type ServiceList struct {
 // Names of sources of updates, in Update.Source. All other values are the host of a repository
 // that the panel does not know, or "" in SourceProblem if apt does not tell.
 const (
-	SourceSecurity = "security" // security updates of Debian
-	SourceDebian   = "debian"   // everything else from Debian
-	SourceSury     = "sury"
-	SourceNginx    = "nginx"
-	SourceMariaDB  = "mariadb"
-	SourceRedis    = "redis" // once a site has wanted an instance
-	SourcePanel    = "panel"
-	SourceOther    = "other"
+	SourceSecurity   = "security" // security updates of Debian
+	SourceDebian     = "debian"   // everything else from Debian
+	SourceSury       = "sury"
+	SourceNginx      = "nginx"
+	SourceMariaDB    = "mariadb"
+	SourceRedis      = "redis"      // once a site has wanted an instance
+	SourcePostgreSQL = "postgresql" // once somebody has wanted a database there
+	SourcePanel      = "panel"
+	SourceOther      = "other"
 )
 
 // ManualSources are those for which UpdatesMode can turn automatic updates off. Those of
 // Debian are not among them.
-var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourceRedis, SourcePanel}
+var ManualSources = []string{SourceSury, SourceNginx, SourceMariaDB, SourcePostgreSQL, SourceRedis, SourcePanel}
 
 // FileList is about the files of the panel that no single site has, such as the main
 // configuration of nginx.

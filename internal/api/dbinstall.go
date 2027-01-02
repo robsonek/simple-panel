@@ -13,4 +13,9 @@ type DBInstall struct {
 }
 
 // Source is where the updates of the server of this kind come from, in Update.Source.
-func (k DatabaseKind) Source() string { return SourceMariaDB }
+func (k DatabaseKind) Source() string {
+	if k == PostgreSQL {
+		return SourcePostgreSQL
+	}
+	return SourceMariaDB
+}

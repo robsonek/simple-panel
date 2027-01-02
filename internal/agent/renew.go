@@ -71,6 +71,8 @@ func partOf(path string) string {
 		return jailPart
 	case path == MariaDBConf || path == mariadbDropIn || path == MariaDBCertificate:
 		return api.MariaDB.String()
+	case path == createClusterConf:
+		return api.PostgreSQL.String()
 	case path == SwapPath:
 		return swapPart
 	case path == apt.AutomaticConf:

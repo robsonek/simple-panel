@@ -1195,6 +1195,7 @@ var updateSources = []struct{ name, title string }{
 	{api.SourceNginx, "nginx"},
 	{api.SourceSury, "PHP"},
 	{api.SourceMariaDB, "MariaDB"},
+	{api.SourcePostgreSQL, "PostgreSQL"},
 	{api.SourceRedis, "Redis"},
 	{api.SourcePanel, "this panel"},
 	{api.SourceOther, "other repositories"},

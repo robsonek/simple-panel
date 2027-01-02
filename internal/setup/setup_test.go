@@ -848,6 +848,9 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			return h.active("nginx.service") == "active" && strings.Contains(h.out.String(), "Warning: the package repository of Redis cannot be used")
 		})},
 
+		"somebody has wanted PostgreSQL": {func(h *host) { h.write(apt.PostgreSQL.Files()[0], "x\n") }, repaired(func(h *host) bool {
+			return strings.Contains(h.read(apt.AutomaticConf), "origin=apt.postgresql.org")
+		})},
 		"the repository of MariaDB is gone": {func(h *host) {
 			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
 		}, repaired(func(h *host) bool {
@@ -859,10 +862,13 @@ func TestLaterSetupRepairsWhatIsBroken(t *testing.T) {
 			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service", Packages: []string{"mariadb-server"}}}
 			h.packages["mariadb-server"] = "half-configured"
 		}, named("the package mariadb-server is not installed completely (half-configured)")},
-		"MariaDB cannot be brought back": {func(h *host) {
-			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
-			h.serverTrouble = errors.New("MariaDB is installed, but not ready")
-		}, named("MariaDB is installed, but not ready")},
+		"the packages of PostgreSQL are gone": {func(h *host) { // of which nothing runs for all sites
+			h.wantedServers = []agent.DatabaseServer{{Kind: api.PostgreSQL, Packages: []string{"postgresql-19"}}}
+		}, named("the package postgresql-19 is not installed completely")},
+		"PostgreSQL cannot be brought back": {func(h *host) {
+			h.wantedServers = []agent.DatabaseServer{{Kind: api.PostgreSQL}}
+			h.serverTrouble = errors.New("PostgreSQL is installed, but not ready")
+		}, named("PostgreSQL is installed, but not ready")},
 		"MariaDB does not answer": {func(h *host) {
 			h.wantedServers = []agent.DatabaseServer{{Kind: api.MariaDB, Unit: "mariadb.service"}}
 			h.serverSilent = errors.New("MariaDB does not answer")
@@ -1093,11 +1099,11 @@ func TestTheSetupInstallsNoDatabaseServer(t *testing.T) {
 	h.mustSetup(answers())
 	h.accounts = []string{"admin"}
 	h.mustSetup(answers())
-	if out := strings.ToLower(h.out.String()); strings.Contains(out, "mariadb") {
+	if out := strings.ToLower(h.out.String()); strings.Contains(out, "postgres") || strings.Contains(out, "mariadb") {
 		t.Errorf("it says:\n%s", h.out)
 	}
 	for _, line := range h.lines() {
-		if strings.Contains(line, "mariadb") {
+		if strings.Contains(line, "mariadb") || strings.Contains(line, "postgres") {
 			t.Errorf("it runs %q", line)
 		}
 	}

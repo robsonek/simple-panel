@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/ident"
@@ -61,18 +63,39 @@ const MaxSiteDatabases = 20
 // DatabaseKind is the server that a database is on. The zero value is MariaDB.
 type DatabaseKind string
 
-const MariaDB DatabaseKind = ""
+const (
+	MariaDB    DatabaseKind = ""
+	PostgreSQL DatabaseKind = "postgresql"
+)
 
-func (k DatabaseKind) String() string { return "MariaDB" }
+func (k DatabaseKind) String() string {
+	if k == PostgreSQL {
+		return "PostgreSQL"
+	}
+	return "MariaDB"
+}
 
 // UnmarshalText refuses a kind that there is not.
 func (k *DatabaseKind) UnmarshalText(text []byte) error {
 	switch kind := DatabaseKind(text); kind {
-	case MariaDB:
+	case MariaDB, PostgreSQL:
 		*k = kind
 		return nil
 	}
 	return fmt.Errorf("there is no kind of database %q", text)
+}
+
+// CheckName refuses a name that a server of this kind keeps for itself, for a database or a user. ident.DBName has
+// refused those of MariaDB already.
+func (k DatabaseKind) CheckName(name ident.DBName) error {
+	if k != PostgreSQL {
+		return nil
+	}
+	switch s := name.String(); {
+	case s == "postgres", s == "template0", s == "template1", s == "none", strings.HasPrefix(s, "pg_"):
+		return &ident.Invalid{What: "database name", Input: strconv.Quote(s), Reason: &ident.Broken{Rule: "this name is reserved by the database server"}}
+	}
+	return nil
 }
 
 // DBCreate asks for a database and the user that may use it.
@@ -80,6 +103,14 @@ type DBCreate struct {
 	Site       ident.Domain
 	Name, User ident.DBName
 	Kind       DatabaseKind `json:",omitempty"`
+}
+
+// Check returns what is wrong with it by itself, or nil.
+func (r DBCreate) Check() error {
+	if err := r.Kind.CheckName(r.Name); err != nil {
+		return err
+	}
+	return r.Kind.CheckName(r.User)
 }
 
 // DBReset names one password of one database of a site.
