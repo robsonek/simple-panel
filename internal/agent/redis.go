@@ -449,10 +449,10 @@ func (a *Agent) adaptRedis(ctx context.Context, user ident.SiteUser, uid int, wa
 	}
 	ready, err := a.startRedis(ctx, user.String(), wanted.Name, "start", patience)
 	if err == nil && !ready {
-		err = redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s is still reading its data, so it stays as it was. Save it again once it has all of it", wanted.Name), nil)}
+		err = instanceTrouble{rpc.Failed(fmt.Sprintf("Redis %s is still reading its data, so it stays as it was. Save it again once it has all of it", wanted.Name), nil)}
 	}
 	if err != nil {
-		if _, ok := errors.AsType[redisTrouble](err); ok && !changes {
+		if _, ok := errors.AsType[instanceTrouble](err); ok && !changes {
 			return undo, nil // it is started once more later, which says why it does not
 		}
 		return undo, err
@@ -579,27 +579,30 @@ func (a *Agent) dropOtherWay(ctx context.Context, c redisClient, user ident.Site
 	return a.dropData(limited, user.String(), instance.Name, c.cred, left)
 }
 
-// redisTrouble is the error if an instance does not start, or does not do as it is told, which a site can
-// bring about. The rest of the site works without it. Whoever has asked for just that gets the error.
-type redisTrouble struct{ reported *rpc.Error }
+// instanceTrouble is the error if an instance of Redis, or the PostgreSQL of a site, does not start, or does not do as
+// it is told, which a site can bring about. The rest of the site works without it. Whoever has asked for just that gets the error.
+type instanceTrouble struct{ reported *rpc.Error }
 
-func (e redisTrouble) Error() string { return e.reported.Error() }
-func (e redisTrouble) Unwrap() error { return e.reported }
+func (e instanceTrouble) Error() string { return e.reported.Error() }
+func (e instanceTrouble) Unwrap() error { return e.reported }
 
-// redisTroubleOf makes one of an error that is meant for the panel, and leaves others as they are.
-func redisTroubleOf(err error) error {
+// instanceTroubleOf makes one of an error that is meant for the panel, and leaves others as they are.
+func instanceTroubleOf(err error) error {
 	if reported, ok := errors.AsType[*rpc.Error](err); ok {
-		return redisTrouble{reported}
+		return instanceTrouble{reported}
 	}
 	return err
 }
 
-// startRedis has systemd start or restart an instance, and waits for as long as patience until it is ready.
+func (a *Agent) startRedis(ctx context.Context, user string, name ident.RedisName, verb string, patience time.Duration) (ready bool, err error) {
+	return a.startInstance(ctx, redisUnit(user, name)+".service", "Redis "+name.String(), verb, patience)
+}
+
+// startInstance has systemd start or restart an instance, and waits for as long as patience until it is ready.
 // If it is not by then, systemd goes on with it: it can have much data to read, and a site can make both the
 // end and the start take for ever. For one that is at that already, nobody waits here with changeLock, whose
 // holders have no more patience than redisPatience.
-func (a *Agent) startRedis(ctx context.Context, user string, name ident.RedisName, verb string, patience time.Duration) (ready bool, err error) {
-	unit := redisUnit(user, name) + ".service"
+func (a *Agent) startInstance(ctx context.Context, unit, called, verb string, patience time.Duration) (ready bool, err error) {
 	look := func() (state unitState, busy bool, err error) {
 		shown, err := a.showUnits(ctx, "Id,ActiveState,SubState,Job", []string{unit})
 		if err != nil {
@@ -622,7 +625,7 @@ func (a *Agent) startRedis(ctx context.Context, user string, name ident.RedisNam
 	case verb == "start" && starting:
 	default:
 		if err := a.systemctlWithin(ctx, checkLimit, verb, "--no-block", unit); err != nil && ctx.Err() == nil {
-			return false, redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s does not start: %s", name, complaintOr(err)), err)}
+			return false, instanceTrouble{rpc.Failed(fmt.Sprintf("%s does not start: %s", called, complaintOr(err)), err)}
 		} else if err != nil {
 			return false, err
 		}
@@ -636,7 +639,7 @@ func (a *Agent) startRedis(ctx context.Context, user string, name ident.RedisNam
 		case state.running():
 			return true, nil
 		case state.failing() || state.stopped():
-			return false, redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s does not start: %s", name, a.journal(ctx, unit, began)), nil)}
+			return false, instanceTrouble{rpc.Failed(fmt.Sprintf("%s does not start: %s", called, a.journal(ctx, unit, began)), nil)}
 		}
 		if time.Since(began) >= patience {
 			return false, nil
@@ -687,7 +690,7 @@ func (a *Agent) syncRedis(ctx context.Context, spec api.SiteSpec, uid int, insta
 	var trouble []error
 	for _, instance := range instances {
 		err := a.settleRedis(ctx, spec, uid, instance, work)
-		if _, ok := errors.AsType[redisTrouble](err); ok {
+		if _, ok := errors.AsType[instanceTrouble](err); ok {
 			trouble = append(trouble, err) // the other one can work nevertheless
 		} else if err != nil {
 			return err
@@ -722,7 +725,7 @@ func (a *Agent) settleRedis(ctx context.Context, spec api.SiteSpec, uid int, ins
 	fresh := err != nil
 	if !fresh && (work.asked || confDue || cut) {
 		if _, err := a.adaptRedis(ctx, spec.User, uid, instance, pass); err != nil {
-			return redisTroubleOf(err)
+			return instanceTroubleOf(err)
 		}
 	}
 	// Not before, because until here a refusal changes nothing.
@@ -753,7 +756,7 @@ func (a *Agent) settleRedis(ctx context.Context, spec api.SiteSpec, uid int, ins
 			if err := a.dropOtherWay(ctx, pass.client(a, spec.User, uid, name), spec.User, instance); ctx.Err() != nil {
 				return ctx.Err()
 			} else if err != nil {
-				return redisTrouble{rpc.Failed(fmt.Sprintf("Redis %s has its new settings, but still does some of what it did before. Save it again to try once more: %v", name, err), err)}
+				return instanceTrouble{rpc.Failed(fmt.Sprintf("Redis %s has its new settings, but still does some of what it did before. Save it again to try once more: %v", name, err), err)}
 			}
 		}
 		if cut || unitDue || !sameButOnTheFly(present, conf.data) && confDue {
@@ -797,7 +800,7 @@ func (a *Agent) recordRedis(user string, record redisRecord) error {
 // one is no reason to go without the rest of the site.
 func (a *Agent) followRedis(ctx context.Context, spec api.SiteSpec, uid int) error {
 	err := a.renewRedis(ctx, spec, uid, nil)
-	if trouble, ok := errors.AsType[redisTrouble](err); ok {
+	if trouble, ok := errors.AsType[instanceTrouble](err); ok {
 		slog.Error("the Redis of a site is not as it should be", "site", spec.Domain.String(), "error", err)
 		tell(ctx, "Warning: "+trouble.reported.Message)
 		return nil
@@ -805,7 +808,7 @@ func (a *Agent) followRedis(ctx context.Context, spec api.SiteSpec, uid int) err
 	return err
 }
 
-// renewRedis is followRedis for a caller who tries it again if there is redisTrouble.
+// renewRedis is followRedis for a caller who tries it again if there is instanceTrouble.
 func (a *Agent) renewRedis(ctx context.Context, spec api.SiteSpec, uid int, copied map[ident.RedisName]bool) error {
 	instances, gone, err := a.loadRedis(spec.User.String())
 	if err != nil {
@@ -1344,7 +1347,7 @@ func redisState(shown map[string]string, unit string) (state, problem string) {
 		return state, ""
 	case state == api.ServiceMissing:
 		return state, "It is not set up on the server. Save it again."
-	case state == api.ServiceStarting:
+	case state == api.ServiceStarting && shown["ActiveState"] != "deactivating":
 		return state, "It is reading its data and takes nothing yet."
 	case comes:
 		return api.ServiceStarting, "It is being restarted and takes nothing yet."

@@ -16,7 +16,7 @@ const (
 	clusterMarker     = "postgresql"
 )
 
-// postgresServer only brings programs, which are there once for all sites: nothing of them runs by itself.
+// postgresServer only brings programs, which are there once for all sites: nothing of them runs by itself, see postgres.go.
 func (a *Agent) postgresServer() databaseServer {
 	files := func() ([]file, error) { return []file{clusterFile()}, nil }
 	return databaseServer{

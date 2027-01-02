@@ -114,7 +114,7 @@ table inet simple_panel {
 		ip6 daddr { 64:ff9b::/104, 64:ff9b::a00:0/104, 64:ff9b::6440:0/106, 64:ff9b::7f00:0/104, 64:ff9b::a83f:8110/128, 64:ff9b::a9fe:0/112, 64:ff9b::ac10:0/108, 64:ff9b::c0a8:0/112, 64:ff9b::e000:0/99, 64:ff9b:1::/48, 2002:a00::/24, 2002:6440::/26, 2002:7f00::/24, 2002:a83f:8110::/48, 2002:a9fe::/32, 2002:ac10::/28, 2002:c0a8::/32 } goto rest
 		accept
 	}
-	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
+	# This server: the databases, the websites, names, the exceptions, and listeners of the site itself at ports that
 	# the kernel has chosen.
 	chain here {
 		ip daddr 127.0.0.1 tcp dport 3306 accept

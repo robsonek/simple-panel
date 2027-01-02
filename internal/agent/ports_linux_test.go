@@ -18,6 +18,12 @@ var ofSites = guarded{first: minUID, last: maxUID}
 // shown what the program has written there.
 func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64 {
 	t.Helper()
+	return verdictIn(t, program, 77, uid, shown)
+}
+
+// verdictIn is verdictOf for somebody in this group.
+func verdictIn(t *testing.T, program []bpfInsn, gid, uid uint32, shown []byte) uint64 {
+	t.Helper()
 	var r [11]uint64
 	stack := bytes.Repeat([]byte{0xff}, 512) // what is left of others
 	const context, bottom = 1 << 40, 1 << 41 // the addresses of shown and of the stack
@@ -48,7 +54,7 @@ func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64
 			answer := uint64(0)
 			switch insn.imm {
 			case 15:
-				answer = 77<<32 | uint64(uid) // 77 is the group
+				answer = uint64(gid)<<32 | uint64(uid)
 			case 113: // reads r2 bytes of the memory of the kernel, which is all in shown here
 				if from := int64(r[3]) - context; from < 0 || from+int64(r[2]) > int64(len(shown)) {
 					answer = 1<<64 - 14
@@ -65,6 +71,12 @@ func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64
 			*to += uint64(int64(insn.imm))
 		case 0x0f:
 			*to += from
+		case 0x77:
+			*to >>= insn.imm
+		case 0xdc:
+			two := make([]byte, 2)
+			binary.NativeEndian.PutUint16(two, uint16(*to))
+			*to = uint64(binary.BigEndian.Uint16(two))
 		case 0x18:
 			if insn.regs>>4 != 1 || program[pc+1] != (bpfInsn{}) {
 				t.Fatal("takes no map there")
@@ -89,6 +101,8 @@ func verdictOf(t *testing.T, program []bpfInsn, uid uint32, shown []byte) uint64
 			jump = *to == uint64(int64(insn.imm))
 		case 0x55:
 			jump = *to != uint64(int64(insn.imm))
+		case 0x5d:
+			jump = *to != from
 		case 0x95:
 			if failed != 0 && r[0] == 0 {
 				return uint64(-failed) // the error, in the place of the usual one
@@ -147,6 +161,33 @@ func TestWhichPortsASiteCanHave(t *testing.T) {
 			if got > 1 || got == 1 != want || got == 1 && binary.NativeEndian.Uint32(call[32:]) != 0 {
 				t.Errorf("option %v for user %d: %d, length %d", option, uid, got, binary.NativeEndian.Uint32(call[32:]))
 			}
+		}
+	}
+}
+
+// The PostgreSQL of a site can have the port with the number of the site, and nobody else can, not even another program of it.
+func TestWhichPortPostgresCanHave(t *testing.T) {
+	const tcp, udp = 6, 17
+	for _, tt := range []struct {
+		gid, uid, port, protocol uint32
+		allowed                  bool
+	}{
+		{postgresID, minUID + 1, minUID + 1, tcp, true},
+		{postgresID, maxUID - 1, maxUID - 1, tcp, true},
+		{postgresID, minUID + 1, 0, tcp, true},
+		{postgresID, minUID + 1, minUID + 1, udp, false},
+		{postgresID, minUID + 1, minUID + 2, tcp, false},
+		{postgresID, minUID + 1, 5432, tcp, false},
+		{minUID + 1, minUID + 1, minUID + 1, tcp, false},
+		{0, minUID + 1, minUID + 1, tcp, false},
+	} {
+		address := make([]byte, 64) // struct bpf_sock_addr
+		port := make([]byte, 4)
+		binary.BigEndian.PutUint16(port, uint16(tt.port))
+		copy(address[24:], port)
+		binary.NativeEndian.PutUint32(address[36:], tt.protocol)
+		if got := verdictIn(t, portGuard(ofSites), tt.gid, tt.uid, address); got > 1 || got == 1 != tt.allowed {
+			t.Errorf("%+v: %d", tt, got)
 		}
 	}
 }

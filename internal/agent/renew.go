@@ -90,6 +90,8 @@ type renewal struct {
 	Problems []partProblem
 	// Sites that could not be brought up to date.
 	Sites map[ident.Domain]string
+	// Later: a site was left alone because something is at work on it, which is no trouble.
+	Later bool
 	// Broken: it has ended in the middle, so nobody knows about the rest.
 	Broken bool
 }
@@ -181,7 +183,7 @@ func (a *Agent) RenewFilesAnd(ctx context.Context, server func()) (done bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.renewal = r
-	return len(r.Problems)+len(r.Sites) == 0 && firewall == nil
+	return len(r.Problems)+len(r.Sites) == 0 && firewall == nil && !r.Later
 }
 
 // renewServer writes the files that no single site has.
@@ -442,7 +444,9 @@ func (a *Agent) renewSites(ctx context.Context, r *renewal) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := a.renewSite(ctx, domain); err != nil && ctx.Err() == nil {
+		if err := a.renewSite(ctx, domain); errors.Is(err, errSiteAtWork) {
+			r.Later = true
+		} else if err != nil && ctx.Err() == nil {
 			slog.Error("the files of a site could not be written", "site", domain.String(), "error", err)
 			r.Sites[domain] = plain(err)
 		}
@@ -502,8 +506,22 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 		// The rest of the site does not wait for that. But the marker stays, so it is tried again: by the
 		// files alone nobody would know that an instance has not read them.
 		trouble := a.renewRedis(ctx, spec, uid, copied)
-		if _, ok := errors.AsType[redisTrouble](trouble); trouble != nil && !ok {
+		if _, ok := errors.AsType[instanceTrouble](trouble); trouble != nil && !ok {
 			return trouble
+		}
+		var later error
+		if copied == nil { // turnSite has the lock of the site itself
+			later = a.laterPostgres(spec, uid)
+		}
+		if later == nil {
+			if err := a.renewPostgres(ctx, spec, uid); err != nil {
+				if _, ok := errors.AsType[instanceTrouble](err); !ok {
+					return err
+				}
+				trouble = errors.Join(trouble, err)
+			}
+		} else if !errors.Is(later, errSiteAtWork) {
+			return later
 		}
 		if err := a.followCron(ctx, spec, uid); err != nil {
 			return err
@@ -517,6 +535,9 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 		if trouble != nil {
 			return trouble
 		}
+		if later != nil {
+			return later
+		}
 		slog.Info("a site has the files of this version now", "site", domain.String())
 		return nil
 	})
@@ -525,7 +546,7 @@ func (a *Agent) renewSiteWith(ctx context.Context, domain ident.Domain, copied m
 // renewMarker is that of a site whose files are being written again.
 func renewMarker(domain ident.Domain) string { return "renew:" + domain.String() }
 
-// staleSite reports whether a site has a file that has to be written again, or an instance of Redis or a
+// staleSite reports whether a site has a file that has to be written again, or an instance of Redis, a PostgreSQL or a
 // program whose last change was cut off or has failed, whoever has made that.
 func (a *Agent) staleSite(domain ident.Domain) (due bool, err error) {
 	mine, err := a.unfinished(renewMarker(domain))
@@ -546,6 +567,9 @@ func (a *Agent) staleSite(domain ident.Domain) (due bool, err error) {
 		if kind, err := a.unfinished(redisMarker(spec.User.String(), name)); err != nil || kind != "" {
 			return err == nil, err
 		}
+	}
+	if kind, err := a.unfinished(postgresMarker(spec.User.String())); err != nil || kind != "" {
+		return err == nil, err
 	}
 	programs, gone, err := a.loadPrograms(spec.User.String())
 	if err != nil || len(gone) > 0 {
@@ -615,6 +639,11 @@ func (a *Agent) templateFiles(spec api.SiteSpec) ([]file, error) {
 		return nil, err
 	}
 	files = append(files, redisFilesOf(spec, acct.UID, instances)...)
+	if has, err := a.hasPostgres(spec); err != nil {
+		return nil, err
+	} else if has {
+		files = append(files, a.postgresFiles(spec, acct.UID)...)
+	}
 	files = append(files, programFilesOf(spec, programs)...)
 	files = append(files, statusFiles(spec)...)
 	jobs, err := a.loadCronJobs(spec.User.String())

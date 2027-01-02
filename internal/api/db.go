@@ -140,6 +140,9 @@ type DBOutside struct {
 // MariaDBPort is where MariaDB listens. Who reaches it from outside is only a matter of the databases, and of no other rule of the panel.
 const MariaDBPort = "3306"
 
+// PostgreSQLPort is where PostgreSQL listens, for programs on this server.
+const PostgreSQLPort = "5432"
+
 // MaxRemoteAddresses is how many addresses and networks a database can be open to. Each is a rule of the firewall.
 const MaxRemoteAddresses = 32
 
@@ -179,8 +182,13 @@ type DBList struct {
 	Certificate string
 	// CertificateLater: MariaDB was started without any, so it shows the one of the panel only after its next start.
 	CertificateLater bool
+	// PostgresSilent: PostgreSQL does not answer, so Size and Missing of its databases are not known. It is only asked if the site has any.
+	PostgresSilent bool
 	// NotInstalled are the kinds whose server does not come before somebody wants the first database of it.
 	NotInstalled []DatabaseKind
+	// PostgresConnections is how many connections all users of the site together can have to its PostgreSQL. They do not get fewer
+	// with another database.
+	PostgresConnections int
 	// Connections is how many connections each user of the databases of MariaDB can have at once, and
 	// NextConnections how many each could have if there was one more of them.
 	Connections, NextConnections int

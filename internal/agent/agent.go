@@ -172,6 +172,8 @@ type Agent struct {
 
 	unguarded error // why GuardSites has failed
 
+	postgresFailed map[string]string // why the last attempt to make the data of one has failed, by the user of the site
+
 	ofUnit       []api.Unguarded // see KeepGuards
 	strangerSaid int             // the process that is in the log already, see keepNames
 

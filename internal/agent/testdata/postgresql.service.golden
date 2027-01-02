@@ -1,0 +1,109 @@
+# Managed by simple-panel; changes are overwritten.
+#
+# The PostgreSQL of one site. It runs as the user of the site, so whoever gets control of it is no further than with the
+# PHP of the site, and needs even less: no program but PostgreSQL, no file but its data, and no port but its own.
+[Unit]
+Description=PostgreSQL for general.test
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=sp_general_test_b472a5
+# Nothing else of any site has this group. It lets the kernel tell PostgreSQL from the other programs of the site, which can
+# choose no port. It gives no right to any file but the configuration.
+Group=simple-panel-db
+# Shared with the PHP and the cron jobs of the site, whose limits hold for all of them together.
+Slice=sp-site-sp_general_test_b472a5.slice
+ExecStart=/usr/lib/postgresql/19/bin/postgres -D /var/lib/simple-panel/postgresql/sp_general_test_b472a5 -c config_file=/etc/simple-panel/postgresql/sp_general_test_b472a5.conf
+# It throws everybody out, writes what it has, and has ended when this returns. A signal alone is not enough: because of
+# PrivatePIDs systemd often does not take PostgreSQL for its child, and then kills it right after the signal. With "+" this
+# sees its number, and is no program that the site can have changed. What it has confirmed is safe also if it has to be
+# killed, with all others, whose first process it is: the next start goes on from there, for as long as that takes. A process
+# that does not react must not hold up a restart of the server.
+ExecStop=-+/bin/sh -c 'kill -INT "$$MAINPID" && { /usr/bin/timeout 25 /usr/bin/tail --sleep-interval=0.1 --pid="$$MAINPID" --follow /dev/null || kill -KILL "$$MAINPID"; }'
+KillMode=mixed
+KillSignal=SIGINT
+TimeoutStopSec=30s
+TimeoutStartSec=infinity
+UMask=0077
+# The site can end it. The pauses, which get longer, keep that from being work for the whole system.
+Restart=always
+RestartSec=1s
+RestartSteps=6
+RestartMaxDelaySec=1min
+# For each process, without the memory that all of them share: a query that wants more ends with "out of memory", and the
+# others go on. If all of them together want too much, the kernel ends one, and PostgreSQL has everybody connect again. It
+# has to go on by itself then.
+LimitDATA=384M
+MemoryMax=50%
+OOMPolicy=continue
+OOMScoreAdjust=500
+LimitNOFILE=16384
+# Each connection that it refuses can be a line.
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=50
+SocketBindDeny=1-65535
+SocketBindAllow=ipv4:tcp:20001
+NoNewPrivileges=yes
+ProtectSystem=strict
+# Not StateDirectory: if the data are on a disk that is not there, that would make an empty directory in their place.
+ReadWritePaths=/var/lib/simple-panel/postgresql/sp_general_test_b472a5
+ProtectHome=yes
+InaccessiblePaths=-/var/www
+PrivateTmp=yes
+PrivateDevices=yes
+# Shared memory and message queues belong to no directory at all, and what is in the
+# others is usually readable for everybody.
+PrivateIPC=yes
+TemporaryFileSystem=/dev/shm:mode=1777,noexec /run/lock:mode=1777,noexec
+# Only its own processes are visible. The agent runs programs as the user of the site
+# outside of this sandbox, and through /proc one could see all that they see. systemd
+# would still show the processes of others, with their arguments, over the system bus.
+PrivatePIDs=yes
+ProtectProc=invisible
+InaccessiblePaths=-/run/dbus
+# Services of systemd answer everybody here as well: with the name and the kernel of the server
+# and the records of its users, and some would do things if a policy lets them. ssh-unix-local
+# leads to the SSH server without an address, for which its rules about addresses do not hold.
+# 127.0.0.1 leads there too, which only a rule of the firewall for the users of sites could
+# close. The names of hosts and the journal, which are next to these, stay. A socket that systemd
+# makes anew, for example after its upgrade, is visible until PHP starts again. That is no harm:
+# it only tells what is no secret, and refuses the rest. To hide /run/systemd as a whole would take
+# the names of hosts away from what runs if systemd-resolved is installed later. ssh-session.sh
+# has the same list.
+InaccessiblePaths=-/run/ssh-unix-local -/run/systemd/userdb -/run/systemd/machine -/run/systemd/oom
+InaccessiblePaths=-/run/systemd/io.systemd.Credentials -/run/systemd/io.systemd.Hostname
+InaccessiblePaths=-/run/systemd/io.systemd.Import -/run/systemd/io.systemd.ManagedOOM
+InaccessiblePaths=-/run/systemd/io.systemd.MountFileSystem -/run/systemd/io.systemd.NamespaceResource
+InaccessiblePaths=-/run/systemd/io.systemd.PCRExtend -/run/systemd/io.systemd.PCRLock
+InaccessiblePaths=-/run/systemd/io.systemd.sysext -/run/systemd/netif/io.systemd.Network
+RestrictSUIDSGID=yes
+# Most ways to become root through a mistake in the kernel begin with a user namespace or an unusual
+# kind of socket. An interface of 32 bits would get around one of the rules about ports. For SSH
+# sessions see filter.go.
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+CapabilityBoundingSet=
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# The last ones make sockets that RestrictAddressFamilies does not see.
+SystemCallFilter=~@privileged @resources io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+# In /run some packages have directories for everybody, and what is there is in the memory of the server.
+ReadOnlyPaths=/run
+# Its superuser can have it start programs, and the site can be him. None but those of PostgreSQL can run here.
+NoExecPaths=/ /var/lib/simple-panel/postgresql/sp_general_test_b472a5 /tmp /var/tmp
+ExecPaths=/usr/lib/postgresql/19 -/usr/lib/aarch64-linux-gnu -/usr/lib/x86_64-linux-gnu
+
+[Install]
+WantedBy=multi-user.target

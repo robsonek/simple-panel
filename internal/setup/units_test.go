@@ -33,7 +33,7 @@ const aboutNetwork = "it is one of several that can bring up the network: the ag
 // ofASite are the templates of units that belong to one site. The panel turns them on and off with the site, and "Apply the settings
 // again" brings them back.
 var ofASite = []string{
-	"cron.service", "fpm.service", "fpm.socket", "program.service", "redis.service", "reload.service", "reload.socket",
+	"cron.service", "fpm.service", "fpm.socket", "postgresql.service", "postgresql.slice", "program.service", "redis.service", "reload.service", "reload.socket",
 	"site.slice", "status.service", "status.socket", "user.slice",
 }
 

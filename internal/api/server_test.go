@@ -21,10 +21,12 @@ func TestWhichServicesCanBeRestarted(t *testing.T) {
 			t.Errorf("%s of a site: no error", name)
 		}
 	}
-	if err := (ServiceRef{Name: ServicePHP, Site: &site}).Check(); err != nil {
-		t.Error(err)
+	for _, name := range []string{ServicePHP, ServicePostgreSQL} {
+		if err := (ServiceRef{Name: name, Site: &site}).Check(); err != nil {
+			t.Error(err)
+		}
 	}
-	for _, name := range []string{ServicePHP, "", "ssh", "sshd", "ufw", "simple-panel", "nginx.service", "--all"} {
+	for _, name := range []string{ServicePHP, ServicePostgreSQL, "", "ssh", "sshd", "ufw", "simple-panel", "nginx.service", "--all"} {
 		if err := (ServiceRef{Name: name}).Check(); err == nil {
 			t.Errorf("%q: no error", name)
 		}

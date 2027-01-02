@@ -73,6 +73,15 @@ table inet simple_panel {
 	set targets6 {
 		type uid . ipv6_addr . inet_service
 	}
+{{- if .Postgres}}
+	# Each site that has a PostgreSQL of its own, with the port of that, which is among its ports above as well.
+	map postgresql {
+		type uid : inet_service
+	}
+	chain lead {
+		type nat hook output priority dstnat; policy accept;
+	}
+{{- end}}
 	chain output {
 		type filter hook output priority filter; policy accept;
 	}
@@ -93,7 +102,16 @@ flush set inet simple_panel netports4
 flush set inet simple_panel netports6
 flush set inet simple_panel targets4
 flush set inet simple_panel targets6
+{{- if .Postgres}}
+flush map inet simple_panel postgresql
+{{- end}}
 table inet simple_panel {
+{{- if .Postgres}}
+	# 127.0.0.1:{{.Postgres}} is for each site its own PostgreSQL. For one without, it is a port like any other, see below.
+	chain lead {
+		ip daddr 127.0.0.1 tcp dport {{.Postgres}} redirect to :meta skuid map @postgresql
+	}
+{{- end}}
 	chain output {
 		# Also a number of the range that belongs to nobody, such as that of a site that is only being created or deleted.
 		meta skuid {{.FirstUID}}-{{.LastUID}} goto site
@@ -114,7 +132,7 @@ table inet simple_panel {
 		ip6 daddr { {{.Translated}} } goto rest
 		accept
 	}
-	# This server: the database, the websites, names, the exceptions, and listeners of the site itself at ports that
+	# This server: the databases, the websites, names, the exceptions, and listeners of the site itself at ports that
 	# the kernel has chosen.
 	chain here {
 {{- if .MariaDB}}
@@ -176,6 +194,10 @@ table inet simple_panel {
 add element inet simple_panel started { 1 }
 {{- range .Sites}}
 add element inet simple_panel own { {{.UID}} . {{.UID}} } # {{index $.Names .UID}}
+{{- if .Postgres}}
+add element inet simple_panel postgresql { {{.UID}} : {{.Postgres}} }
+add element inet simple_panel ports { {{.UID}} . {{.Postgres}} }
+{{- end}}
 {{- range .Ports}}
 add element inet simple_panel ports { {{.UID}} . {{.Port}} }
 {{- end}}

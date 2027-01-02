@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/robsonek/simple-panel/internal/api"
 	"github.com/robsonek/simple-panel/internal/apt"
+	"github.com/robsonek/simple-panel/internal/ident"
 	"github.com/robsonek/simple-panel/internal/rpc"
 	"github.com/robsonek/simple-panel/internal/sysrun"
 )
@@ -23,7 +25,7 @@ const (
 // serviceUnit is a service of the server by its name in api.ServiceRef.
 type serviceUnit struct{ name, unit string }
 
-// serviceUnits are the services that the panel can restart, besides the PHP of sites. SSH and
+// serviceUnits are the services that the panel can restart, besides the PHP and the PostgreSQL of sites. SSH and
 // the firewall are missing on purpose: whoever has got into the panel must not be able to cut
 // off the owner, and a restart that fails would do the same.
 func (a *Agent) serviceUnits() ([]serviceUnit, error) {
@@ -54,6 +56,10 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 	for _, s := range services {
 		add(s.unit, api.ServiceRef{Name: s.name})
 	}
+	if _, err := a.loadDatabases(); err != nil { // the list could lack a PostgreSQL whose unit is gone
+		return list, err
+	}
+	hasPostgres := a.whoHasPostgres()
 	if ok, err := a.exists(specDir); err != nil {
 		return list, err
 	} else if ok {
@@ -61,7 +67,14 @@ func (a *Agent) listServices(ctx context.Context, _ struct{}, _ rpc.Progress) (a
 			if runsPHP(spec) {
 				add(fpmUnit(spec.User.String())+".service", api.ServiceRef{Name: api.ServicePHP, Site: &spec.Domain})
 			}
+			has, unknown := hasPostgres(spec)
+			if err = errors.Join(err, unknown); has {
+				add(postgresUnit(spec.User.String()), api.ServiceRef{Name: api.ServicePostgreSQL, Site: &spec.Domain})
+			}
 		}); err != nil {
+			return list, err
+		}
+		if err != nil {
 			return list, err
 		}
 	}
@@ -136,7 +149,7 @@ func serviceState(unit map[string]string) (state string, since time.Time) {
 		return api.ServiceRuns, since
 	case u.failing():
 		return api.ServiceFailed, since
-	case u.active == "activating":
+	case u.active == "activating", u.active == "deactivating": // as a restart begins. If it stays away, the next look says so
 		return api.ServiceStarting, since
 	case off:
 		return api.ServiceOff, since
@@ -157,6 +170,8 @@ func (a *Agent) restartService(ctx context.Context, req api.ServiceRef, p rpc.Pr
 		return exclusively(a, a.restartSitePHP)(ctx, api.SiteRef{Domain: *req.Site}, p)
 	case api.ServiceMariaDB:
 		return struct{}{}, a.restartServer(ctx, a.mariadbServer(), p)
+	case api.ServicePostgreSQL:
+		return struct{}{}, a.restartSitePostgres(ctx, *req.Site, p)
 	case api.ServiceFail2ban:
 		p("Testing the configuration of fail2ban")
 		if err := a.testCommand(ctx, fail2banClient, "--test"); err != nil {
@@ -211,6 +226,34 @@ func (a *Agent) restartSitePHP(ctx context.Context, ref api.SiteRef, p rpc.Progr
 	return struct{}{}, a.restartUnit(ctx, fpmUnit(spec.User.String())+".service", restartLimit, p)
 }
 
+// restartSitePostgres does not take changeLock: the site decides how long that takes.
+func (a *Agent) restartSitePostgres(ctx context.Context, domain ident.Domain, p rpc.Progress) error {
+	spec, _, err := a.changingSite(ctx, domain)
+	if err != nil {
+		return err
+	}
+	unit, name := postgresUnit(spec.User.String()), "PostgreSQL of "+spec.Name().String()
+	if there, err := a.exists(filepath.Join(unitDir, unit)); err != nil {
+		return err
+	} else if !there {
+		return rpc.Conflict(name + " is not there: it comes with the first database of the site there, and goes with the last one")
+	}
+	if there, err := a.hasPostgresData(spec.User.String()); err != nil {
+		return err
+	} else if !there {
+		return lostPostgres(spec.Name().String(), spec.User.String())
+	}
+	p("Testing the configuration of PostgreSQL")
+	release, busy, err := a.postgresTurn(ctx, unit)
+	if err != nil {
+		return rpc.Failed(name+" was not restarted and goes on as before, because it would not start again: "+why(err), err)
+	} else if busy {
+		return rpc.Conflict(name + " was not restarted, because a backup, a restore or a change of the site is at work. Try again once that has ended")
+	}
+	defer release()
+	return a.restartUnit(ctx, unit, restartLimit, p)
+}
+
 // restartUnit restarts a unit, or starts it, because somebody has asked for it, and makes sure
 // that it stays up.
 func (a *Agent) restartUnit(ctx context.Context, unit string, limit time.Duration, p rpc.Progress) error {
@@ -244,7 +287,7 @@ func (a *Agent) restartUnit(ctx context.Context, unit string, limit time.Duratio
 	return nil
 }
 
-// longWork says what would be cut off if MariaDB or the server were restarted now, or returns "".
+// longWork says what would be cut off if a database server or the whole server were restarted now, or returns "".
 func (a *Agent) longWork(ctx context.Context) (string, error) {
 	for _, path := range packageLocks {
 		if locked, err := a.locked(path); err != nil {

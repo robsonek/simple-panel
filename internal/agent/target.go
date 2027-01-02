@@ -233,7 +233,7 @@ func (a *Agent) followNameServers(ctx context.Context) error {
 	return a.renewResolvers(ctx)
 }
 
-// reserveOwn reserves the ports of the SSH server, the panel, the websites and MariaDB, and those
+// reserveOwn reserves the ports of the SSH server, the panel, the websites, MariaDB and each PostgreSQL, and those
 // that somebody has opened on the page of the firewall, as far as the kernel would give them to
 // anybody. That is rare: SSH is there only if somebody has moved it to such a port. A site that
 // collects ports could get it while the server is being started again, which then ends for good.
@@ -243,12 +243,19 @@ func (a *Agent) reserveOwn(ctx context.Context) error {
 		return err
 	}
 	ssh, err := a.sshPorts(ctx)
-	ports, errs := append(ssh, 80, 443, 3306), []error{err} // and those of the websites, the panel and MariaDB
+	ports, errs := append(ssh, 80, 443, mariadbPort), []error{err}
 	want, _, err := a.firewall(nil).Read()
 	errs = append(errs, err)
 	for _, r := range want.Rules {
 		port, err := strconv.Atoi(r.Port.String())
 		ports, errs = append(ports, port), append(errs, err)
+	}
+	sites, err := a.networkSites(nil)
+	errs = append(errs, err)
+	for _, site := range sites.all {
+		if site.postgres {
+			ports = append(ports, portOf(site.uid))
+		}
 	}
 	for _, port := range ports {
 		if first <= port && port <= last {

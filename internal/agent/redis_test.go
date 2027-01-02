@@ -1606,12 +1606,12 @@ func TestRefreshRestartsRedis(t *testing.T) {
 		did, reported = s.refresh()
 		want := []string{"try-restart sp-fpm-sp_a_test_52dcf5.service"}
 		for i, unit := range all {
-			if lost < redisLosses || i < redisLosses {
+			if lost < instanceLosses || i < instanceLosses {
 				want = append(want, "try-restart --no-block "+unit)
 			}
 		}
 		wantCalls(t, restarts(did), want)
-		if stopped := strings.Contains(strings.Join(reported, "\n"), "not restarting "+all[3]+", "+all[4]+": no instance that was restarted before them is known to run again"); stopped != (lost >= redisLosses) {
+		if stopped := strings.Contains(strings.Join(reported, "\n"), "not restarting "+all[3]+", "+all[4]+": no instance that was restarted before them is known to run again"); stopped != (lost >= instanceLosses) {
 			t.Errorf("%d do not come back: reported %q", lost, reported)
 		}
 	}
